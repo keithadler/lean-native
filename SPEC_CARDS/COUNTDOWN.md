@@ -139,3 +139,17 @@ replacement, insufficient fuel and a mismatched calling convention.
 symbols resolves to an internal function, trap or intrinsic. The result still
 depends on the supplied oracle, including its memory update and possible
 failure. ABI checking alone gives no equation for a C implementation.
+
+## Heap ownership model
+
+`Ownership.Own` accounts for one canonical Nat reference in addition to
+a frame of existing references. Heap payloads are arbitrary natural numbers.
+`Fresh` requires an immediate or a new nonzero even address free in the
+whole input store. `release_after_sub` proves that after such a predecessor
+is returned, releasing the original heap counter leaves just the frame and
+one predecessor owner. It preserves any other references to the original.
+The boundary tests cover the largest immediate, a shared counter whose
+predecessor exceeds 64 bits, and rejection of an occupied address.
+
+This model assumes the subtraction transition and availability of space.
+It gives no runtime memory representation, oracle, execution or stack theorem.
