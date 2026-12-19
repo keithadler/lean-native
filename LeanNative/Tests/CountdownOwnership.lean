@@ -35,4 +35,18 @@ example (next : Store) : ¬ Fresh shared 8 (2^64+1) next := by
   | immediate small => exact Nat.not_lt_of_ge large small
   | heap _ _ free => exact busy free
 
+private def before : Store := put empty 8 (some ⟨2^63+1, 0⟩)
+private def afterSub : Store := put before 16 (some ⟨2^63, 0⟩)
+
+theorem unique_heap_step : Own empty 16 (2^63) (drop afterSub 8) := by
+  have h : Own empty 8 (2^63+1) before :=
+    .heap (by unfold liveAddress; decide) (by decide) rfl
+  exact release_after_sub h (by decide) (.heap (by unfold liveAddress; decide) (by decide) rfl)
+
+-- Dropping the predecessor loses the result. A second release of a shared
+-- counter takes away the client's remaining reference.
+theorem wrong_release :
+    drop afterSub 16 16 = none ∧ drop afterSub 8 16 ≠ none ∧
+    drop (drop allocated 8) 8 8 = none ∧ drop allocated 8 8 ≠ none := by decide +kernel
+
 end LeanNative.Countdown.Ownership.Tests

@@ -1,0 +1,149 @@
+import LeanNative.Proofs.Countdown.Primitives
+
+/-! A finite oracle witness for a shared first heap value. The private byte
+at 8 stores its owner count. The byte at 32 belongs to the client. This is
+a consistency witness for the assumptions, not the C runtime layout. -/
+namespace LeanNative.Countdown.Primitives.Tests
+
+open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
+open LeanNative.Countdown.Ownership
+
+private def limit : Nat := 2^63
+private def zero : Store := fun _ => none
+private def one := put zero 8 (some ⟨limit, 0⟩)
+private def two := put one 8 (some ⟨limit, 1⟩)
+private def mem (n : Nat) : ByteMem :=
+  { cells := [(8, .init (BitVec.ofNat 8 n)), (32, .init 71)] }
+
+private inductive Rep : Store → ByteMem → Prop where
+  | empty : Rep zero (mem 0)
+  | alias : Rep one (mem 1)
+  | owned : Rep two (mem 2)
+
+private def oracle : Oracle
+  | "lean_native_rt_box", [.bits .i64 i], s => some ⟨some (.ptr (2*(show BitVec 64 from i)+1)), s⟩
+  | "lean_native_rt_nat_dec_eq", [.ptr 8, .ptr 1], s => some ⟨some (.bits .i8 0), s⟩
+  | "lean_native_rt_nat_sub", [.ptr 8, .ptr 3], s => some ⟨some (.ptr 0xffffffffffffffff), s⟩
+  | "lean_native_rt_dec", [.ptr 8], s =>
+    if s = mem 2 then some ⟨none, mem 1⟩ else some ⟨none, mem 0⟩
+  | "lean_native_rt_uint64_of_nat", [.ptr p], s =>
+    some ⟨some (.bits .i64 (if p = 8#64 then BitVec.ofNat 64 limit else p >>> 1)), s⟩
+  | _, _, _ => none
+
+private theorem validZero : Valid zero := by
+  intro p c found
+  cases found
+
+private theorem aliasOwn : Own zero 8 limit one :=
+  .heap (by unfold liveAddress; decide) (by unfold limit; decide) rfl
+
+private theorem sharedOwn : Own one 8 limit two :=
+  .heap (by unfold liveAddress; decide) (by unfold limit; decide) rfl
+
+private theorem shape {h s p c} (r : Rep h s) (found : h p = some c) :
+    p = 8#64 ∧ c.value = limit := by
+  cases r <;> by_cases e : p = 8#64 <;>
+    simp [two, one, put, zero, e] at found
+  all_goals subst c; exact ⟨e, rfl⟩
+
+private theorem heapShape {h s p n} (r : Rep h s) (own : Own one p n h)
+    (big : 2^63 ≤ n) : p = 8#64 ∧ n = limit := by
+  cases own with
+  | immediate small => exact False.elim (Nat.not_lt_of_ge big small)
+  | @heap p n k _ _ _ =>
+    exact shape (p := p) (c := ⟨n,k⟩) r (by simp [put])
+
+private theorem unpack (n : Nat) (small : n < 2^63) :
+    BitVec.ofNat 64 (2*n+1) ≠ 8#64 ∧
+    BitVec.ofNat 64 (2*n+1) >>> 1 = BitVec.ofNat 64 n := by
+      have bound : 2*n+1 < 2^64 := by omega
+      have ne : BitVec.ofNat 64 (2*n+1) ≠ 8#64 := by
+        intro eq
+        have h := congrArg BitVec.toNat eq
+        simp [Nat.mod_eq_of_lt bound] at h
+        omega
+      have shift : BitVec.ofNat 64 (2*n+1) >>> 1 = BitVec.ofNat 64 n := by
+        apply BitVec.eq_of_toNat_eq
+        simp [Nat.mod_eq_of_lt bound, Nat.mod_eq_of_lt (show n < 2^64 by omega), Nat.shiftRight_eq_div_pow]
+        omega
+      exact ⟨ne, shift⟩
+
+private def witness : Model one oracle where
+  represents := Rep
+  client := fun s => s.readAt 32 = some (.init 71)
+  frameValid := own_valid validZero aliasOwn
+  valid := by
+    intro h s r
+    have v := own_valid validZero aliasOwn
+    cases r
+    · exact ⟨validZero, rfl⟩
+    · exact ⟨v, rfl⟩
+    · exact ⟨own_valid v sharedOwn, rfl⟩
+  unique := by
+    intro h j s a b
+    cases a <;> cases b <;> rfl
+  box := by intros; rfl
+  eqZero := by
+    intro h s p n r own big
+    obtain ⟨rfl, _⟩ := heapShape r own big
+    rfl
+  subOne := by
+    intro h s p m r own big
+    obtain ⟨rfl, eq⟩ := heapShape r own big
+    have small : m < 2^63 := Nat.lt_of_succ_le (Nat.le_of_eq eq)
+    have hm : m = 2^63-1 := by rw [← Nat.add_sub_cancel m 1, eq]; rfl
+    subst m
+    exact ⟨_, h, s, .immediate small, r, rfl⟩
+  release := by
+    intro h s p c r found
+    obtain ⟨rfl, _⟩ := shape r found
+    cases r with
+    | empty => cases found
+    | alias =>
+      have eq : drop one 8#64 = zero := by
+        funext a
+        by_cases e : a = 8#64 <;> simp [drop, one, put, zero, e]
+      rw [eq]
+      exact ⟨_, .empty, rfl⟩
+    | owned =>
+      have eq : drop two 8#64 = one := by
+        funext a
+        by_cases e : a = 8#64 <;> simp [drop, two, one, put, zero, e]
+      rw [eq]
+      exact ⟨_, .alias, rfl⟩
+  lowWord := by
+    intro h s p n r own
+    cases own with
+    | @immediate n small =>
+      obtain ⟨ne, shift⟩ := unpack n small
+      let result := fun v : BitVec 64 => some (ExtResult.mk (some (.bits .i64 v)) s)
+      refine congrArg result (show
+        (if BitVec.ofNat 64 (2*n+1) = 8#64 then BitVec.ofNat 64 limit
+         else BitVec.ofNat 64 (2*n+1) >>> 1) = BitVec.ofNat 64 n from ?_)
+      split
+      · contradiction
+      · exact shift
+    | @heap p n k _ _ _ =>
+      obtain ⟨rfl, rfl⟩ := shape (p := p) (c := ⟨n,k⟩) r (by simp [put])
+      rfl
+
+/-- The primitive laws hold jointly for an actual shared input and its
+immediate predecessor. The representation distinguishes the two owner counts. -/
+theorem shared_witness :
+    ∃ (frame : Store) (o : Oracle) (model : Model frame o) (h : Store) (s t : ByteMem),
+      frame 8 = some ⟨2^63, 0⟩ ∧ h 8 = some ⟨2^63, 1⟩ ∧
+      model.represents h s ∧ Own frame 8 (2^63) h ∧
+      o "lean_native_rt_dec" [.ptr 8] s = some ⟨none, t⟩ ∧
+      model.represents frame t ∧ Own frame 0xffffffffffffffff#64 (2^63-1) frame ∧
+      s.readAt 32 = some (.init 71) ∧ t.readAt 32 = some (.init 71) := by
+  exact ⟨one, oracle, witness, two, mem 2, mem 1, rfl, rfl, Rep.owned, sharedOwn,
+    rfl, Rep.alias, .immediate (n := 2^63-1) (by decide), rfl, rfl⟩
+
+-- A missing subtraction response falls outside the success laws.
+theorem failed_subtraction :
+    runCallWith (default : LLVMModule) 1 { mem := mem 2 } (some "pred") .ccc (.ptr 0)
+        "lean_native_rt_nat_sub" [.ptr 8, .ptr 3] (fun _ _ _ => none) =
+      .inl (.ub "unmodeled external call") := by decide +kernel
+
+end LeanNative.Countdown.Primitives.Tests
+#print axioms LeanNative.Countdown.Primitives.Tests.shared_witness

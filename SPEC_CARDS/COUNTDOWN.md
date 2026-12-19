@@ -153,3 +153,20 @@ predecessor exceeds 64 bits, and rejection of an occupied address.
 
 This model assumes the subtraction transition and availability of space.
 It gives no runtime memory representation, oracle, execution or stack theorem.
+
+## Primitive assumptions and consistency witness
+
+`Primitives.Model` fixes one frame and external oracle. It requires a unique
+represented store for each represented memory, a client predicate and five
+primitive laws. The subtraction law assumes capacity for every represented
+heap input with one owner above that frame. `lowWord` is an explicit external
+assumption about conversion only. `predecessor` composes subtraction, release
+and conversion and proves the ownership postcondition. It leaves equality,
+boxing, caller instructions and the recursive transition to later proofs.
+
+`Tests.shared_witness` provides a joint model with a shared first heap value.
+It uses one private byte for a count and preserves the client's byte at 32.
+This small model demonstrates consistency for that boundary. It models no
+general allocator or C heap. A missing subtraction response yields the
+evaluator's unmodeled-call error. Additional tests cover a fresh heap
+predecessor at the boundary, a wrong release and a double release.

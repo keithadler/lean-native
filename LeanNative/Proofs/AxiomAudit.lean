@@ -7,6 +7,7 @@ import LeanNative.Backend.CountdownSplice
 import LeanNative.Proofs.Countdown.Bridge
 import LeanNative.Proofs.Countdown.External
 import LeanNative.Tests.CountdownOwnership
+import LeanNative.Tests.CountdownPrimitives
 import LeanNative.Proofs.Countdown.Witness
 import LeanNative.Tests.CountdownSourceProof
 import LeanNative.Tests.CountdownComposition
@@ -251,6 +252,11 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Countdown.Runtime.wrapper_call
   , ``LeanNative.Countdown.Ownership.own_valid
   , ``LeanNative.Countdown.Ownership.release_after_sub
+  , ``LeanNative.Countdown.Ownership.Tests.unique_heap_step
+  , ``LeanNative.Countdown.Ownership.Tests.wrong_release
+  , ``LeanNative.Countdown.Primitives.predecessor
+  , ``LeanNative.Countdown.Primitives.Tests.shared_witness
+  , ``LeanNative.Countdown.Primitives.Tests.failed_subtraction
   , ``LeanNative.Countdown.Witness.refinesOn_of_check
   , ``LeanNative.Countdown.Witness.witness_check
   , ``LeanNative.Countdown.Witness.witness_generate
