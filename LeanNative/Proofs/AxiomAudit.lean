@@ -9,6 +9,7 @@ import LeanNative.Proofs.Countdown.External
 import LeanNative.Tests.CountdownOwnership
 import LeanNative.Tests.CountdownPrimitives
 import LeanNative.Proofs.Countdown.Continuation
+import LeanNative.Proofs.Countdown.Certificate
 import LeanNative.Tests.CountdownArithmetic
 import LeanNative.Proofs.Countdown.Witness
 import LeanNative.Tests.CountdownSourceProof
@@ -280,6 +281,12 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Countdown.Continuation.run_owned
   , ``LeanNative.Countdown.Continuation.exec_owned
   , ``LeanNative.Countdown.Primitives.Tests.shared_return
+  , ``LeanNative.Countdown.Continuation.certify_sound
+  , ``LeanNative.Countdown.Continuation.certified_call
+  , ``LeanNative.Countdown.Primitives.Tests.rejected
+  , ``LeanNative.Countdown.Primitives.Tests.shared_certified
+  , ``LeanNative.Countdown.Primitives.Tests.no_call_fuel
+  , ``LeanNative.Countdown.Primitives.Tests.shared_source
   , ``LeanNative.Countdown.Witness.refinesOn_of_check
   , ``LeanNative.Countdown.Witness.witness_check
   , ``LeanNative.Countdown.Witness.witness_generate

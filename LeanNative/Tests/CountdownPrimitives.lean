@@ -1,4 +1,5 @@
-import LeanNative.Proofs.Countdown.Continuation
+import LeanNative.Tests.CountdownSourceProof
+import LeanNative.Proofs.Countdown.Certificate
 
 /-! A finite oracle witness for a shared first heap value. The private byte
 at 8 stores its owner count. The byte at 32 belongs to the client. This is
@@ -254,6 +255,70 @@ theorem shared_return (a : BitVec 64) :
         .inr (bindReg {initial with mem := out} "ret"
           (.bits .i64 (Fold.countdown addStep limit a))) :=
   run_owned witness (src := source) (by decide +kernel) matched initial "ret" a 0
+    (h := two) Rep.owned sharedOwn
+
+private def original : LLVMModule :=
+  { runtime with
+    fns := [slow]
+    triple := "x86_64-unknown-linux-gnu"
+    dataLayout := "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128" }
+
+private def linked : LLVMModule := { original with fns := [selected] }
+
+private theorem certified : certify source original linked "count" true addStep plan = true := by
+  decide +kernel
+
+theorem rejected :
+    certify source original linked "count" true addStep {plan with dst := "stale"} = false ∧
+    certify source original linked "count" true addStep {plan with result := .reg "seed"} = false ∧
+    certify source original linked "count" true .acc plan = false ∧
+    certify source original linked "count" false addStep plan = false ∧
+    certify source original {linked with externs := []} "count" true addStep plan = false ∧
+    certify source original original "count" true addStep plan = false ∧
+    certify source original linked "other" true addStep plan = false := by decide +kernel
+
+theorem shared_certified (a : UInt64) :
+    ∃ out, Rep one out ∧
+      runCallWith linked (2*limit+4) initial (some "ret") .ccc (.int .i64) "count"
+        [.ptr 8, .bits .i64 a.toBitVec] oracle =
+        .inr (bindReg {initial with mem := out} "ret"
+          (.bits .i64 (srcFold (Bridge.wordStep addStep) limit a).toBitVec)) :=
+  certified_call certified (f := srcFold (Bridge.wordStep addStep)) (fun _ _ => rfl)
+    witness initial "ret" a 0 (h := two) Rep.owned sharedOwn
+
+theorem no_call_fuel :
+    runCallWith linked 0 initial (some "ret") .ccc (.int .i64) "count"
+      [.ptr 8, .bits .i64 17] oracle = .inl .outOfFuel := by rfl
+
+/-- A typed fixture for the same expression as the separately checked Lean
+source theorem. This does not claim that lowering produced this fixture. -/
+private def shifted : Plan :=
+  { plan with
+    chunks := [⟨.add, "sum", .reg "seed", .reg "word"⟩,
+      ⟨.shl "m", "first", .reg "sum", .lit 3⟩,
+      ⟨.shl "n", "second", .reg "first", .lit 2⟩,
+      ⟨.xor, "last", .reg "seed", .reg "second"⟩]
+    result := .reg "last" }
+
+private def input : LLVMModule :=
+  let b : LLVMBlock :=
+    {label := "b2", body := subCalls "p" names ++ shifted.tail "count", term := shifted.ret}
+  { original with fns := [{slow with blocks := slow.blocks.set 3 b}] }
+
+private def output : LLVMModule :=
+  (CountdownSplice.splice input "count" true SourceProof.Tests.candidate).1
+
+private theorem shifted_ok :
+    certify source input output "count" true SourceProof.Tests.candidate shifted = true := by
+  decide +kernel
+
+theorem shared_source (a : UInt64) :
+    ∃ out, Rep one out ∧
+      runCallWith output (2*limit+4) initial (some "ret") .ccc (.int .i64) "count"
+        [.ptr 8, .bits .i64 a.toBitVec] oracle =
+        .inr (bindReg {initial with mem := out} "ret"
+          (.bits .i64 (SourceProof.Tests.countdown limit a).toBitVec)) :=
+  certified_call shifted_ok SourceProof.Tests.verified witness initial "ret" a 0
     (h := two) Rep.owned sharedOwn
 
 end LeanNative.Countdown.Primitives.Tests
