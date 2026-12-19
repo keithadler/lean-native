@@ -17,6 +17,9 @@ All arithmetic wraps at 64 bits. Shift counts are masked with 63. The scalar cas
 
 | Question | Declaration under `LeanNative` | File under `LeanNative/` |
 |---|---|---|
+| Does the witness extracted from the original pass independent checks on both modules? | `Countdown.Continuation.reconstruct_sound`, `Countdown.Continuation.certify_sound` | `Proofs/Countdown/Reconstruct.lean`, `Proofs/Countdown/Certificate.lean` |
+| What happens to the input reference on a successful modeled call? | `Countdown.Continuation.run_owned`, `Countdown.Continuation.exec_owned` | `Proofs/Countdown/Continuation.lean` |
+| Does the caller receive the source result given fold equality and the runtime model? | `Countdown.Continuation.certified_call` | `Proofs/Countdown/Certificate.lean` |
 | Does an accepted splice return the source result on tagged scalar inputs given fold equality and initialized globals? | `Countdown.Composition.splice_exec_source` | `Proofs/Countdown/Composition.lean` |
 | What does function acceptance fix? | `Countdown.check_true_facts`, `Countdown.check_true_params_distinct` | `Backend/CountdownTarget.lean` |
 | What does module reconstruction preserve? | `CountdownSplice.splice_accept_shape`, `CountdownSplice.splice_refusal_bytes` | `Backend/CountdownSplice.lean` |
@@ -59,7 +62,7 @@ The untrusted builder in `Proofs/Countdown/SourceProof.lean` attempts induction 
 - `Driver/CountdownSource.lean` compares fresh observations within a pinned imported environment. It does not authenticate that environment, capture all compiler attributes, or prove that erasure, inlining and rewriting preserved the source.
 - `Backend/CountdownMatch.lean` and `Backend/CountdownSlow.lean` perform structural checks. The caller must bind the supplied expression to the original typed declaration, runtime calls, target ABI, annotated module and serialized bytes.
 - The model assumes a valid Lean Nat argument and an integral 64-bit pointer image preserving the tag bit. An odd pointer image alone cannot establish Nat provenance.
-- The even theorem ends at transfer. The continuation, recursive reentry, heap ownership and native stack bounds need independent evidence.
+- The even dispatch theorem ends at transfer. The separate continuation proof assumes the runtime model below. Its fuel bound gives no native stack bound.
 
 ## Outside scope
 
@@ -176,7 +179,7 @@ predecessor at the boundary, a wrong release and a double release.
 `Primitives.compare_zero` and `Primitives.step_calls` apply the primitive
 laws through `runCallWith` at positive fuel on a module with checked runtime
 bindings. They supply argument values explicitly. Each group starts at its
-own caller state. The original instructions must still be shown to supply
+own caller state. The continuation proof shows how the instructions supply
 these values with fresh register names, take the right branches, compute
 the word expression and reenter the checked function.
 
@@ -196,8 +199,8 @@ validator still requires all names to be fresh.
 
 The shared-input tests check the full states and reject reversed subtraction
 operands and releasing the predecessor under the witness oracle. The lists
-are evaluated separately. Matching them to a particular validated body,
-the comparisons, branches, arithmetic and self-call remain separate work.
+are evaluated separately. The continuation proof combines them with comparisons, branches,
+arithmetic and self-call in a checked body.
 
 ## Heap comparisons and subtraction
 
@@ -212,7 +215,7 @@ uses the post-instruction state.
 The shared-counter probe stops at a synthetic return after conversion.
 It checks three versus two blocks of fuel and both reversed branch targets.
 The validator still needs to supply the block shapes and lookup evidence.
-Arithmetic, recursive calls, physical execution and stack bounds remain open.
+This probe alone covers neither recursive calls nor native execution.
 
 ## Slow arithmetic witness
 
@@ -229,3 +232,35 @@ first, exact equality with the actual arithmetic list, and equality of the
 recovered expression to the checked source step. No production path calls
 replay. The tests exercise the captured expression, mask and pointer
 clobbers, forward references, a changed shift, operand order and wrapping.
+
+## Checked calls on immediate and heap inputs
+
+`Continuation.reconstruct` reads the original function and extracts the
+register names, word operations and recursive call arguments. It first runs
+the bounded slow validator. The extractor may omit details such as flags
+because `certify` independently checks the exact instruction lists, selected
+function, entire module replacement, target eligibility and runtime symbols.
+It compares the recovered word expression with the supplied step. Failure
+returns `none`. The caller must retain the original output on failure.
+
+`Continuation.run_owned` uses strong induction on the natural counter. At
+each heap level the model supplies one owned predecessor, including the case
+where the new value is immediate. The recursive call starts at the guard
+with one less unit of call fuel. The caller regains the frame and receives
+the fold value in the requested register. Block and call fuel have separate
+slack. The bound `2*n+4+k` suffices for every natural padding `k`.
+`exec_owned` proves the top-level result given successful global
+initialization. Only the internal call theorem exposes returned memory.
+
+`certified_call` requires a proof that the source function equals this fold.
+It assumes a valid input owner, sufficient allocation and the primitive laws
+of `Model`. Passing the runtime symbol check does not establish those laws.
+The checker does not derive ABI eligibility, authenticate the source or
+prove that the original module came from lowering the supplied LNIR0.
+
+The shared fixture crosses from a heap value of `2^63` to an immediate and
+retains a second reference. The separate two-slot fixture uses an empty
+frame and reuses addresses for arbitrarily large counters. It exercises
+`2^63+1` and `2^64+2` with the sample source proof. The payload encoding
+uses natural-number fields of the evaluator memory. Both fixtures are
+consistency examples. Neither models the C allocator or its failure modes.
