@@ -1,3 +1,4 @@
+import LeanNative.Proofs.Countdown.Reconstruct
 import LeanNative.Tests.CountdownSlots
 import LeanNative.Tests.CountdownSourceProof
 import LeanNative.Proofs.Countdown.Certificate
@@ -352,6 +353,19 @@ theorem bad_module :
 theorem short_call :
     runCallWith linked 1 initial (some "ret") .ccc (.int .i64) "count"
       [.ptr 8, .bits .i64 17] oracle = .inl .outOfFuel := by decide +kernel
+
+theorem extracted :
+    ∃ w, reconstruct source input output "count" true SourceProof.Tests.candidate = some w ∧
+      certify source input output "count" true SourceProof.Tests.candidate w = true := by
+  have found : (reconstruct source input output "count" true SourceProof.Tests.candidate).isSome =
+      true := by decide +kernel
+  obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp found
+  exact ⟨w, hw, reconstruct_sound hw⟩
+
+theorem stale :
+    (reconstruct source input linked "count" true SourceProof.Tests.candidate).isSome = false ∧
+    (reconstruct source original output "count" true SourceProof.Tests.candidate).isSome = false ∧
+    (reconstruct source input output "count" true addStep).isSome = false := by decide +kernel
 
 end LeanNative.Countdown.Primitives.Tests
 #print axioms LeanNative.Countdown.Primitives.Tests.shared_witness

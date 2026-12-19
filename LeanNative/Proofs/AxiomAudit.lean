@@ -293,6 +293,9 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Countdown.Primitives.Tests.source_collision
   , ``LeanNative.Countdown.Primitives.Tests.bad_module
   , ``LeanNative.Countdown.Primitives.Tests.short_call
+  , ``LeanNative.Countdown.Continuation.reconstruct_sound
+  , ``LeanNative.Countdown.Primitives.Tests.extracted
+  , ``LeanNative.Countdown.Primitives.Tests.stale
   , ``LeanNative.Countdown.Witness.refinesOn_of_check
   , ``LeanNative.Countdown.Witness.witness_check
   , ``LeanNative.Countdown.Witness.witness_generate
