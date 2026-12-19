@@ -287,6 +287,12 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Countdown.Primitives.Tests.shared_certified
   , ``LeanNative.Countdown.Primitives.Tests.no_call_fuel
   , ``LeanNative.Countdown.Primitives.Tests.shared_source
+  , ``LeanNative.Countdown.Primitives.Slots.arbitrary
+  , ``LeanNative.Countdown.Primitives.Slots.transitions
+  , ``LeanNative.Countdown.Primitives.Tests.unique_source
+  , ``LeanNative.Countdown.Primitives.Tests.source_collision
+  , ``LeanNative.Countdown.Primitives.Tests.bad_module
+  , ``LeanNative.Countdown.Primitives.Tests.short_call
   , ``LeanNative.Countdown.Witness.refinesOn_of_check
   , ``LeanNative.Countdown.Witness.witness_check
   , ``LeanNative.Countdown.Witness.witness_generate

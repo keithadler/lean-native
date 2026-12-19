@@ -1,3 +1,4 @@
+import LeanNative.Tests.CountdownSlots
 import LeanNative.Tests.CountdownSourceProof
 import LeanNative.Proofs.Countdown.Certificate
 
@@ -320,6 +321,37 @@ theorem shared_source (a : UInt64) :
           (.bits .i64 (SourceProof.Tests.countdown limit a).toBitVec)) :=
   certified_call shifted_ok SourceProof.Tests.verified witness initial "ret" a 0
     (h := two) Rep.owned sharedOwn
+
+theorem unique_source (a : UInt64) :
+    Slots.Runs output "count" SourceProof.Tests.countdown (2^63+1) a ∧
+    Slots.Runs output "count" SourceProof.Tests.countdown (2^64+2) a :=
+  ⟨Slots.arbitrary shifted_ok SourceProof.Tests.verified _ (by decide) a,
+   Slots.arbitrary shifted_ok SourceProof.Tests.verified _ (by decide) a⟩
+
+/-- Only the LNIR0 declaration environment changes. The accepted module
+pair, claimed expression, plan and target stay fixed. -/
+theorem source_collision :
+    certify source original linked "count" true addStep plan = true ∧
+    certify {source with externSigs := [("lean_native_rt_dec", [.obj], .unit)]}
+      original linked "count" true addStep plan = false ∧
+    certify {source with constReads := [("lean_native_rt_box", "void", "x")]}
+      original linked "count" true addStep plan = false := by
+  exact ⟨certified, by decide +kernel⟩
+
+theorem bad_module :
+    certify source {original with triple := "unsupported"} {linked with triple := "unsupported"}
+      "count" true addStep plan = false ∧
+    certify source {original with fns := [slow, slow]} {linked with fns := [selected, selected]}
+      "count" true addStep plan = false ∧
+    certify source original {linked with fns := [selected, slow]} "count" true addStep plan = false ∧
+    certify source original linked "count" true addStep
+      {plan with
+        chunks := List.replicate (CountdownSlow.maxInstrs+1)
+          ⟨.add, "sum", .reg "seed", .reg "word"⟩} = false := by decide +kernel
+
+theorem short_call :
+    runCallWith linked 1 initial (some "ret") .ccc (.int .i64) "count"
+      [.ptr 8, .bits .i64 17] oracle = .inl .outOfFuel := by decide +kernel
 
 end LeanNative.Countdown.Primitives.Tests
 #print axioms LeanNative.Countdown.Primitives.Tests.shared_witness
