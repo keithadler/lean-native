@@ -264,3 +264,22 @@ frame and reuses addresses for arbitrarily large counters. It exercises
 `2^63+1` and `2^64+2` with the sample source proof. The payload encoding
 uses natural-number fields of the evaluator memory. Both fixtures are
 consistency examples. Neither models the C allocator or its failure modes.
+
+## Isolated selection and fallback
+
+`Selection.selectCaptured` takes the original environment, root, side
+table, retained LNIR0, stock LLVM module and explicit ABI eligibility.
+It independently lowers and annotates the retained module and demands
+stock equality. It derives the symbol from the root, checks the observed
+source and extracts the step from the same retained declaration. It then
+tries the splice. The pure `choose` function requires reconstruction and
+a printer round trip. `Selection.changed` shows that any change has a
+successful certificate. `Selection.refusal` proves that reconstruction
+failure preserves the printed stock module.
+
+A normal refusal during source replay or candidate selection restores the
+saved proof state. Interrupts propagate. The diagnostic assumes trusted
+stock and pinned environments. It checks one declaration and does not
+authenticate the imported environment, the complete hybrid classification,
+native runtime behavior or the bytes consumed by a linker. Production
+compilation never calls it.

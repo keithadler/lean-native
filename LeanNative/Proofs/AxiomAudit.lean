@@ -241,6 +241,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Countdown.SourceProof.twoPow_ofNat
   , ``LeanNative.Countdown.SourceProof.Tests.verified
   , ``LeanNative.Countdown.Binding.Tests.verified
+  , ``LeanNative.Countdown.Selection.refusal
+  , ``LeanNative.Countdown.Selection.changed
   , ``LeanNative.Countdown.Composition.splice_ok_accepted
   , ``LeanNative.Countdown.Composition.splice_exec_source
   , ``LeanNative.Countdown.Composition.Tests.accepted

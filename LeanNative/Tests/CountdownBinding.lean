@@ -1,3 +1,4 @@
+import LeanNative.Proofs.Countdown.Selection
 import LeanNative.Proofs.Countdown.Binding
 
 namespace LeanNative.Countdown.Binding.Tests
@@ -60,6 +61,33 @@ run_cmd liftTermElabM do
     unless refused do throwError "accepted invalid capture"
   let bound ← replayCaptured (← getEnv) `LeanNative.Countdown.Binding.Tests.verified ``loop #[stored] opt
   unless bound = step do throwError "wrong replay step"
+  let retained := { opt with decls := [d] }
+  let some stock := (Backend.LLVMLower.lowerModuleChecked retained .x86_64).bind
+      (Backend.ExtAttrs.verifyAnnotatedExtAttrs? .x86_64) | throwError "lowering failed"
+  let original ← getEnv
+  let fallback := fun root table m baseline eligible => do
+    let result ← Selection.selectCaptured original `refusedSelection root table m baseline eligible
+    unless result = baseline && Backend.LLVMAst.PP.ppModule result == Backend.LLVMAst.PP.ppModule baseline do
+      throwError "changed stock output on refusal"
+    if (← getEnv).contains `refusedSelection then throwError "leaked rejected proof"
+  fallback ``loop #[] retained stock true
+  fallback ``loop #[stored] retained stock false
+  fallback ``loop #[stored] retained {stock with triple := "stale"} true
+  fallback ``unsupported #[stored] retained stock true
+  fallback ``loop #[stored] other stock true
+  let selected ← Selection.selectCaptured original `acceptedSelection ``loop #[stored] retained stock true
+  unless selected ≠ stock && (← getEnv).contains `acceptedSelection &&
+      (Continuation.reconstruct retained stock selected sym true step).isSome do
+    throwError "positive selection failed"
+  let altered := { selected with externs := [] }
+  let refused := Selection.choose retained stock altered sym true step
+  unless refused = stock && Backend.LLVMAst.PP.ppModule refused == Backend.LLVMAst.PP.ppModule stock do
+    throwError "failed reconstruction changed the printed module"
+  let collision := { retained with decls := [d, { d with name := "lean_native_rt_dec" }] }
+  let some shadowed := (Backend.LLVMLower.lowerModuleChecked collision .x86_64).bind
+      (Backend.ExtAttrs.verifyAnnotatedExtAttrs? .x86_64) | throwError "shadow fixture"
+  discard <| extract stored collision
+  fallback ``loop #[stored] collision shadowed true
 
 example : ∀ n a, loop n a = srcFold (Bridge.wordStep
     (.xor .acc (.shl (.shl (.add .acc .pred) (.lit 3)) (.lit 2)))) n a := verified
