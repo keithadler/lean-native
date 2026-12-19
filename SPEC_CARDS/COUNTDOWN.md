@@ -198,3 +198,18 @@ The shared-input tests check the full states and reject reversed subtraction
 operands and releasing the predecessor under the witness oracle. The lists
 are evaluated separately. Matching them to a particular validated body,
 the comparisons, branches, arithmetic and self-call remain separate work.
+
+## Heap comparisons and subtraction
+
+`Primitives.slow_branch` takes the reconstructed slow entry, the equality
+byte from the runtime model and two block lookups. The heap case takes
+entry to b1 to b2. `slow_prefix` also executes the subtraction prefix of
+b2. The remaining instructions see the owned predecessor, its low word and
+all registers outside the written names. `finishSub` retains the initial
+block memory for the evaluator's early return case. Ordinary fallthrough
+uses the post-instruction state.
+
+The shared-counter probe stops at a synthetic return after conversion.
+It checks three versus two blocks of fuel and both reversed branch targets.
+The validator still needs to supply the block shapes and lookup evidence.
+Arithmetic, recursive calls, physical execution and stack bounds remain open.

@@ -1,4 +1,4 @@
-import LeanNative.Proofs.Countdown.Preamble
+import LeanNative.Proofs.Countdown.SlowBranch
 
 /-! A finite oracle witness for a shared first heap value. The private byte
 at 8 stores its owner count. The byte at 32 belongs to the client. This is
@@ -198,6 +198,26 @@ theorem bad_operands :
     run (body.set 1 reversed) = .inl (.ub "unmodeled external call") ∧
     run (body.set 2 wrong) = .inl (.ub "unmodeled external call") := by
   decide +kernel
+
+-- Stop after conversion, before the arithmetic and recursive call.
+private def probe (flipEntry flipSecond : Bool) (fuel : Nat) : CalleeRes :=
+  let entry := slowEntry "p" names "t"
+  let second := nonzero names "z"
+  let start := if flipEntry then
+      {entry with term := .condBr (.reg "t") "b1" "b0"} else entry
+  let next := if flipSecond then
+      {second with term := .condBr (.reg "z") "b3" "b2"} else second
+  let fn : LLVMFn := { (default : LLVMFn) with blocks :=
+    [start, {label := "b0", term := .ret (some (.int .i64, .reg "seed"))}, next,
+      {label := "b2", body := subCalls "p" names, term := .ret (some (.int .i64, .reg "word"))},
+      {label := "b3", term := .unreachable}] }
+  execBlockBy (handler runtime 1 oracle) fn fuel initial start
+
+theorem branch_controls :
+    probe false false 3 = .returned (some (.bits .i64 0x7fffffffffffffff)) (mem 1) ∧
+    probe false false 2 = .outOfFuel ∧
+    probe true false 3 = .returned (some (.bits .i64 17)) (mem 2) ∧
+    probe false true 3 = .ub "unreachable" := by decide +kernel
 
 end LeanNative.Countdown.Primitives.Tests
 #print axioms LeanNative.Countdown.Primitives.Tests.shared_witness
