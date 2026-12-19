@@ -1,4 +1,4 @@
-import LeanNative.Proofs.Countdown.Calls
+import LeanNative.Proofs.Countdown.Preamble
 
 /-! A finite oracle witness for a shared first heap value. The private byte
 at 8 stores its owner count. The byte at 32 belongs to the client. This is
@@ -172,6 +172,31 @@ theorem allocation_refusal :
     let call := fun fuel => runCallWith runtime fuel { mem := mem 2 } (some "pred") .ccc (.ptr 0)
       "lean_native_rt_nat_sub" [.ptr 8, .ptr 3] noSpace
     call 0 = .inl .outOfFuel ∧ call 1 = .inl (.ub "unmodeled external call") := by
+  decide +kernel
+
+private def names : Names := ⟨"z", "eq", "u", "q", "word"⟩
+private def initial : ExecState :=
+  { mem := mem 2, regs := [("p", .ptr 8), ("seed", .bits .i64 17)] }
+
+/-- Direct execution checks both instruction lists. The intermediate comparison
+and branches are outside these tests. -/
+theorem preambles :
+    let run := execInstrsBy (handler runtime 1 oracle) initial
+    run (zeroCalls "p" names) =
+      .inr (bindReg (bindReg initial "z" (.ptr 1)) "eq" (.bits .i8 0)) ∧
+    run (subCalls "p" names) =
+      .inr (bindReg (bindReg (bindReg {initial with mem := mem 1} "u" (.ptr 3))
+        "q" (.ptr 0xffffffffffffffff)) "word" (.bits .i64 0x7fffffffffffffff)) := by
+  decide +kernel
+
+theorem bad_operands :
+    let run := execInstrsBy (handler runtime 1 oracle) initial
+    let body := subCalls "p" names
+    let reversed := LLVMInstr.call (some "q") (.ptr 0) "lean_native_rt_nat_sub"
+      [(.ptr 0, .reg "u"), (.ptr 0, .reg "p")] .ccc none []
+    let wrong := LLVMInstr.call none .void "lean_native_rt_dec" [(.ptr 0, .reg "q")] .ccc none []
+    run (body.set 1 reversed) = .inl (.ub "unmodeled external call") ∧
+    run (body.set 2 wrong) = .inl (.ub "unmodeled external call") := by
   decide +kernel
 
 end LeanNative.Countdown.Primitives.Tests

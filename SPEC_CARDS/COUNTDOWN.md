@@ -183,3 +183,18 @@ the word expression and reenter the checked function.
 `first_heap_calls` instantiates the second group on the shared witness.
 `allocation_refusal` models a missing subtraction response and distinguishes
 it from exhausted evaluator fuel. It makes no claim about C allocation failure.
+
+## Heap instruction sequences
+
+`zeroCalls_exec` and `subCalls_exec` prove execution of the two runtime
+instruction lists at positive call fuel. The evaluator reads registers and
+constants from the instructions. The subtraction list leaves the predecessor
+pointer and converted word in their destination registers, preserves globals
+and unrelated register lookups, and restores the frame plus the new owner.
+The names must satisfy the stated noncollision conditions. The structural
+validator still requires all names to be fresh.
+
+The shared-input tests check the full states and reject reversed subtraction
+operands and releasing the predecessor under the witness oracle. The lists
+are evaluated separately. Matching them to a particular validated body,
+the comparisons, branches, arithmetic and self-call remain separate work.
