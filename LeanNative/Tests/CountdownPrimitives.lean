@@ -1,4 +1,4 @@
-import LeanNative.Proofs.Countdown.Primitives
+import LeanNative.Proofs.Countdown.Calls
 
 /-! A finite oracle witness for a shared first heap value. The private byte
 at 8 stores its owner count. The byte at 32 belongs to the client. This is
@@ -144,6 +144,35 @@ theorem failed_subtraction :
     runCallWith (default : LLVMModule) 1 { mem := mem 2 } (some "pred") .ccc (.ptr 0)
         "lean_native_rt_nat_sub" [.ptr 8, .ptr 3] (fun _ _ _ => none) =
       .inl (.ub "unmodeled external call") := by decide +kernel
+
+private def runtime : LLVMModule := { (default : LLVMModule) with externs := Runtime.required }
+private def source : LeanNative.IR.LNIR0.Module := { moduleName := "test", decls := [] }
+
+private theorem abi : Runtime.check source runtime = true := by decide +kernel
+
+/-- Apply the generic primitive theorem to the concrete shared input. -/
+theorem first_heap_calls :
+    ∃ q next mid final s,
+      runCallWith runtime 1 (bindReg {mem := mem 2} "u" (.ptr 3)) (some "q") .ccc (.ptr 0)
+          "lean_native_rt_nat_sub" [.ptr 8, .ptr 3] oracle =
+        .inr (bindReg (bindReg {mem := mid} "u" (.ptr 3)) "q" (.ptr q)) ∧
+      Fresh two q (2^63-1) next ∧ Rep next mid ∧ final = drop next 8 ∧
+      Rep final s ∧ Own one q (2^63-1) final ∧ Valid final ∧ s.readAt 32 = some (.init 71) := by
+  obtain ⟨q, next, mid, final, s, _, sub, _, _, post⟩ :=
+    step_calls witness abi 0 {mem := mem 2} ⟨"z", "eq", "u", "q", "word"⟩
+      (m := 2^63-1) (h := two) Rep.owned sharedOwn (by decide)
+  exact ⟨q, next, mid, final, s, sub, post⟩
+
+-- Use the same module and oracle family. An allocator refusing just the
+-- subtraction gives a different result from running out of evaluator fuel.
+private def noSpace : Oracle := fun sym args s =>
+  if sym == "lean_native_rt_nat_sub" then none else oracle sym args s
+
+theorem allocation_refusal :
+    let call := fun fuel => runCallWith runtime fuel { mem := mem 2 } (some "pred") .ccc (.ptr 0)
+      "lean_native_rt_nat_sub" [.ptr 8, .ptr 3] noSpace
+    call 0 = .inl .outOfFuel ∧ call 1 = .inl (.ub "unmodeled external call") := by
+  decide +kernel
 
 end LeanNative.Countdown.Primitives.Tests
 #print axioms LeanNative.Countdown.Primitives.Tests.shared_witness

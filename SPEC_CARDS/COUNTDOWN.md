@@ -170,3 +170,16 @@ This small model demonstrates consistency for that boundary. It models no
 general allocator or C heap. A missing subtraction response yields the
 evaluator's unmodeled-call error. Additional tests cover a fresh heap
 predecessor at the boundary, a wrong release and a double release.
+
+## Evaluator calls for a heap step
+
+`Primitives.compare_zero` and `Primitives.step_calls` apply the primitive
+laws through `runCallWith` at positive fuel on a module with checked runtime
+bindings. They supply argument values explicitly. Each group starts at its
+own caller state. The original instructions must still be shown to supply
+these values with fresh register names, take the right branches, compute
+the word expression and reenter the checked function.
+
+`first_heap_calls` instantiates the second group on the shared witness.
+`allocation_refusal` models a missing subtraction response and distinguishes
+it from exhausted evaluator fuel. It makes no claim about C allocation failure.

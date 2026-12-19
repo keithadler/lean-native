@@ -257,6 +257,10 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Countdown.Primitives.predecessor
   , ``LeanNative.Countdown.Primitives.Tests.shared_witness
   , ``LeanNative.Countdown.Primitives.Tests.failed_subtraction
+  , ``LeanNative.Countdown.Primitives.compare_zero
+  , ``LeanNative.Countdown.Primitives.step_calls
+  , ``LeanNative.Countdown.Primitives.Tests.first_heap_calls
+  , ``LeanNative.Countdown.Primitives.Tests.allocation_refusal
   , ``LeanNative.Countdown.Witness.refinesOn_of_check
   , ``LeanNative.Countdown.Witness.witness_check
   , ``LeanNative.Countdown.Witness.witness_generate
