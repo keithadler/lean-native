@@ -8,6 +8,7 @@ import LeanNative.Proofs.Countdown.Bridge
 import LeanNative.Proofs.Countdown.External
 import LeanNative.Tests.CountdownOwnership
 import LeanNative.Tests.CountdownPrimitives
+import LeanNative.Tests.CountdownArithmetic
 import LeanNative.Proofs.Countdown.Witness
 import LeanNative.Tests.CountdownSourceProof
 import LeanNative.Tests.CountdownComposition
@@ -269,6 +270,10 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Countdown.Primitives.slow_branch
   , ``LeanNative.Countdown.Primitives.slow_prefix
   , ``LeanNative.Countdown.Primitives.Tests.branch_controls
+  , ``LeanNative.Countdown.Arithmetic.recover_ok
+  , ``LeanNative.Countdown.Arithmetic.Tests.captured_run
+  , ``LeanNative.Countdown.Arithmetic.Tests.refused
+  , ``LeanNative.Countdown.Arithmetic.Tests.order_and_mask
   , ``LeanNative.Countdown.Witness.refinesOn_of_check
   , ``LeanNative.Countdown.Witness.witness_check
   , ``LeanNative.Countdown.Witness.witness_generate

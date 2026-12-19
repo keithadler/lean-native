@@ -213,3 +213,19 @@ The shared-counter probe stops at a synthetic return after conversion.
 It checks three versus two blocks of fuel and both reversed branch targets.
 The validator still needs to supply the block shapes and lookup evidence.
 Arithmetic, recursive calls, physical execution and stack bounds remain open.
+
+## Slow arithmetic witness
+
+`Arithmetic.recover_ok` starts with known word values for the seed and
+converted predecessor. Symbolic replay yields the same word expression
+as execution of the expanded instruction list. It supports flagless add,
+sub, mul, xor and shifts masked by 63. The mask temporary becomes unreadable
+as a word expression. Both temporary and result writes must avoid the
+predecessor pointer. Memory, globals and pointer lookup are preserved.
+
+This is an inert proof interface. It accepts a supplied witness, with no
+independent budget or full SSA discipline. Require bounded slow validation
+first, exact equality with the actual arithmetic list, and equality of the
+recovered expression to the checked source step. No production path calls
+replay. The tests exercise the captured expression, mask and pointer
+clobbers, forward references, a changed shift, operand order and wrapping.
