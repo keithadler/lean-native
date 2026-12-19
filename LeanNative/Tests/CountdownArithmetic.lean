@@ -45,4 +45,15 @@ theorem order_and_mask :
     r = some (.shl (.mul (.sub .acc .pred) (.lit 3)) (.lit 65)) ∧
     r.map (WordExpr.denote 0 1) = some 0xfffffffffffffffa#64 := by decide +kernel
 
+/-- A mask may read its previous value for the shift amount. The mask
+register itself is unavailable to later arithmetic or as a result. -/
+theorem mask_lifetime :
+    let cs : List Chunk := [⟨.shl "b", "out", .reg "a", .reg "b"⟩]
+    recover "a" "b" "q" cs (.reg "out") = some (.shl .acc .pred) ∧
+    recover "a" "b" "q" cs (.reg "b") = none ∧
+    recover "a" "b" "q" (cs ++ [⟨.add, "last", .reg "out", .reg "b"⟩]) (.reg "last") = none ∧
+    recover "a" "b" "q" [] (.reg "missing") = none ∧
+    recover "a" "b" "q" [] (.lit 42) = some (.lit 42) ∧
+    recover "a" "b" "q" [] (.reg "a") = some .acc := by decide +kernel
+
 end LeanNative.Countdown.Arithmetic.Tests

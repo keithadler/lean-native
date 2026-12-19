@@ -1,4 +1,4 @@
-import LeanNative.Proofs.Countdown.SlowBranch
+import LeanNative.Proofs.Countdown.Continuation
 
 /-! A finite oracle witness for a shared first heap value. The private byte
 at 8 stores its owner count. The byte at 32 belongs to the client. This is
@@ -218,6 +218,43 @@ theorem branch_controls :
     probe false false 2 = .outOfFuel ∧
     probe true false 3 = .returned (some (.bits .i64 17)) (mem 2) ∧
     probe false true 3 = .ub "unreachable" := by decide +kernel
+
+open Continuation
+
+private def plan : Plan :=
+  { ptr := { name := "p", ty := .ptr 0 }, seed := { name := "seed", ty := .int .i64 }
+    r := names, t := "t", z := "test", dst := "answer"
+    chunks := [⟨.add, "sum", .reg "seed", .reg "word"⟩], result := .reg "sum" }
+
+private def slow : LLVMFn :=
+  { name := "count", retTy := .int .i64, params := [plan.ptr, plan.seed]
+    blocks := [slowEntry "p" names "t",
+      {label := "b0", body := [.call none .void "lean_native_rt_dec" [(.ptr 0, .reg "p")]],
+       term := .ret (some (.int .i64, .reg "seed"))},
+      nonzero names "test",
+      {label := "b2", body := subCalls "p" names ++ plan.tail "count", term := plan.ret},
+      {label := "b3", term := .unreachable}] }
+
+private def addStep : WordExpr := .add .acc .pred
+private def selected := Dispatch.dispatchFn slow "p" "seed" addStep
+private def program : LLVMModule := { runtime with fns := [selected] }
+
+private theorem matched : Bound plan slow selected program addStep := by
+  constructor
+  · have ok : (CountdownSlow.validate slow addStep).toOption = some () := by decide +kernel
+    revert ok
+    cases CountdownSlow.validate slow addStep <;> simp [Except.toOption]
+  all_goals first | rfl | decide +kernel
+
+/-- Cross the shared heap to immediate boundary without normalizing the long fold. -/
+theorem shared_return (a : BitVec 64) :
+    ∃ out, Rep one out ∧
+      runCallWith program (2*limit+4) initial (some "ret") .ccc (.int .i64) "count"
+        [.ptr 8, .bits .i64 a] oracle =
+        .inr (bindReg {initial with mem := out} "ret"
+          (.bits .i64 (Fold.countdown addStep limit a))) :=
+  run_owned witness (src := source) (by decide +kernel) matched initial "ret" a 0
+    (h := two) Rep.owned sharedOwn
 
 end LeanNative.Countdown.Primitives.Tests
 #print axioms LeanNative.Countdown.Primitives.Tests.shared_witness
