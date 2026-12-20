@@ -75,11 +75,10 @@ set_option maxRecDepth 65536 in
 theorem callWit_pipeLowerOK : pipeLowerOK (fun _ _ => ([], false)) callWitModule ["g", "f"] = true := by
   unfold pipeLowerOK; rw [← optimizeModuleCore_eq]; decide
 
-/-- The optimizer really rewrites `f`: `g` is inlined, so the call becomes copies and an add. -/
+/-- Inlining and forwarding reduce the call in `f` to one add. -/
 theorem callWit_optimized_body : (optimizeModule callWitModule).1.decls.map (·.body) =
     [.letOp 2 (.scalar .i64) (.add .i64) [0, 1] (.ret 2),
-     .letOp 3 (.scalar .i64) .copy [0] (.letOp 4 (.scalar .i64) .copy [0]
-       (.letOp 5 (.scalar .i64) (.add .i64) [3, 4] (.letOp 1 (.scalar .i64) .copy [5] (.ret 1))))] := by
+     .letOp 5 (.scalar .i64) (.add .i64) [0, 0] (.ret 5)] := by
   rw [← optimizeModuleCore_eq]; rfl
 
 theorem callWit_changed : (optimizeModule callWitModule).1.decls.map (·.body) ≠ callWitModule.decls.map (·.body) := by
@@ -110,7 +109,7 @@ theorem callWit_adm : pipeOwnAdm "f" callWitF.params [] (VarEnv.bind [] 0 (.word
     fun a o ho => by simp [Heap.lookup?] at ho⟩, fun x a hx => ?_, by simp, [],
     ⟨fun c hc => by simp at hc, by simp [KeysNodup], fun a => by simp [ownedVals, callWitF, pc, refs, refsL, rcOf, Heap.lookup?]⟩,
     by simp, ?_, ?_, ?_⟩, fun c o ho => by simp [Heap.lookup?] at ho, ?_, ?_⟩, ?_⟩
-  all_goals (try simp [VarEnv.bind, VarEnv.lookup?, callWitF, LeanNative.Proofs.Passes.UnboxSim.unboxAdm, HeapWF, KeysNodup, Heap.lookup?, Heap.isLive, EnvNorm, HeapNorm, ValNorm, CellsPos] at *)
+  all_goals (try simp [VarEnv.bind, VarEnv.lookup?, callWitF, LeanNative.Proofs.Passes.UnboxSim.unboxAdm, HeapWF, KeysNodup, Heap.lookup?, Heap.isLive, EnvNorm, HeapNorm, CellsPos] at *)
   · exact fun x h e => h e.symm
   · simp [LeanNative.Proofs.Passes.ValNorm.ValNorm, ScalarTy.clamp]; decide
 

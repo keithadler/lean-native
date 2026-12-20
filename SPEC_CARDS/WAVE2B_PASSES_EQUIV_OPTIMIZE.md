@@ -5,13 +5,16 @@
 
 ## 1. Covered Files & Boundary
 
-- **4 Deterministic Default Passes (`LeanNative/Transform/`)**:
-  - `LeanNative/Transform/InlineCases.lean` (Pass 1: DAG call-cone inlining + `cases`-of-`ctor`/`lit`)
-  - `LeanNative/Transform/UnboxScalarTuple.lean` (Pass 2: scalar `box`/`unbox` roundtrip & non-escaping flat tuple unboxing)
-  - `LeanNative/Transform/PerceusReuse.lean` (Pass 3: RC borrow pair cancellation & `rc == 1` `reuse` fusion)
-  - `LeanNative/Transform/WordPeephole.lean` (Pass 4: algebraic, bitwise & power-of-2 strength-reduction peepholes)
-  - `LeanNative/Transform/Pipeline.lean` (`defaultPasses` wiring all 4 passes sequentially with `PassStepReceipt` hashes)
+- **Seven deterministic stages (`LeanNative/Transform/`)**:
+  - `Pipeline.lean` records a `PassStepReceipt` for each stage of `defaultPasses`, in order: `inline-cases`, `copy-forward`, `unbox-scalar-tuple`, `copy-forward`, `unbox-scalar-tuple`, `perceus-reuse`, `word-peephole`.
+  - `InlineCases.lean` (1): inline DAG call cones and simplify `cases` on constructors and literals.
+  - `CopyForward.lean` (2, 4): forward same-type aliases when neither name is rebound. Mismatched copies remain visible to the typed lowerer.
+  - `UnboxScalarTuple.lean` (3, 5): eliminate scalar `box`/`unbox` pairs and unbox non-escaping flat tuples. The second round follows aliases exposed by the first.
+  - `PerceusReuse.lean` (6): cancel RC borrow pairs and fuse `rc == 1` reuse.
+  - `WordPeephole.lean` (7): simplify algebraic, bitwise and power-of-two operations.
 - **Two-Mode Equivalence & Pass/Mutant Proofs (`LeanNative/Proofs/`)**:
+  - `LeanNative/Proofs/Passes/CopyForwardProofs.lean`: `copyForward_passSound` holds for all modules. `forward_rebound_mutant_not_modRefines` shows why source rebinding matters: the reference returns the saved input `1`, while the mutant returns `2`.
+  - `LeanNative/Proofs/Passes/PipelineRefines.lean`: `twoRounds_refines` composes both rounds. `optimizeModule_refines` requires a normalizing, address-insensitive oracle, inline refinement and `LocalUnique` on the input to Perceus.
   - `LeanNative/Proofs/Equivalence/CutpointSim.lean` (Mode 1: `cutpoint_extern_call_step`, `cutpoint_inline_internal_step`, `hashConeOpt_refines_parametric`)
   - `LeanNative/Proofs/Equivalence/DisposableSpec.lean` (Mode 2: `PhiDetObsOn`, `refines_of_disposable_spec`, `equiv_of_disposable_spec`, `diffSquares_equiv_via_phi`)
   - `LeanNative/Proofs/Passes/PassProofsAndMutants.lean` (`inlineAndCasesCtor_refines`, `unbox_box_roundtrip_i64`, `rcBorrowCancel_refines`, `perceusSafeUpdate_refines`, two-sided `aliasedReuseMutant_not_refines`, `peephole_*`, `multiPassPipeline_refines`)

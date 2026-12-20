@@ -253,7 +253,7 @@ theorem stratWit_composed_bodies :
     ((runDagStrategy witStrategy (optimizeModule stratWitModule).1).decls.find? (·.name == "f")).map (·.body) =
       some (.reuse 1 0 0 [] [] (.ret 1)) ∧
     ((runDagStrategy witStrategy (optimizeModule stratWitModule).1).decls.find? (·.name == "main")).map (·.body) =
-      some (.letOp 3 .obj .copy [0] (.reuse 4 3 0 [] [] (.letOp 1 .obj .copy [4] (.ret 1)))) ∧
+      some (.reuse 4 0 0 [] [] (.ret 4)) ∧
     ((runDagStrategy witStrategy (optimizeModule stratWitModule).1).decls.find? (·.name == "nestedMask")).map (·.body) =
       some nestedMaskStage2Code := by
   rw [← optimizeModuleCore_eq]
@@ -284,7 +284,7 @@ private def stratWitStage2Val : Module :=
     decls :=
       [{ ownDecl with body := .reuse 1 0 0 [] [] (.ret 1) },
        { inlMainDecl with
-         body := .letOp 3 .obj .copy [0] (.reuse 4 3 0 [] [] (.letOp 1 .obj .copy [4] (.ret 1))) },
+         body := .reuse 4 0 0 [] [] (.ret 4) },
        { nestedMaskDecl with body := nestedMaskStage2Code },
        { gDecl with body := .letLit 0 .obj (.word .i64 0) (.reuse 1 0 0 [] [] (.ret 1)) }] }
 

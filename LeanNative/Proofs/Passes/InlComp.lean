@@ -5,14 +5,14 @@ import LeanNative.Proofs.Passes.PipelineRefines
 /-!
 # The default pipeline on the ownership fragment (`InlComp`)
 
-`optimizeModule` runs `InlineCases` (= `foldModule ∘ inlineModule`), `UnboxScalarTuple`,
+`optimizeModule` runs `InlineCases` (= `foldModule ∘ inlineModule`), two copy/unbox rounds,
 `PerceusReuse` and `WordPeephole`, in that order. `PipelineRefines.optimizeModule_refines` needs
 an InlineCases admission and `LocalUnique` for the module Perceus receives. This file composes the
 per-declaration ownership theorems instead, and leaves that theorem unchanged.
 
 1. inlining: `inline_modRefinesOn_own` (`NamesNodup m`, `ownClosed extSig m S`);
 2. `cases` folding: `fold_modRefinesR` (`ReuseFree (inlineModule m)`);
-3. unboxing: `unbox_passSound` (whole module);
+3. forwarding and unboxing: `twoRounds_refines` (whole module);
 4. Perceus: `perceus_modRefinesOn_of_ownClosed` (`ownClosed` of the module Perceus receives);
 5. word peephole: `wordPeephole_passSound` (whole module).
 
@@ -35,7 +35,7 @@ open LeanNative.Proofs.Passes.Own
 open LeanNative.Proofs.Passes.InlineFold (inlineModule foldModule runModule_eq_fold foldAdm)
 open LeanNative.Proofs.Passes.InlFoldRc (ReuseFree fold_modRefinesR)
 open LeanNative.Proofs.Passes.InlineDupReject (NamesNodup)
-open LeanNative.Proofs.Passes.PipelineRefines (unboxAdm_wpAdm optimizeModule_fst)
+open LeanNative.Proofs.Passes.PipelineRefines (unboxAdm_wpAdm optimizeModule_fst twoRounds twoRounds_refines)
 
 /-! ## `ModRefinesOn` algebra -/
 
@@ -72,7 +72,7 @@ def pipeOwnAdm : DeclAdmitted := fun fn ps roots env h => callAdm fn ps roots en
     module that stage receives. -/
 def pipeOwnOK (extSig : Sig) (m : Module) (S : List String) : Bool :=
   decide (NamesNodup m) && ownClosed extSig m S && decide (ReuseFree (inlineModule m)) &&
-    ownClosed extSig (UnboxScalarTuple.runModule (InlineCases.runModule m)) S
+    ownClosed extSig (twoRounds (InlineCases.runModule m)) S
 
 /-- **End-to-end per-declaration refinement of the default pipeline on the ownership fragment.** -/
 theorem optimizeModule_modRefinesOn_own {ext : ExtOracle} {extSig : Sig} {m : Module} (S : List String)
@@ -90,15 +90,15 @@ theorem optimizeModule_modRefinesOn_own {ext : ExtOracle} {extSig : Sig} {m : Mo
       (ModRefines.toOn (fold_modRefinesR hN _ hRF))
   rw [runModule_eq_fold] at hS2
   have h3 : ModRefinesOn (· ∈ S) ext pipeOwnAdm (foldModule (inlineModule m))
-      (UnboxScalarTuple.runModule (foldModule (inlineModule m))) :=
+      (twoRounds (foldModule (inlineModule m))) :=
     ModRefinesOn.mono_adm (fun _ _ _ _ _ hA => hA.2)
-      (ModRefines.toOn ((UnboxSim.unbox_passSound hX hN _ trivial).2))
+      (ModRefines.toOn (twoRounds_refines hX hN _))
   have h4 := ModRefinesOn.mono_adm (A' := pipeOwnAdm) (fun _ _ _ _ _ hA => hA.1)
     (perceus_modRefinesOn_of_ownClosed (ext := ext) _ S (hX 0 _) (extOwn_of_sig hE _) hS2)
   have h5 : ModRefinesOn (· ∈ S) ext pipeOwnAdm _ _ :=
     ModRefinesOn.mono_adm (fun _ _ _ _ _ hA => unboxAdm_wpAdm hA.2)
       (ModRefines.toOn ((WordPeepholePass.wordPeephole_passSound hN
-        (PerceusReuse.runModule (UnboxScalarTuple.runModule (foldModule (inlineModule m)))) trivial).2))
+        (PerceusReuse.runModule (twoRounds (foldModule (inlineModule m)))) trivial).2))
   exact ModRefinesOn.trans (ModRefinesOn.trans h1 h2) (ModRefinesOn.trans h3 (ModRefinesOn.trans h4 h5))
 
 /-! ## Non-vacuity -/
@@ -110,7 +110,7 @@ theorem pipeOwnOK_wit (extSig : Sig) : pipeOwnOK extSig inlWitModule ["main", "f
     into `reuse` in both declarations. -/
 theorem optimizeModule_wit_body : (optimizeModule inlWitModule).1.decls.map (·.body) =
     [.reuse 1 0 0 [] [] (.ret 1),
-     .letOp 3 .obj .copy [0] (.reuse 4 3 0 [] [] (.letOp 1 .obj .copy [4] (.ret 1)))] := by
+     .reuse 4 0 0 [] [] (.ret 4)] := by
   rw [← optimizeModuleCore_eq]; rfl
 
 /-- **Non-vacuity of `optimizeModule_modRefinesOn_own`**: both declarations of `inlWitModule`

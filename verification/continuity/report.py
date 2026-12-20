@@ -84,7 +84,7 @@ def program():
     return data
 
 
-TREE = 'f4749abfcdef5af6064cdb58901bf80d9361a6fafec538893910eafe2fdf6ffe'
+TREE = 'f1846a173f810040c74ebe23198856f04d906f29134edbbf13fb93a2c404814f'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
@@ -627,7 +627,15 @@ def report(artifact_receipt: dict | None = None):
 
     pipeline = (ROOT / 'LeanNative/Transform/Pipeline.lean').read_text(encoding='utf-8')
     passes = re.findall(r'name := "([^"]+)", runModule := (\w+\.runModule)', pipeline)
-    if len(passes) != 4:
+    if passes != [
+        ('inline-cases', 'InlineCases.runModule'),
+        ('copy-forward', 'CopyForward.runModule'),
+        ('unbox-scalar-tuple', 'UnboxScalarTuple.runModule'),
+        ('copy-forward', 'CopyForward.runModule'),
+        ('unbox-scalar-tuple', 'UnboxScalarTuple.runModule'),
+        ('perceus-reuse', 'PerceusReuse.runModule'),
+        ('word-peephole', 'WordPeephole.runModule'),
+    ]:
         raise ValueError('review default pass inventory')
 
     certified_paths = [

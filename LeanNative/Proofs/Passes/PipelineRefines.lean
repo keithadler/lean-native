@@ -1,21 +1,22 @@
 import LeanNative.Proofs.Passes.UnboxPass
+import LeanNative.Proofs.Passes.CopyForwardProofs
 import LeanNative.Proofs.Passes.WordPeepholePass
 import LeanNative.Proofs.Passes.PerceusUniqPass
 
 /-!
-# End-to-end refinement of the 4-pass default pipeline (`LeanNative.Proofs.Passes.PipelineRefines`)
+# End-to-end refinement of the seven-stage default pipeline
 
-`optimizeModule` runs `InlineCases`, `UnboxScalarTuple`, `PerceusReuse`, `WordPeephole` in that order.
-`ModRefines.optimizeModuleCore_refines_of_passes` needs all four passes to be `PassSound` for one
+`optimizeModule` runs `InlineCases`, two copy/unbox rounds, `PerceusReuse`, then `WordPeephole`.
+`ModRefines.optimizeModuleCore_refines_of_passes` needs all passes to be `PassSound` for one
 common `WF`. That is false for `PerceusReuse` with `WF := True` (`perceus_not_passSound_anyOracle`).
-So this file chains the four stages directly, and every side condition is stated on the module that
+So this file chains the stages directly, and every side condition is stated on the module that
 stage actually receives:
 
 * **`optimizeModule_refines`**: if
   1. the oracle is address-insensitive (`ExtRename`) and normalizing (`ExtNorm`),
   2. `InlineCases.runModule m` refines `m` under some admission `AdmI` (the single admitted stage,
      to be discharged by the InlineCases simulation), and
-  3. the module Perceus receives, `UnboxScalarTuple.runModule (InlineCases.runModule m)`, is
+   3. the module Perceus receives, `twoRounds (InlineCases.runModule m)`, is
      `LocalUnique` (decidable, and implied by `FusionFree`),
 
   then `(optimizeModule m).1` refines `m` under `pipelineAdm AdmI` (`AdmI ∧ unboxAdm`, where
@@ -58,34 +59,45 @@ theorem unboxAdm_wpAdm {fn : String} {ps : List Param} {roots : List Addr} {env 
     {h : Heap} (hA : UnboxSim.unboxAdm fn ps roots env h) : WordPeepholePass.wpAdm fn ps roots env h :=
   ⟨hA.2.2.2.1, hA.2.2.2.2⟩
 
-/-- `optimizeModule` is the four stages composed. -/
+def copyUnbox (m : Module) := UnboxScalarTuple.runModule (CopyForward.runModule m)
+def twoRounds (m : Module) := copyUnbox (copyUnbox m)
+
+theorem twoRounds_refines {ext : ExtOracle}
+    (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m)) (m : Module) :
+    ModRefines ext UnboxSim.unboxAdm m (twoRounds m) := by
+  have one (n : Module) : ModRefines ext UnboxSim.unboxAdm n (copyUnbox n) :=
+    (CopyForwardProofs.copyForward_passSound ext _ n trivial).2.trans
+      (UnboxSim.unbox_passSound hX hN _ trivial).2
+  exact (one m).trans (one (copyUnbox m))
+
+/-- Identify the actual input of each stage, ignoring receipts. -/
 theorem optimizeModule_fst (m : Module) :
     (optimizeModule m).1 = WordPeephole.runModule (PerceusReuse.runModule
-      (UnboxScalarTuple.runModule (InlineCases.runModule m))) := by
+      (twoRounds (InlineCases.runModule m))) := by
   rw [← optimizeModuleCore_eq]; rfl
 
 /-- **End-to-end refinement of the default pipeline**, with every side condition explicit. -/
 theorem optimizeModule_refines {ext : ExtOracle} {AdmI : DeclAdmitted} {m : Module}
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
     (hInline : ModRefines ext AdmI m (InlineCases.runModule m))
-    (hLU : LocalUnique (UnboxScalarTuple.runModule (InlineCases.runModule m))) :
+    (hLU : LocalUnique (twoRounds (InlineCases.runModule m))) :
     ModRefines ext (pipelineAdm AdmI) m (optimizeModule m).1 := by
   rw [optimizeModule_fst]
   have h1 := ModRefines.mono_adm (A' := pipelineAdm AdmI) (fun _ _ _ _ _ hA => hA.1) hInline
   have h2 := ModRefines.mono_adm (A' := pipelineAdm AdmI) (fun _ _ _ _ _ hA => hA.2)
-    ((UnboxSim.unbox_passSound hX hN (InlineCases.runModule m) trivial).2)
+    (twoRounds_refines hX hN (InlineCases.runModule m))
   have h3 := ModRefines.mono_adm (A' := pipelineAdm AdmI)
     (fun _ _ _ _ _ hA => unboxAdm_perceusAdm hA.2) (perceus_modRefines_of_localUnique hX _ hLU)
   have h4 := ModRefines.mono_adm (A' := pipelineAdm AdmI)
     (fun _ _ _ _ _ hA => unboxAdm_wpAdm hA.2)
     ((WordPeepholePass.wordPeephole_passSound hN
-      (PerceusReuse.runModule (UnboxScalarTuple.runModule (InlineCases.runModule m))) trivial).2)
+      (PerceusReuse.runModule (twoRounds (InlineCases.runModule m))) trivial).2)
   exact (h1.trans h2).trans (h3.trans h4)
 
 /-- When InlineCases leaves `m` unchanged, no InlineCases admission is needed. -/
 theorem optimizeModule_refines_of_inlineId {ext : ExtOracle} {m : Module}
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
-    (hId : InlineCases.runModule m = m) (hLU : LocalUnique (UnboxScalarTuple.runModule m)) :
+    (hId : InlineCases.runModule m = m) (hLU : LocalUnique (twoRounds m)) :
     ModRefines ext UnboxSim.unboxAdm m (optimizeModule m).1 := by
   have hR := optimizeModule_refines (AdmI := fun _ _ _ _ _ => True) hX hN
     (by rw [hId]; exact ModRefines.refl _ _ _) (by rw [hId]; exact hLU)
@@ -102,7 +114,7 @@ def pipeModule : Module :=
 
 theorem pipeModule_inlineId : InlineCases.runModule pipeModule = pipeModule := rfl
 
-theorem pipeModule_unbox_localUnique : LocalUnique (UnboxScalarTuple.runModule pipeModule) := by
+theorem pipeModule_unbox_localUnique : LocalUnique (twoRounds pipeModule) := by
   decide
 
 /-- The pipeline output on `pipeModule` really contains the fused `reuse`. -/

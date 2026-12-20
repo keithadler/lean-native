@@ -11,7 +11,7 @@ import LeanNative.Driver.Optimize
 # Wave 2B Executable Regression Suite (`LeanNative.Tests.Wave2BTests`)
 
 Exercises at compile time via `#guard`:
-1. All 4 deterministic verified default passes (`InlineCases`, `UnboxScalarTuple`, `PerceusReuse`, `WordPeephole`),
+1. All default passes (`InlineCases`, `CopyForward`, `UnboxScalarTuple`, `PerceusReuse`, `WordPeephole`),
    including adversarial regression pins for `.reuse` alias invalidation, self-shadowing bindings,
    `.isShared` borrow-cancellation exclusion, and type-checked `.obj`-only `.reuse` fusion.
 2. `VeIRValidator` explicit `VeIRWord` (`.poison` vs `.bits`) leaf `LLVMFn` evaluation (positive algebraic XOR
@@ -231,10 +231,31 @@ private def refused (m : Module) : Bool :=
 #guard refused { papMod (papCaller 1) with decls := [papCaller 1] }
 #guard refused (papMod { papCaller 1 with params := [{ id := 0, ty := .obj }] ++ papTarget.params.tail })
 
--- 5. Full 4-pass `Transform.optimizeModule` pipeline + `stripOverriddenCDefs` + `--lto` validation:
+-- The first unbox exposes aliases of the two boxes. Only the second round
+-- can forward their payloads and delete all three allocations.
+private def nestedPair : Decl := {
+  name := "nestedPair", params := [{ id := 0, ty := .scalar .i64 }, { id := 1, ty := .scalar .i64 }]
+  retTy := .scalar .i64
+  body := .alloc 2 0 [] [(0,.i64)] <| .alloc 3 0 [] [(1,.i64)] <|
+    .alloc 4 0 [2,3] [] <| .letOp 5 .obj .copy [4] <| .letOp 6 .obj .copy [5] <|
+    .letOp 7 .obj (.projObj 0) [6] <| .letOp 8 .obj (.projObj 1) [6] <|
+    .letOp 9 (.scalar .i64) (.projScalar 0 .i64) [7] <|
+    .letOp 10 (.scalar .i64) (.projScalar 0 .i64) [8] <|
+    .rcDec 6 1 <| .letOp 11 (.scalar .i64) (.add .i64) [9,10] (.ret 11) }
+
+#guard
+  let first := UnboxScalarTuple.runDecl (CopyForward.runDecl nestedPair)
+  let out := optimizeModuleCore { moduleName := "pair", decls := [nestedPair] }
+  (match first.body with | .alloc 2 _ _ _ (.alloc 3 ..) => true | _ => false) &&
+    out.decls.head!.body.exactEq
+    (.letOp 9 (.scalar .i64) .copy [0] <| .letOp 10 (.scalar .i64) .copy [1] <|
+      .letOp 11 (.scalar .i64) (.add .i64) [9,10] (.ret 11))
+
+-- 5. Full pipeline + `stripOverriddenCDefs` + `--lto` validation:
 #guard
   let (mOpt, receipts) := Transform.optimizeModule sampleMod
-  receipts.length == 8 &&
+  receipts.map (·.passName) == (["inline-cases", "copy-forward", "unbox-scalar-tuple",
+    "copy-forward", "unbox-scalar-tuple", "perceus-reuse", "word-peephole"].flatMap fun n => [n,n]) &&
   match mOpt.findDecl? "caller_box_cases" with
   | some d =>
     d.body.isCallFree &&

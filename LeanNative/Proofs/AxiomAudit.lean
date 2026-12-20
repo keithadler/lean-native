@@ -92,6 +92,7 @@ import LeanNative.Proofs.Passes.DagStrategy
 import LeanNative.Proofs.Passes.GuardVectorProofs
 import LeanNative.Proofs.Passes.ModRefines
 import LeanNative.Proofs.Passes.ClosureUnboxProofs
+import LeanNative.Proofs.Passes.CopyForwardProofs
 import LeanNative.Proofs.Passes.ValNormPost
 import LeanNative.Proofs.Passes.WordPeepholeRules2
 import LeanNative.Proofs.Passes.WordPeepholeFacts
@@ -1410,6 +1411,17 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closure_unbox_wrong_capture_mutant_not_refines
   , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closure_unbox_drop_live_result_mutant_not_refines
   , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closure_unbox_rc_overdrop_mutant_not_refines
+  , ``LeanNative.Proofs.Passes.CopyForwardProofs.forward_sim
+  , ``LeanNative.Proofs.Passes.CopyForwardProofs.copyForward_passSound
+  , ``LeanNative.Proofs.Passes.CopyForwardProofs.forward_chain
+  , ``LeanNative.Proofs.Passes.CopyForwardProofs.reject_rebound
+  , ``LeanNative.Proofs.Passes.CopyForwardProofs.reject_type_mismatch
+  , ``LeanNative.Proofs.Passes.CopyForwardProofs.forward_rebound_mutant_not_modRefines
+  , ``LeanNative.Proofs.Passes.PipelineRefines.twoRounds_refines
+  , ``LeanNative.Proofs.Passes.PipelineRefines.optimizeModule_fst
+  , ``LeanNative.Proofs.Passes.PipelineRefines.optimizeModule_refines
+  , ``LeanNative.Proofs.Passes.PipelineRefines.optimizeModule_refines_of_inlineId
+  , ``LeanNative.Proofs.Passes.PipelineRefines.optimizeModule_refines_witness
   , ``LeanNative.Proofs.Passes.ModRefines.retLitMutant_not_modRefines
   , ``LeanNative.Proofs.Passes.ValNorm.clamp_clamp
   , ``LeanNative.Proofs.Passes.ValNorm.valNorm_word_clamp

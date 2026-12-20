@@ -1,5 +1,6 @@
 import LeanNative.IR.LNIR0
 import LeanNative.Transform.InlineCases
+import LeanNative.Transform.CopyForward
 import LeanNative.Transform.UnboxScalarTuple
 import LeanNative.Transform.PerceusReuse
 import LeanNative.Transform.WordPeephole
@@ -7,11 +8,8 @@ import LeanNative.Transform.WordPeephole
 /-!
 # Deterministic `LNIR0` Pass Pipeline (`LeanNative.Transform.Pipeline`)
 
-Core transformation pipeline driver over `LNIR0.Module`, executing the 4 verified default passes:
-1. `inline-cases` — DAG call-cone inlining + `cases`-of-`ctor`/`lit` folding (`InlineCases`)
-2. `unbox-scalar-tuple` — scalar `box`/`unbox` roundtrip & non-escaping flat tuple unboxing (`UnboxScalarTuple`)
-3. `perceus-reuse` — RC borrow pair cancellation & `rc == 1` `reuse` fusion (`PerceusReuse`)
-4. `word-peephole` — `bv_decide` algebraic, bitwise & power-of-2 strength-reduction peepholes (`WordPeephole`)
+After inlining, forward copies before each unboxing round. The first round can
+expose another layer of tuple fields through copies of its own.
 -/
 
 namespace LeanNative.Transform
@@ -46,9 +44,12 @@ def runPipeline (passes : List LNIRPass) (m : Module) : Module × List PassStepR
     let (next, recs) := runPassWithReceipts p cur
     (next, acc ++ recs)
 
-/-- The 4 deterministic verified default passes executed sequentially by `optimizeModule`. -/
+/-- Seven stages, each producing one receipt per declaration. -/
 def defaultPasses : List LNIRPass :=
   [ { name := "inline-cases", runModule := InlineCases.runModule }
+  , { name := "copy-forward", runModule := CopyForward.runModule }
+  , { name := "unbox-scalar-tuple", runModule := UnboxScalarTuple.runModule }
+  , { name := "copy-forward", runModule := CopyForward.runModule }
   , { name := "unbox-scalar-tuple", runModule := UnboxScalarTuple.runModule }
   , { name := "perceus-reuse", runModule := PerceusReuse.runModule }
   , { name := "word-peephole", runModule := WordPeephole.runModule }

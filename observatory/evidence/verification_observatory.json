@@ -110,7 +110,7 @@
       "Proofs.Equivalence": 6,
       "Proofs.Ingest": 167,
       "Proofs.Lowering": 58,
-      "Proofs.Passes": 672,
+      "Proofs.Passes": 683,
       "Proofs.SimdLowering": 11,
       "Proofs.Wave1Closure": 29,
       "Proofs.Wave1Mutation": 26,
@@ -867,8 +867,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2348,
-    "pure_kernel_theorem_unique": 2348,
+    "pure_kernel_theorem_entries": 2359,
+    "pure_kernel_theorem_unique": 2359,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -888,7 +888,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "f4749abfcdef5af6064cdb58901bf80d9361a6fafec538893910eafe2fdf6ffe",
+  "continuity_tree_sha256": "f1846a173f810040c74ebe23198856f04d906f29134edbbf13fb93a2c404814f",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1856,7 +1856,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "b9e82ea9f781b5a400ad8f350379fdc28b9e3ab2ab84020c8b161f97d0083bb0",
+  "evidence_tree_sha256": "066bebc5a68daaec1dd025bf772bfd5d3cbb7cd6fae52f2af937dcf966ae989d",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2037,7 +2037,7 @@
       }
     ]
   },
-  "git_revision": "bd8684e12cf081f3dc8f726c9e2884a8c4dfa1ea",
+  "git_revision": "38fd731958812309f86027d58d938105d8eee50d",
   "hardware_targets": {
     "auto_bumped_cells": [
       "amdgpu.compiles",

@@ -663,12 +663,9 @@ theorem optimizeModule_fourPass_exec_refines :
   intro prog roots env h Q ⟨hRoots, x, hx, hHeap⟩ hObs hEval
   subst hRoots hHeap
   have hOptEq : (((optimizeModule pipelineMul8Mod).1.decls.drop 1).headD callerMul8Decl).body =
-      .letOp 7 (.scalar .i64) .copy [0]
-        (.letLit 8 (.scalar .i64) (.word .i64 8#64)
-          (.letLit 10 (.scalar .i64) (.word .i64 3#64)
-            (.letOp 9 (.scalar .i64) (.shl .i64) [7, 10]
-              (.letOp 2 (.scalar .i64) .copy [9]
-                (.letOp 5 (.scalar .i64) .copy [2] (.ret 5)))))) := rfl
+      .letLit 8 (.scalar .i64) (.word .i64 8#64)
+        (.letLit 10 (.scalar .i64) (.word .i64 3#64)
+          (.letOp 9 (.scalar .i64) (.shl .i64) [0, 10] (.ret 9))) := rfl
   rw [hOptEq]
   unfold callerMul8Decl at hEval
   dsimp only at hEval
@@ -719,25 +716,12 @@ theorem optimizeModule_fourPass_exec_refines :
                     simp [ObsEquiv, observe, denote, denoteAux]
                   have hQEmpty : Q (.word .i64 (x * 8#64)) {} := hObs _ _ _ _ hObsEq hQ5
                   rw [peephole_mul8_eq_shl3] at hQEmpty
-                  apply OmniEval.letOp (argVals := [.word .i64 x]) (v := .word .i64 x)
-                  · simp [hx]
-                  · simp [evalPrimOp, valWellFormed]
-                  · apply OmniEval.letLit
-                    apply OmniEval.letLit
-                    apply OmniEval.letOp (argVals := [.word .i64 x, .word .i64 3#64]) (v := .word .i64 (x <<< (3#64 &&& 63#64)))
-                    · have h7L : (((env.bind 7 (.word .i64 x)).bind 8 (evalLit (.word .i64 8#64))).bind 10 (evalLit (.word .i64 3#64))).lookup? 7 =
-                          some (.word .i64 x) := by
-                        rw [lookup_bind_ne _ (by decide), lookup_bind_ne _ (by decide)]; rfl
-                      have h10L : (((env.bind 7 (.word .i64 x)).bind 8 (evalLit (.word .i64 8#64))).bind 10 (evalLit (.word .i64 3#64))).lookup? 10 =
-                          some (.word .i64 3#64) := rfl
-                      simp [h7L, h10L]
-                    · simp [evalPrimOp, clamp_i64, ScalarTy.shiftMask64, scalarTy_beq_self]
-                    · apply OmniEval.letOp (argVals := [.word .i64 (x <<< (3#64 &&& 63#64))]) (v := .word .i64 (x <<< (3#64 &&& 63#64)))
-                      · simp [VarEnv.bind, VarEnv.lookup?]
-                      · simp [evalPrimOp, valWellFormed]
-                      · apply OmniEval.letOp (argVals := [.word .i64 (x <<< (3#64 &&& 63#64))]) (v := .word .i64 (x <<< (3#64 &&& 63#64)))
-                        · simp [VarEnv.bind, VarEnv.lookup?]
-                        · simp [evalPrimOp, valWellFormed]
-                        · exact OmniEval.ret rfl rfl hQEmpty
+                  refine .letLit (.letLit (.letOp (argVals := [.word .i64 x, .word .i64 3#64])
+                    ?_ ?_ (.ret rfl rfl hQEmpty)))
+                  · have h0 : ((env.bind 8 (evalLit (.word .i64 8#64))).bind 10
+                        (evalLit (.word .i64 3#64))).lookup? 0 = some (.word .i64 x) := by
+                      rw [lookup_bind_ne _ (by decide), lookup_bind_ne _ (by decide), hx]
+                    simp only [List.mapM_cons, h0]; rfl
+                  · simp [evalPrimOp, clamp_i64, ScalarTy.shiftMask64, scalarTy_beq_self]
 
 end LeanNative.Proofs.Passes

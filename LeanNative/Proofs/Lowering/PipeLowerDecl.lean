@@ -281,8 +281,7 @@ theorem declWit_pipeLowerFnOK : pipeLowerFnOK (fun _ _ => ([], false)) declWitMo
   unfold pipeLowerFnOK; rw [← optimizeModuleCore_eq]; decide
 
 theorem declWit_optimized_f : ((optimizeModule declWitModule).1.decls.find? (·.name == "f")).map (·.body) =
-    some (.letOp 3 (.scalar .i64) .copy [0] (.letOp 4 (.scalar .i64) .copy [0]
-       (.letOp 5 (.scalar .i64) (.add .i64) [3, 4] (.letOp 1 (.scalar .i64) .copy [5] (.ret 1))))) := by
+    some (.letOp 5 (.scalar .i64) (.add .i64) [0, 0] (.ret 5)) := by
   rw [← optimizeModuleCore_eq]; rfl
 
 theorem declWit_omni :
