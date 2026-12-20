@@ -1,5 +1,6 @@
 import Lean
 import LeanNative.Proofs.Dataflow.ScheduleSoundness
+import LeanNative.Proofs.Dataflow.CheckedSoundness
 import LeanNative.Proofs.Dataflow.TiledMatmulSoundness
 import LeanNative.Proofs.Dataflow.GPUBridgeSoundness
 import LeanNative.Proofs.AxiomCone
@@ -253,6 +254,17 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Dataflow.gridWellFormed
   , ``LeanNative.Dataflow.lowerGPUSound
   , ``LeanNative.Dataflow.sumOfSquaresSound
+  , ``LeanNative.Dataflow.squareBodyParamSound
+  , ``LeanNative.Dataflow.Extract.zetaNorm_sound
+  , ``LeanNative.Dataflow.Extract.zetaNorm_complete
+  , ``LeanNative.Dataflow.Extract.zetaNorm_deterministic
+  , ``LeanNative.Dataflow.Extract.zetaNorm_refusal
+  , ``LeanNative.Dataflow.recognizeSquareSound
+  , ``LeanNative.Dataflow.lowerCheckedSeqSound
+  , ``LeanNative.Dataflow.sig_shape
+  , ``LeanNative.Dataflow.tryCheckedDataflow_sound
+  , ``LeanNative.Dataflow.tryCheckedDataflow_fallback
+  , ``LeanNative.Dataflow.rewritten_sumSquares
   , ``LeanNative.AMDGPU.HsacoTV.llvm_vec_add_i32
   , ``LeanNative.AMDGPU.HsacoTV.hsaco_vec_add_gfx1036
   , ``LeanNative.AMDGPU.HsacoTV.hsaco_vec_add_gfx942

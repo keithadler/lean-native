@@ -142,6 +142,12 @@ run_meta do
   let nullary : Decl := { d with params := [] }
   unless (tryCheckedDataflow nullary src).body == originalBody do
     throwError "nullary declaration must be refused"
+  let wrongParam : Decl := { d with params := [{ id := paramId, name := "n", ty := .obj }] }
+  unless (tryCheckedDataflow wrongParam src).body == originalBody do
+    throwError "non-i64 parameter must be refused"
+  let binary : Decl := { d with params := d.params ++ [{ id := paramId + 1, name := "m", ty := .scalar .i64 }] }
+  unless (tryCheckedDataflow binary src).body == originalBody do
+    throwError "two-parameter declaration must be refused"
   let wrongTy : Decl := { d with retTy := .obj }
   unless (tryCheckedDataflow wrongTy src).body == originalBody do
     throwError "non-i64 result must be refused"
