@@ -90,6 +90,7 @@ import LeanNative.Proofs.Passes.DagLandProofs
 import LeanNative.Proofs.Passes.DagStrategy
 import LeanNative.Proofs.Passes.GuardVectorProofs
 import LeanNative.Proofs.Passes.ModRefines
+import LeanNative.Proofs.Passes.ClosureUnboxProofs
 import LeanNative.Proofs.Passes.ValNormPost
 import LeanNative.Proofs.Passes.WordPeepholeRules2
 import LeanNative.Proofs.Passes.WordPeepholeFacts
@@ -1374,6 +1375,29 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.ModRefines.ModRefines.trans
   , ``LeanNative.Proofs.Passes.ModRefines.ModRefines.foldl
   , ``LeanNative.Proofs.Passes.ModRefines.optimizeModuleCore_refines_of_passes
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.result
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.plain_rewrite
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.captured_rewrite
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.wtable_sound_of_match
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.plain_run
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.captured_run
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.direct_run
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.scalar_run
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closed_refines
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closure_alloc_dead_elim_refines
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.apply_known_closure_refines
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.captured_scalar_unbox_refines
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.live_capture_not_deleted
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.live_scalar_capture_not_deleted
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closureUnboxCode_refines
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.lift_entry
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closureUnboxModule_modRefines
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closureUnbox_passSound
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.reject
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closure_unbox_arity_mutant_not_refines
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closure_unbox_wrong_capture_mutant_not_refines
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closure_unbox_drop_live_result_mutant_not_refines
+  , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closure_unbox_rc_overdrop_mutant_not_refines
   , ``LeanNative.Proofs.Passes.ModRefines.retLitMutant_not_modRefines
   , ``LeanNative.Proofs.Passes.ValNorm.clamp_clamp
   , ``LeanNative.Proofs.Passes.ValNorm.valNorm_word_clamp

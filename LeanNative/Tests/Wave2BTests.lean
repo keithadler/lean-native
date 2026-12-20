@@ -194,6 +194,43 @@ def selfShadowXorDecl : Decl := {
   let fc := fastCheckDeclPair selfShadowXorDecl dOpt
   fc.passed && fc.samplesTested > 0 && Code.exactEq dOpt.body selfShadowXorDecl.body
 
+-- Opt-in ClosureUnbox: PAP arity includes both fixed arguments. Exercise the ordered set chain
+-- and the escape, shadow, linkage, type, and saturation barriers.
+private def papTarget : Decl := {
+  name := "local", retTy := .obj, body := .ret 2
+  params := [{ id := 0, ty := .scalar .i64 }, { id := 1, ty := .scalar .i32 }, { id := 2, ty := .obj }] }
+
+private def papCaller (idx : BitVec 64 := 1) (after : Code := .ret 11)
+    (arity : BitVec 64 := 3) (f : VarId := 6) : Decl := {
+  name := "caller", params := papTarget.params, retTy := .obj
+  body := .letOp 3 .obj (.fnAddr "local") [] <|
+    .letLit 4 (.scalar .i32) (.word .i32 arity) <|
+    .letLit 5 (.scalar .i32) (.word .i32 2) <|
+    .call 6 .obj "lean_native_rt_alloc_closure" [3,4,5] <|
+    .letLit 7 (.scalar .i32) (.word .i32 0) <|
+    .call 8 .unit "lean_native_rt_closure_set" [6,7,0] <|
+    .letLit 9 (.scalar .i32) (.word .i32 idx) <|
+    .call 10 .unit "lean_native_rt_closure_set" [6,9,1] <|
+    .call 11 .obj "lean_native_rt_apply_1" [f,2] after }
+
+private def papMod (d : Decl) (target : Decl := papTarget) : Module :=
+  { moduleName := "pap", decls := [d, target] }
+
+private def refused (m : Module) : Bool :=
+  (ClosureUnbox.runModule m).decls == m.decls
+
+#guard (ClosureUnbox.runModule (papMod (papCaller 1))).decls.head!.body.exactEq
+  (.call 11 .obj "local" [0,1,2] (.ret 11))
+#guard refused (papMod (papCaller 0))
+#guard refused (papMod (papCaller 1 (.ret 6)))
+#guard refused (papMod (papCaller 1 (.letOp 12 (.scalar .i8) .isShared [6] (.ret 11))))
+#guard refused (papMod (papCaller 1 (.ret 11) 2))
+#guard refused (papMod (papCaller 1 (.ret 11) 3 2))
+#guard refused (papMod (papCaller 1) { papTarget with recursive := true })
+#guard refused { papMod (papCaller 1) with externSigs := [("local", [], .obj)] }
+#guard refused { papMod (papCaller 1) with decls := [papCaller 1] }
+#guard refused (papMod { papCaller 1 with params := [{ id := 0, ty := .obj }] ++ papTarget.params.tail })
+
 -- 5. Full 4-pass `Transform.optimizeModule` pipeline + `stripOverriddenCDefs` + `--lto` validation:
 #guard
   let (mOpt, receipts) := Transform.optimizeModule sampleMod
