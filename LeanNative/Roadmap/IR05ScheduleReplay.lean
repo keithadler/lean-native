@@ -70,7 +70,12 @@ def linked (ps : List Part) : Bool :=
     decide (p.2 ≤ q.1) || decide (q.2 ≤ p.1) || decide (p == q)))
 def chunkInRange (nChunks : Nat) (e : SyncEvent) : Bool :=
   decide (e.chunk < nChunks)
-def replayWitness (plan : ExactPlan) (w : ScheduleWitness) :
+/-- A `.fallback` event is legal only when the plan enabled fallback.
+`false` means reject. The scan lives only in `replayWitness`, which is the
+sole public entry; `replayWitnessCore` is private and does not scan events. -/
+def fallbackEventsOK (plan : ExactPlan) : Bool :=
+  plan.fallbackEnabled || !(plan.events.any (fun e => e.kind == .fallback))
+private def replayWitnessCore (plan : ExactPlan) (w : ScheduleWitness) :
     Except ReplayReject ValidatedSchedule :=
   if w.planDigest != plan.planDigest then .error .staleEvidence
   else if w.order != plan.order || w.events != plan.events then
@@ -99,6 +104,9 @@ def replayWitness (plan : ExactPlan) (w : ScheduleWitness) :
         .ok { plan := plan, partitions := w.partitions, seedChunkIdx := idx,
               order := w.order, events := w.events,
               fallbackEnabled := w.fallbackEnabled }
+def replayWitness (plan : ExactPlan) (w : ScheduleWitness) :
+    Except ReplayReject ValidatedSchedule :=
+  if fallbackEventsOK plan then replayWitnessCore plan w else .error .fallbackViolation
 theorem decide_false_iff {p : Prop} [Decidable p] (h : decide p = false) : ¬p := by
   simpa using h
 theorem bool_false_of_not_true {b : Bool} (h : ¬ b = true) : b = false := by
@@ -113,6 +121,13 @@ theorem bool_or_false_right {a b : Bool} (h : (a || b) = false) : b = false :=
   bool_or_false_left (b := a) (by simpa [Bool.or_comm] using h)
 theorem bne_false_iff {a b : Nat} (h : (a != b) = false) : a = b :=
   bne_eq_false_iff_eq.mp h
+private theorem replayWitness_ok_core (plan : ExactPlan) (w : ScheduleWitness)
+    (v : ValidatedSchedule) (h : replayWitness plan w = .ok v) :
+    replayWitnessCore plan w = .ok v := by
+  unfold replayWitness at h
+  split at h
+  · exact h
+  · cases h
 theorem replayWitness_sound (plan : ExactPlan) (w : ScheduleWitness)
     (v : ValidatedSchedule) (h : replayWitness plan w = .ok v) :
     v.seedChunkIdx < v.partitions.length ∧
@@ -121,7 +136,8 @@ theorem replayWitness_sound (plan : ExactPlan) (w : ScheduleWitness)
   (startsOf v.partitions).getD 0 1 = 0 ∧ spanSum v.partitions = v.plan.size ∧
   v.partitions.any (fun p => decide (p.2 ≤ p.1)) = false ∧
   covers v.partitions v.plan.size = true ∧ linked v.partitions = true := by
-  unfold replayWitness at h
+  have h := replayWitness_ok_core plan w v h
+  unfold replayWitnessCore at h
   split at h
   · cases h
   rename_i hdigest
@@ -200,6 +216,43 @@ theorem replayWitness_sound (plan : ExactPlan) (w : ScheduleWitness)
         intro h'
         exact hlink (by rw [h']; rfl)
     exact bool_true_of_not_false hnf
+theorem replayWitness_no_fallback_when_disabled (plan : ExactPlan) (w : ScheduleWitness)
+    (v : ValidatedSchedule) (h : replayWitness plan w = .ok v) (hoff : v.fallbackEnabled = false) :
+    ∀ e ∈ v.events, e.kind ≠ .fallback := by
+  unfold replayWitness at h
+  split at h
+  next hok =>
+    unfold replayWitnessCore at h
+    split at h; · cases h
+    split at h; · cases h
+    rename_i hord
+    split at h; · cases h
+    rename_i hfb
+    split at h; · cases h
+    split at h; · cases h
+    cases hs : w.seedChunkIdx with
+    | none => simp only [hs] at h; cases h
+    | some idx =>
+      simp only [hs] at h
+      split at h; · cases h
+      split at h; · cases h
+      split at h; · cases h
+      split at h; · cases h
+      split at h; · cases h
+      split at h; · cases h
+      cases h
+      simp only at hoff
+      have hpf : plan.fallbackEnabled = false := by
+        have : (plan.fallbackEnabled != w.fallbackEnabled) = false := by simpa using hfb
+        simp_all
+      have hev : w.events = plan.events := by
+        have := bool_or_false_right (bool_false_of_not_true hord)
+        simpa using this
+      intro e he hk
+      simp only [fallbackEventsOK, hpf, Bool.false_or, Bool.not_eq_true'] at hok
+      have := List.any_eq_false.mp hok e (by simpa [hev] using he)
+      simp [hk] at this
+  next => cases h
 def planW : ExactPlan :=
   { planDigest := 42, size := 4, order := .ordered, fallbackEnabled := false,
     events := [⟨0, .load, 0⟩, ⟨1, .copy, 0⟩, ⟨2, .store, 0⟩, ⟨3, .complete, 0⟩] }
@@ -236,6 +289,18 @@ def oobPlan : ExactPlan :=
 def oobW : ScheduleWitness :=
   { planDigest := 7, partitions := [(0, 4)], seedChunkIdx := some 0,
     order := .ordered, events := oobPlan.events, fallbackEnabled := false }
+def fbOffPlan : ExactPlan :=
+  { planDigest := 9, size := 4, order := .ordered, fallbackEnabled := false,
+    events := [⟨0, .load, 0⟩, ⟨1, .fallback, 0⟩] }
+def fbOffW : ScheduleWitness :=
+  { planDigest := 9, partitions := [(0, 4)], seedChunkIdx := some 0,
+    order := .ordered, events := fbOffPlan.events, fallbackEnabled := false }
+def fbClean : ExactPlan :=
+  { planDigest := 9, size := 4, order := .ordered, fallbackEnabled := false,
+    events := [⟨0, .load, 0⟩, ⟨0, .fallback, 0⟩] }
+def fbCleanW (en : Bool) : ScheduleWitness :=
+  { planDigest := 9, partitions := [(0, 4)], seedChunkIdx := some 0,
+    order := .ordered, events := fbClean.events, fallbackEnabled := en }
 theorem positive_four_chunks :
     (replayWitness planW witW).toOption.isSome = true := by
   rfl
@@ -254,8 +319,19 @@ theorem negative_duplicate_seed :
 theorem negative_chunk_out_of_range :
     replayWitness oobPlan oobW = .error .chunkOutOfRange := by
   rfl
+theorem negative_fallback_disabled :
+    replayWitness fbOffPlan fbOffW = .error .fallbackViolation := by
+  rfl
+theorem negative_fallback_disabled_clean :
+    replayWitness fbClean (fbCleanW false) = .error .fallbackViolation := by
+  rfl
+theorem positive_fallback_enabled :
+    (replayWitness { fbClean with fallbackEnabled := true } (fbCleanW true)).toOption.isSome = true := by
+  rfl
 /-- info: 'IR05ScheduleReplay.replayWitness_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms replayWitness_sound
+/-- info: 'IR05ScheduleReplay.replayWitness_no_fallback_when_disabled' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms replayWitness_no_fallback_when_disabled
 /-- info: 'IR05ScheduleReplay.positive_four_chunks' depends on axioms: [propext] -/
 #guard_msgs in #print axioms positive_four_chunks
 /-- info: 'IR05ScheduleReplay.negative_gap' depends on axioms: [propext] -/
@@ -268,4 +344,10 @@ theorem negative_chunk_out_of_range :
 #guard_msgs in #print axioms negative_duplicate_seed
 /-- info: 'IR05ScheduleReplay.negative_chunk_out_of_range' depends on axioms: [propext] -/
 #guard_msgs in #print axioms negative_chunk_out_of_range
+/-- info: 'IR05ScheduleReplay.negative_fallback_disabled' depends on axioms: [propext] -/
+#guard_msgs in #print axioms negative_fallback_disabled
+/-- info: 'IR05ScheduleReplay.negative_fallback_disabled_clean' depends on axioms: [propext] -/
+#guard_msgs in #print axioms negative_fallback_disabled_clean
+/-- info: 'IR05ScheduleReplay.positive_fallback_enabled' depends on axioms: [propext] -/
+#guard_msgs in #print axioms positive_fallback_enabled
 end IR05ScheduleReplay

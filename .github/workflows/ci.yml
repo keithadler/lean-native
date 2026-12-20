@@ -270,7 +270,7 @@ jobs:
           echo "turbo-lean memory governor: ENV_MB=${ENV_MB} BUDGET_MB=${BUDGET_MB} LEAN_NUM_THREADS=${THREADS} EXTRA_ENV=${EXTRA_ENV[*]:-none}"
           env "${EXTRA_ENV[@]}" LEAN_NUM_THREADS="$THREADS" \
             "$CAS_CLIENT" --no-daemon --no-telemetry --json \
-            build --max-memory-mb "$BUDGET_MB" LeanNative lean-native LeanNativeProofs LeanNativeTests "${targets[@]}" --project-dir . \
+            build --max-memory-mb "$BUDGET_MB" LeanNative lean-native LeanNativeProofs LeanNativeTests LeanNativeRoadmap LeanNative.Admission.Tests "${targets[@]}" --project-dir . \
             --trust-domain "${TL_TRUST_DOMAIN:-untrusted}" > "$RUNNER_TEMP/turbo-lean-build.json"
           ccache -s || true
           grep -E '"modules_(cached|compiled|up_to_date_reused)"' "$RUNNER_TEMP/turbo-lean-build.json" || true
@@ -630,7 +630,7 @@ jobs:
               g('init', '-q'); g('remote', 'add', 'origin', p['url'])
               g('fetch', '-q', '--depth', '1', 'origin', p['rev']); g('checkout', '-q', '--detach', 'FETCH_HEAD')
           PY
-          LEAN_NUM_THREADS=2 "$TL_BIN" --no-daemon --no-telemetry --json build LeanNative lean-native LeanNativeProofs LeanNativeTests --project-dir . --trust-domain "$TL_TRUST_DOMAIN"
+          LEAN_NUM_THREADS=2 "$TL_BIN" --no-daemon --no-telemetry --json build LeanNative lean-native LeanNativeProofs LeanNativeTests LeanNativeRoadmap LeanNative.Admission.Tests --project-dir . --trust-domain "$TL_TRUST_DOMAIN"
           ./.lake/build/bin/lean-native lint
           ./.lake/build/bin/lean-native self-test
           ./.lake/build/bin/lean-native backend-plan --backend=hybrid | jq -e '.backend == "hybrid"'
@@ -818,7 +818,7 @@ jobs:
           echo "binary=$TL_BIN" >> "$GITHUB_OUTPUT"
           "$TL_BIN" --no-daemon --no-telemetry --json hydrate-traces --project-dir . || true
           "$TL_BIN" --no-daemon --no-telemetry --json seed-oleans --project-dir . || true
-          "$TL_BIN" --no-daemon --no-telemetry --json build LeanNative lean-native LeanNativeProofs LeanNativeTests --project-dir . --trust-domain trusted
+          "$TL_BIN" --no-daemon --no-telemetry --json build LeanNative lean-native LeanNativeProofs LeanNativeTests LeanNativeRoadmap LeanNative.Admission.Tests --project-dir . --trust-domain trusted
           "$TL_BIN" --no-daemon --no-telemetry --json gc --max-reclaimable-bytes 2147483648 || true
       - name: Ensure zstd for compressed cone packs
         run: command -v zstd >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd; }
@@ -834,6 +834,8 @@ jobs:
             lean-native
             LeanNativeProofs
             LeanNativeTests
+            LeanNativeRoadmap
+            LeanNative.Admission.Tests
           stage-dir: ${{ runner.temp }}/lean-native-stage
 
       - name: Publish and restore the exact commit

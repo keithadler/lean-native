@@ -79,7 +79,7 @@ lean_lib «LeanNativeEmbedded» where
   roots := #[`LeanNativeEmbedded]
   globs := #[.one `LeanNativeEmbedded, .submodules `LeanNative.Embedded]
 
-/-- Additive Wave 2-4 roadmap contracts (IR-02..IR-05, IR-07..IR-15). Not part of the CPU core. -/
+/-- Additive Wave 2-4 roadmap contracts (IR-02..IR-15, including IR-06 Adler-32). Not part of the CPU core. -/
 lean_lib «LeanNativeRoadmap» where
   roots := #[`LeanNative.Roadmap]
   globs := #[.one `LeanNative.Roadmap, .submodules `LeanNative.Roadmap]

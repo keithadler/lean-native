@@ -2,6 +2,7 @@ import LeanNative.Roadmap.IR02TypedPlans
 import LeanNative.Roadmap.IR03PreErasure
 import LeanNative.Roadmap.IR04RegionDeps
 import LeanNative.Roadmap.IR05ScheduleReplay
+import LeanNative.Roadmap.IR06Adler32
 import LeanNative.Roadmap.IR07VersionedBuffers
 import LeanNative.Roadmap.IR08CostSemantics
 import LeanNative.Roadmap.IR09GpuValidate

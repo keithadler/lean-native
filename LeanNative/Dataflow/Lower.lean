@@ -77,9 +77,10 @@ def squareBody (lo hi init : UInt64) : Code :=
   .jp 0 loopParams (squareLoop hi) (litWord 7 lo (litWord 8 init (.jmp 0 [7, 8])))
 
 /-- Sequential square/add loop whose upper bound is the declaration's own runtime
-parameter `bound`, not a closed literal. Join-point ids start at 100 so they do
-not shadow `bound` (ingested parameters start at 0). `icmp ult` is
-`GuardCond.wordUlt` of the index against `bound`. `LNIR0.Code` is unchanged. -/
+parameter `bound`, not a closed literal. Locals start at `base := bound + 1`
+(`i`, `acc`, `sq`, `nxt`, `one`, `i'`, `lo`, `z`) so they do not shadow `bound`
+(ingested parameters start at 0). `icmp ult` is `GuardCond.wordUlt` of the index
+against `bound`. `LNIR0.Code` is unchanged. -/
 def squareBodyParam (bound : VarId) (init : UInt64) : Code :=
   let base := bound + 1
   let i : VarId := base
