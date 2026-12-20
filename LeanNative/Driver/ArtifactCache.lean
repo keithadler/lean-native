@@ -999,8 +999,9 @@ def canonicalStage4KeyPreimage (tool toolVersion targetBlake3 policyBlake3 : Str
 def stage4ReceiptKey (toolVersion targetBlake3 policyBlake3 : String) (tool : String := "lean-native") : String :=
   blake3Str (canonicalStage4KeyPreimage tool toolVersion targetBlake3 policyBlake3)
 
-def computePolicyBlake3 (mode : BackendMode) (arch : TargetArch) (ltoMode optFlag : String) : String :=
-  blake3Str s!"\{\"arch\":\"{escJson arch.triple}\",\"backend\":\"{mode.asString}\",\"lto_mode\":\"{escJson ltoMode}\",\"opt_flag\":\"{escJson optFlag}\"}"
+def computePolicyBlake3 (mode : BackendMode) (arch : TargetArch) (ltoMode optFlag : String)
+    (enableDataflow : Bool := false) : String :=
+  blake3Str s!"\{\"arch\":\"{escJson arch.triple}\",\"backend\":\"{mode.asString}\",\"lto_mode\":\"{escJson ltoMode}\",\"opt_flag\":\"{escJson optFlag}\",\"enable_dataflow\":{enableDataflow}}"
 
 structure Stage4Receipt where
   receiptKey      : String

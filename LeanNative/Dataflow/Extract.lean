@@ -249,12 +249,79 @@ def recognize? (e : Expr) (ext := noExtensions) := recognizeBody ext (view e)
 def extractExpr? (body : Expr) (n : UInt64) (ext := noExtensions) : Option DataflowPlan := do
   return (← extract (← recognize? body ext)) n
 
+/-- Instantiate `.bvar 0` with `v` and shift the remaining loose variables down.
+A loose variable inside `v` is an enclosing binder, so it is shifted up when the
+walk passes under a new binder and left alone at the `let` (`k = 0`). Returns `none`
+only when a shifted value is not itself a bare bvar, which this walker never produces. -/
+def substBVar (v : Expr) : Nat → Expr → Option Expr
+  | 0, .bvar 0 => some v
+  | 0, .bvar (i+1) => some (.bvar i)
+  | _, .bvar 0 => some (.bvar 0)
+  | k+1, .bvar (i+1) => do
+    let e ← substBVar v k (.bvar i)
+    match e with
+    | .bvar j => some (.bvar (j+1))
+    | _ => none
+  | _, .fvar x => some (.fvar x)
+  | _, .mvar x => some (.mvar x)
+  | _, .sort u => some (.sort u)
+  | _, .const n us => some (.const n us)
+  | _, .lit l => some (.lit l)
+  | k, .app f a => return .app (← substBVar v k f) (← substBVar v k a)
+  | k, .lam n t b bi => return .lam n (← substBVar v k t) (← substBVar v (k+1) b) bi
+  | k, .forallE n t b bi => return .forallE n (← substBVar v k t) (← substBVar v (k+1) b) bi
+  | k, .letE n t val b nd =>
+    return .letE n (← substBVar v k t) (← substBVar v k val) (← substBVar v (k+1) b) nd
+  | k, .mdata m e => return .mdata m (← substBVar v k e)
+  | k, .proj n i e => return .proj n i (← substBVar v k e)
+
+/-- One-shot zeta: substitute every `let`/`have`, including a loop index bound under
+the `foldl` lambdas (`let x := UInt64.ofNat i`). `none` only when substitution fails. -/
+def zetaOnce : Expr → Option Expr
+  | .letE _ _ val b _ => substBVar val 0 b
+  | .lam n t b bi => return .lam n (← zetaOnce t) (← zetaOnce b) bi
+  | .forallE n t b bi => return .forallE n (← zetaOnce t) (← zetaOnce b) bi
+  | .app f a => return .app (← zetaOnce f) (← zetaOnce a)
+  | .mdata m e => return .mdata m (← zetaOnce e)
+  | .proj n i e => return .proj n i (← zetaOnce e)
+  | e => some e
+
+/-- `true` when a `let`/`have` remains. -/
+def hasLet : Expr → Bool
+  | .letE .. => true
+  | .lam _ t b _ => hasLet t || hasLet b
+  | .forallE _ t b _ => hasLet t || hasLet b
+  | .app f a => hasLet f || hasLet a
+  | .mdata _ e => hasLet e
+  | .proj _ _ e => hasLet e
+  | _ => false
+
+/-- Bounded zeta. `none` means a let could not be unfolded soundly. -/
+def zetaNorm : Nat → Expr → Option Expr
+  | 0, e => if hasLet e then none else some e
+  | fuel+1, e =>
+    if hasLet e then do zetaNorm fuel (← zetaOnce e) else some e
+
+/-- Recognize `e` after one zeta-normalization of `let`-bound loop indices.
+The proved `view` / `recognizeBody` matchers are unchanged. -/
+def recognizeZeta? (e : Expr) (ext := noExtensions) : Option Kernel := do
+  recognize? (← zetaNorm 64 e) ext
+
+/-- Same as `extractExpr?` after one zeta-normalization. `none` on a refused body. -/
+def extractZeta? (body : Expr) (n : UInt64) (ext := noExtensions) : Option DataflowPlan := do
+  return (← extract (← recognizeZeta? body ext)) n
+
 end Extract
 
 /-- Original entry point used by G10 and the native demonstrator. User reducers must be
 `Extract.Reducers`, which carry their `Certified` proof. -/
 def extract (body : Expr) (n : UInt64) (ext := Extract.noExtensions) :=
   Extract.extractExpr? body n ext
+
+/-- Production entry: zeta-normalize `let`/`have` indices once, then the checked recognizer.
+Returns `none` when the body is not the square/add range fold (or zeta refuses). -/
+def extractNormalized (body : Expr) (n : UInt64) (ext := Extract.noExtensions) :=
+  Extract.extractZeta? body n ext
 
 open IR.LNIR0
 

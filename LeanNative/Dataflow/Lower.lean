@@ -76,6 +76,29 @@ def squareLoop (hi : UInt64) : Code :=
 def squareBody (lo hi init : UInt64) : Code :=
   .jp 0 loopParams (squareLoop hi) (litWord 7 lo (litWord 8 init (.jmp 0 [7, 8])))
 
+/-- Sequential square/add loop whose upper bound is the declaration's own runtime
+parameter `bound`, not a closed literal. Join-point ids start at 100 so they do
+not shadow `bound` (ingested parameters start at 0). `icmp ult` is
+`GuardCond.wordUlt` of the index against `bound`. `LNIR0.Code` is unchanged. -/
+def squareBodyParam (bound : VarId) (init : UInt64) : Code :=
+  let base := bound + 1
+  let i : VarId := base
+  let acc : VarId := base + 1
+  let sq : VarId := base + 2
+  let nxt : VarId := base + 3
+  let one : VarId := base + 4
+  let i' : VarId := base + 5
+  let lo : VarId := base + 6
+  let z : VarId := base + 7
+  .jp 0 [⟨i, "i", .scalar .i64, false⟩, ⟨acc, "acc", .scalar .i64, false⟩]
+    (.guard (.wordUlt .i64 i bound)
+      (.letOp sq (.scalar .i64) (.mul .i64) [i, i] <|
+       .letOp nxt (.scalar .i64) (.add .i64) [acc, sq] <|
+       litWord one 1 <|
+       .letOp i' (.scalar .i64) (.add .i64) [i, one] (.jmp 0 [i', nxt]))
+      (.ret acc))
+    (litWord lo 0 (litWord z init (.jmp 0 [lo, z])))
+
 def ChunkDesc.body (d : ChunkDesc) : Code :=
   squareBody (UInt64.ofNat d.lo) (UInt64.ofNat d.hi) 0
 
@@ -118,6 +141,22 @@ def loweredSeq? : Lowered → Option Code
 
 def loweredBody : Lowered → Code
   | .sequential c | .multicore c .. | .simd c .. => c
+
+/-- The only IR-01 production lowering: sequential `squareBodyParam` for a
+zeta-normalized `UInt64` square/add range fold. The plan's domain is the
+recognizer probe, not the emitted trip count: the loop compares the index
+with `bound` (`icmp ult`), the declaration's own parameter. Parallel chunking
+is not emitted. Anything other than `fusedMapReduce _ _ .square .u64Add` at
+`.seq` returns `none`. -/
+def lowerCheckedSeq? (df : Code) (p : DataflowPlan) (bound : VarId)
+    (facts : AlgebraicFacts := {}) : Option Code :=
+  match p with
+  | .fusedMapReduce _ init .square .u64Add =>
+    if checkScheduleLegal p facts .seq = false then none
+    else
+      let body := squareBodyParam bound init
+      if body == df then none else some body
+  | _ => none
 
 def emitsVector : Lowered → Bool
   | .simd _ v => !v.instrs.isEmpty

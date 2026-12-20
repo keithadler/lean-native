@@ -109,6 +109,9 @@ structure BackendReceipt where
   fullyProvedClosure : Bool
   policyExcludedFallbacks : List (String × FallbackClass) := []
   unexplainedFallbacks    : List String := []
+  enableDataflow          : Bool := false
+  dataflowRewritten       : Nat := 0
+  dataflowFallback        : Nat := 0
   deriving Repr, DecidableEq, Inhabited, BEq
 
 namespace BackendReceipt
@@ -155,6 +158,9 @@ def toJson (r : BackendReceipt) : String :=
   s!"\"unexplained_fallbacks\":{strArrJson r.unexplainedFallbacks}," ++
   s!"\"policy_excluded_fallback_count\":{r.policyExcludedFallbacks.length}," ++
   s!"\"unexplained_fallback_count\":{r.unexplainedFallbacks.length}," ++
+  s!"\"enable_dataflow\":{r.enableDataflow}," ++
+  s!"\"dataflow_rewritten\":{r.dataflowRewritten}," ++
+  s!"\"dataflow_fallback\":{r.dataflowFallback}," ++
   s!"\"row4_gate_holds\":{r.row4GateHolds}}"
 
 end BackendReceipt

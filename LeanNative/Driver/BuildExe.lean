@@ -16,6 +16,8 @@ import LeanNative.Transform.Pipeline
 import LeanNative.Backend.LLVMLower
 import LeanNative.Driver.BackendMode
 import LeanNative.Driver.ArtifactCache
+import LeanNative.Dataflow.Extract
+import LeanNative.Dataflow.Lower
 
 /-!
 # Native & Hybrid Object-Linking Executable Builder (`LeanNative.Driver.BuildExe`)
@@ -49,6 +51,7 @@ open LeanNative.IR.LNIR0
 open LeanNative.IR.LCNFIngest
 open LeanNative.Transform
 open LeanNative.Backend.LLVMLower
+open LeanNative.Dataflow
 
 /-- Locate the active Lean 4.36 toolchain sysroot reliably across hosted and managed-VM environments. -/
 def resolveLeanSysroot : IO System.FilePath := do
@@ -477,17 +480,80 @@ def closeNativeCone (arch : TargetArch) (externSigs : List (String × List LNIRT
       let newFbs := fbs ++ dropped.map (fun d => (d.name, "calls_fallback_or_entry"))
       closeNativeCone arch externSigs moduleOk fuel kept newFbs
 
-/-- Classify an already-ingested `LNIR0.Module` under `mode`, returning `(closedModule, receipt)`. -/
+/-- Honest IR-01 counters. `rewritten` is a body `lowerCheckedSeq?` replaced.
+`fallback` is a candidate the signature, recognizer, or lowering refused.
+Neither count is a backend `proved` or `compiled` classification. -/
+structure DataflowWireStats where
+  rewritten : Nat
+  fallback : Nat
+  deriving Repr, DecidableEq, Inhabited
+
+/-- One `UInt64 → UInt64` declaration: exactly one scalar `i64` parameter and an `i64` result. -/
+def dataflowSig? (d : LNIR0.Decl) : Option VarId :=
+  match d.params, d.retTy with
+  | [p], .scalar .i64 => if p.ty == .scalar .i64 then some p.id else none
+  | _, _ => none
+
+/-- One checked attempt. Zeta runs once inside `extractNormalized`. The loop bound is
+`p.id`, the declaration's own parameter. Any refusal returns `d` unchanged and never
+emits the handwritten C `fold`. -/
+def tryCheckedDataflow (d : LNIR0.Decl) (src : Lean.Expr) : LNIR0.Decl :=
+  match dataflowSig? d with
+  | none => d
+  | some bound =>
+    match LeanNative.Dataflow.extractNormalized src 0 with
+    | none => d
+    | some plan =>
+      match lowerCheckedSeq? d.body plan bound {} with
+      | none => d
+      | some body => if body == d.body then d else { d with body := body }
+
+/-- Local impure declarations paired with the elaborated definition `Expr`. -/
+def dataflowCandidates (env : Lean.Environment) (pkgPfx : String) : List (String × Lean.Expr) :=
+  let impure := (Lean.Compiler.LCNF.impureExt.getState env).toList.map (·.2.name)
+  impure.filterMap fun n =>
+    match env.find? n with
+    | some (.defnInfo ci) => some (LCNFIngest.mangleDeclName pkgPfx n, ci.value)
+    | _ => none
+
+/-- Apply the checked square/add lowering to every candidate. A miss keeps the ingested body. -/
+def wireCheckedDataflowModule (m : LNIR0.Module) (candidates : List (String × Lean.Expr)) :
+    LNIR0.Module × DataflowWireStats :=
+  let rec go : List LNIR0.Decl → List LNIR0.Decl × DataflowWireStats
+    | [] => ([], { rewritten := 0, fallback := 0 })
+    | d :: ds =>
+      let (tail, st) := go ds
+      match candidates.find? (fun c => c.1 == d.name) with
+      | none => (d :: tail, st)
+      | some (_, src) =>
+        let d' := tryCheckedDataflow d src
+        if d'.body != d.body then
+          (d' :: tail, { st with rewritten := st.rewritten + 1 })
+        else
+          (d :: tail, { st with fallback := st.fallback + 1 })
+  let (decls, st) := go m.decls
+  ({ m with decls := decls }, st)
+
+/-- Classify an already-ingested `LNIR0.Module` under `mode`, returning `(closedModule, receipt)`.
+`enableDataflow` is off by default, so the stock path is untouched. Counters are printed
+before backend classification and are not `proved` / `compiled`. -/
 def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     (initFallbacks : List (String × String)) (mode : BackendMode)
-    (arch : TargetArch := .x86_64) (ltoMode : String := "off") :
+    (arch : TargetArch := .x86_64) (ltoMode : String := "off")
+    (enableDataflow : Bool := false) (dataflowCands : List (String × Lean.Expr) := []) :
     IO (LNIR0.Module × BackendReceipt) := do
+  let (rawMod, dfStats) :=
+    if enableDataflow && mode != .lakeLlvm then wireCheckedDataflowModule rawMod dataflowCands
+    else (rawMod, { rewritten := 0, fallback := 0 : DataflowWireStats })
+  if enableDataflow && mode != .lakeLlvm then
+    IO.eprintln s!"[lean-native] dataflow dataflow_rewritten={dfStats.rewritten} dataflow_fallback={dfStats.fallback}"
   match mode with
   | .lakeLlvm =>
     let allNames := rawMod.decls.map (·.name) ++ initFallbacks.map (·.1)
     let summaries := allNames.map fun n =>
       { name := n, proved := false, compiledNative := false, fallbackReason? := some "stock_lake_llvm" : BackendDeclSummary }
-    let recp ← IO.ofExcept (planBackendDispatch .lakeLlvm filePath summaries ltoMode)
+    let recp0 ← IO.ofExcept (planBackendDispatch .lakeLlvm filePath summaries ltoMode)
+    let recp := { recp0 with enableDataflow := enableDataflow, dataflowRewritten := 0, dataflowFallback := 0 }
     return ({ moduleName := filePath, decls := [] }, recp)
   | .lnir =>
     let optMod := optimizeModuleCore rawMod
@@ -520,7 +586,8 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
         compiledNative := ok
         fallbackReason? := if ok then none else some "lnir_unsupported_entry_or_construct"
       }]
-    let recp ← IO.ofExcept (planBackendDispatch .lnir filePath summaries ltoMode)
+    let recp0 ← IO.ofExcept (planBackendDispatch .lnir filePath summaries ltoMode)
+    let recp := { recp0 with enableDataflow := enableDataflow, dataflowRewritten := dfStats.rewritten, dataflowFallback := dfStats.fallback }
     return (pureMod, recp)
   | .hybrid =>
     let optMod := optimizeModuleCore rawMod
@@ -534,7 +601,8 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
       { name := d.name, proved := true, compiledNative := true, fallbackReason? := none : BackendDeclSummary }
     let fbSummaries := allFallbacks.map fun (n, r) =>
       { name := n, proved := false, compiledNative := false, fallbackReason? := some r : BackendDeclSummary }
-    let recp ← IO.ofExcept (planBackendDispatch .hybrid filePath (nativeSummaries ++ fbSummaries) ltoMode)
+    let recp0 ← IO.ofExcept (planBackendDispatch .hybrid filePath (nativeSummaries ++ fbSummaries) ltoMode)
+    let recp := { recp0 with enableDataflow := enableDataflow, dataflowRewritten := dfStats.rewritten, dataflowFallback := dfStats.fallback }
     return (closedMod, recp)
 
 /-- Ingest the module in the current environment and run `IngestValidate.validateDecl` on every
@@ -557,8 +625,9 @@ private def autoPrebuiltOleanEnabled : IO Bool := do
     still propagate fail-closed), returning `(rawMod, initFallbacks, directImportNames, cOut)`. The
     ingest output passes `ingestValidatedForMode` exactly as on the source route. -/
 private def ingestFromOleanRaw (label : String) (modName : Lean.Name) (mode : BackendMode)
-    (strict : Bool) (mutate : LNIR0.Module → LNIR0.Module) (validationStarted : IO.Ref Bool) :
-    IO (LNIR0.Module × List (String × String) × List Lean.Name × String) := do
+    (strict : Bool) (mutate : LNIR0.Module → LNIR0.Module) (validationStarted : IO.Ref Bool)
+    (enableDataflow : Bool := false) :
+    IO (LNIR0.Module × List (String × String) × List Lean.Name × String × List (String × Lean.Expr)) := do
   let emitStockC := mode != .lnir
   withImportedOlean modName fun pkgPfx pkg? directImports => do
     let env ← Lean.getEnv
@@ -566,7 +635,8 @@ private def ingestFromOleanRaw (label : String) (modName : Lean.Name) (mode : Ba
     let fixedC := if emitStockC then rewriteSelfInitInEmitC env modName pkg? directImports rawC else ""
     validationStarted.set true
     let (rawMod, initFallbacks) ← ingestValidatedForMode label mode strict mutate pkgPfx
-    return (rawMod, initFallbacks, (directImports.map (·.module)).toList, fixedC)
+    let cands := if enableDataflow then dataflowCandidates env pkgPfx else []
+    return (rawMod, initFallbacks, (directImports.map (·.module)).toList, fixedC, cands)
 
 /-- Resolve the `.olean` candidate and effective source path for `filePath` / `--from-olean <Mod>`:
     `(candidate module, effective source path, source exists)`. -/
@@ -614,15 +684,16 @@ def withIngestInput {α : Type} (filePath : String) (fromOlean? : Option Lean.Na
     every rejection throw (the CLI default). -/
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
     (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false)
-    (mutate : LNIR0.Module → LNIR0.Module := id) :
+    (mutate : LNIR0.Module → LNIR0.Module := id) (enableDataflow : Bool := false) :
     IO (LNIR0.Module × BackendReceipt × String) :=
   withIngestInput filePath fromOlean?
     (fun validationStarted label targetMod => do
-      let (rawMod, initFallbacks, directImportMods, cOut) ←
-        ingestFromOleanRaw label targetMod mode strict mutate validationStarted
+      let (rawMod, initFallbacks, directImportMods, cOut, cands) ←
+        ingestFromOleanRaw label targetMod mode strict mutate validationStarted enableDataflow
       if mode == .lnir && directImportMods.any (· != `Init) then
         throw <| IO.userError "[lean-native] --backend=lnir standalone driver supports only Init imports"
       let (closedMod, recp) ← classifyFromIngested label rawMod initFallbacks mode arch ltoMode
+        enableDataflow cands
       return (closedMod, recp, cOut))
     fun effectiveSrcPath =>
       withElaboratedFile effectiveSrcPath `Main do
@@ -633,7 +704,10 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
         let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
         let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
+        let env ← Lean.getEnv
+        let cands := if enableDataflow then dataflowCandidates env "" else []
         let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
+          enableDataflow cands
         return (closedMod, recp, cOut)
 
 /-- The `ingest-check` CLI gate: ingest `filePath` (or `--from-olean <modName>`, choosing the input
@@ -927,9 +1001,11 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
 /-- Compile and link a `.lean` source file (or `--from-olean <Mod>`) to a native binary at `outBin` under `mode`. -/
 def buildExecutable (filePath outBin : String) (mode : BackendMode)
     (arch : TargetArch := TargetArch.hostDefault) (optFlag : String := "-O3")
-    (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false) :
+    (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false)
+    (enableDataflow : Bool := false) :
     IO (LNIR0.Module × String × BackendReceipt) := do
   let (nativeMod, receipt, stockC) ← classifyAndEmitSource filePath mode arch ltoMode fromOlean? strict
+    (enableDataflow := enableDataflow)
   buildExecutableFromClassified nativeMod receipt stockC outBin arch optFlag ltoMode
 
 end LeanNative.Driver.BuildExe

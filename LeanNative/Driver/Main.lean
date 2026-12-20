@@ -29,6 +29,7 @@ def positionalInput? (args : List String) : Option String :=
     | "--module" :: _ :: rest | "--out-dir" :: _ :: rest | "--runs" :: _ :: rest
     | "--from-olean" :: _ :: rest | "--receipt-out" :: _ :: rest =>
       go rest
+    | "--enable-dataflow" :: rest => go rest
     | tok :: rest =>
       if tok.startsWith "-" then go rest else some tok
   go args
@@ -297,7 +298,7 @@ def printUsage : IO Unit := do
   IO.println s!"lean-native v{LeanNative.version} — Formally Verified Lean 4 Compiler (LNIR0 / OmniEval / LLVMAst)"
   IO.println "Usage: lean-native <command> [options]"
   IO.println "Commands:"
-  IO.println "  build-exe [<file.lean>] [--from-olean <M>] -o <bin> [--backend=lnir|lake-llvm|hybrid] [--backend-receipt <json>] [--receipt-out <json>] [--lto=off|thin]"
+  IO.println "  build-exe [<file.lean>] [--from-olean <M>] -o <bin> [--backend=lnir|lake-llvm|hybrid] [--backend-receipt <json>] [--receipt-out <json>] [--lto=off|thin] [--enable-dataflow]"
   IO.println "  optimize <file.lean> [--out-dir <dir>] [--runs <N>] [--json]"
   IO.println "  backend-plan [<file.lean>] [--from-olean <M>] [--backend=<mode>] [--lto=off|thin] [--module <M>] [--program <R>]"
   IO.println "  emit-llvm [<file.lean>] [--from-olean <M>] [-o <out.ll>] [--arch <target>]"
@@ -403,9 +404,10 @@ def runMain (args : List String) : IO UInt32 := do
       let recPath := findFlagVal rest "--backend-receipt" ""
       let stage4Out := findFlagVal rest "--receipt-out" ""
       let arch := TargetArch.hostDefault
+      let enableDataflow := rest.contains "--enable-dataflow"
       let start ← IO.monoMsNow
       let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
-        (mutate := ← ingestMutantFromEnv)
+        (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow)
       let (preLL?, cacheStats) ←
         if nativeMod.decls.isEmpty then
           pure (none, ({} : ArtifactCache.DeclCacheStats))
@@ -415,7 +417,7 @@ def runMain (args : List String) : IO UInt32 := do
           | none => throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
       let _ ← buildExecutableFromClassified nativeMod recp stockC outBin arch optFlag ltoMode preLL?
       let targetDigest ← computeTargetDigest srcPath fromOlean?
-      let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag
+      let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag enableDataflow
       let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp cacheStats stage4Out
       if !recPath.isEmpty then
         IO.FS.writeFile recPath (recp.toJson ++ "\n")
