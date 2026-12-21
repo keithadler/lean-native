@@ -67,16 +67,18 @@ host CPU hardware.
 
 ### Initializer execution for frontend elaboration
 
-`LeanNative/Driver/Main.lean`, 453 lines
+`LeanNative/Driver/Main.lean`, 492 lines
 
 - **Does:** Parses CLI commands (`lint`, `self-test`, `backend-plan`, `fast-check`, `emit-llvm`,
   `build-exe`, `optimize`, `census`) and invokes `unsafe Lean.enableInitializersExecution`
   immediately before running `Lean.Elab.runFrontend` on user `.lean` modules (again before each
-  Wave 1 row program in `self-test`, because every `importModules` clears the flag).
+  Wave 1 row program and the native `Nat` countdown regression in `self-test`, because every
+  `importModules` clears the flag).
 - **Trusted:** `Lean.enableInitializersExecution` is Lean 4's standard driver hook enabling builtin
   parser/elaborator initializers when hosting `Lean.Elab.runFrontend` inside a standalone CLI binary.
-  Pure compilation passes (`LCNFIngest`, `InlineCases`, `UnboxScalarTuple`, `PerceusReuse`,
-  `WordPeephole`, `LLVMLower`, `VeIRValidator`, `FastCheck`, `Lint`) do not use `unsafe` or `partial`.
+  Pure compilation passes (`LCNFIngest`, `InlineCases`, `CopyForward`, `UnboxScalarTuple`,
+  `PerceusReuse`, `WordPeephole`, `NatCountdownSpec`, `LLVMLower`, `VeIRValidator`, `FastCheck`,
+  `Lint`) do not use `unsafe` or `partial`.
 - **Not tested:** Elaborating untrusted third-party metaprograms that execute arbitrary `IO` inside
   `initialize` blocks during compilation.
 

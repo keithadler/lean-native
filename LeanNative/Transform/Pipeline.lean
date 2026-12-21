@@ -4,6 +4,7 @@ import LeanNative.Transform.CopyForward
 import LeanNative.Transform.UnboxScalarTuple
 import LeanNative.Transform.PerceusReuse
 import LeanNative.Transform.WordPeephole
+import LeanNative.Transform.NatCountdownSpec
 
 /-!
 # Deterministic `LNIR0` Pass Pipeline (`LeanNative.Transform.Pipeline`)
@@ -44,7 +45,7 @@ def runPipeline (passes : List LNIRPass) (m : Module) : Module × List PassStepR
     let (next, recs) := runPassWithReceipts p cur
     (next, acc ++ recs)
 
-/-- Seven stages, each producing one receipt per declaration. -/
+/-- Eight stages, each producing one receipt per declaration. -/
 def defaultPasses : List LNIRPass :=
   [ { name := "inline-cases", runModule := InlineCases.runModule }
   , { name := "copy-forward", runModule := CopyForward.runModule }
@@ -53,6 +54,7 @@ def defaultPasses : List LNIRPass :=
   , { name := "unbox-scalar-tuple", runModule := UnboxScalarTuple.runModule }
   , { name := "perceus-reuse", runModule := PerceusReuse.runModule }
   , { name := "word-peephole", runModule := WordPeephole.runModule }
+  , { name := "nat-countdown-spec", runModule := NatCountdownSpec.runModule }
   ]
 
 def optimizeModule (m : Module) : Module × List PassStepReceipt :=

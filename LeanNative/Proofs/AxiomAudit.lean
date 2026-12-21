@@ -93,6 +93,7 @@ import LeanNative.Proofs.Passes.GuardVectorProofs
 import LeanNative.Proofs.Passes.ModRefines
 import LeanNative.Proofs.Passes.ClosureUnboxProofs
 import LeanNative.Proofs.Passes.CopyForwardProofs
+import LeanNative.Proofs.Passes.NatCountdownSpecProofs
 import LeanNative.Proofs.Passes.ValNormPost
 import LeanNative.Proofs.Passes.WordPeepholeRules2
 import LeanNative.Proofs.Passes.WordPeepholeFacts
@@ -1417,6 +1418,13 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.CopyForwardProofs.reject_rebound
   , ``LeanNative.Proofs.Passes.CopyForwardProofs.reject_type_mismatch
   , ``LeanNative.Proofs.Passes.CopyForwardProofs.forward_rebound_mutant_not_modRefines
+  , ``LeanNative.Proofs.Passes.NatCountdownSpecProofs.natCountdownSpec_passSound
+  , ``LeanNative.Proofs.Passes.NatCountdownSpecProofs.model_spec
+  , ``LeanNative.Proofs.Passes.NatCountdownSpecProofs.countdown_fires
+  , ``LeanNative.Proofs.Passes.NatCountdownSpecProofs.countdown_positive
+  , ``LeanNative.Proofs.Passes.NatCountdownSpecProofs.unguarded_not_modRefines
+  , ``LeanNative.Proofs.Passes.PipelineRefines.optimizeModule_refines_noCountdown
+  , ``LeanNative.Proofs.Passes.PipelineRefines.joint_firing
   , ``LeanNative.Proofs.Passes.PipelineRefines.twoRounds_refines
   , ``LeanNative.Proofs.Passes.PipelineRefines.optimizeModule_fst
   , ``LeanNative.Proofs.Passes.PipelineRefines.optimizeModule_refines

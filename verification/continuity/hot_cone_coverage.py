@@ -58,7 +58,7 @@ SECRET_PATTERNS = ('/var/lib/orb-' + 'node', '/var/lib/sandboxed-' + 'node', '/h
 UUID_RE = re.compile(r'\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b', re.I)
 HEX40_RE = re.compile(r'^[0-9a-f]{40}$')
 AUDIT_BLOCK_RE = re.compile(r'def pureKernelTheorems\s*:\s*List Name\s*:=\s*\[(.*?)\n  \]', re.S)
-AUDIT_NAME_RE = re.compile(r'``([A-Za-z0-9_.]+)')
+AUDIT_NAME_RE = re.compile(r"``([A-Za-z0-9_.']+)")
 HARNESS_BLOCK_RE = re.compile(r'-- BEGIN benchmarks/lab pinned SipRound harness.*?-- END benchmarks/lab pinned SipRound harness --', re.S)
 NS, LAB = 'LeanNative.Proofs.Continuity.', 'benchmarks/lab/results/'
 FRONT, CLANG, STOCK = ('gap-frontend-lcnf-semantics',), ('gap-general-clang-x86-translation-validation',), ('gap-stock-emitc-io-harness',)

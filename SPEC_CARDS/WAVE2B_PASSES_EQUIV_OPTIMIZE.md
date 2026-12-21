@@ -1,20 +1,24 @@
 # Spec Card — Wave 2B: Verified Default Passes, Two-Mode Equivalence, `VeIR` Leaf LLVM Validator & Offline `optimize`
 
-- **Repository**: `Th0rgal/lean-native`
+- **Repository**: `lfglabs-dev/lean-native`, countdown base `73525220062a52156e82df7ef80f20c0e73047b5`
 - **Track**: Wave 2B (`feat/v2-wave2b-passes-equiv-hybrid-optimize`)
 
 ## 1. Covered Files & Boundary
 
-- **Seven deterministic stages (`LeanNative/Transform/`)**:
-  - `Pipeline.lean` records a `PassStepReceipt` for each stage of `defaultPasses`, in order: `inline-cases`, `copy-forward`, `unbox-scalar-tuple`, `copy-forward`, `unbox-scalar-tuple`, `perceus-reuse`, `word-peephole`.
+- **Eight deterministic stages (`LeanNative/Transform/`)**:
+  - `Pipeline.lean` records a `PassStepReceipt` for each stage of `defaultPasses`, in order: `inline-cases`, `copy-forward`, `unbox-scalar-tuple`, `copy-forward`, `unbox-scalar-tuple`, `perceus-reuse`, `word-peephole`, `nat-countdown-spec`.
   - `InlineCases.lean` (1): inline DAG call cones and simplify `cases` on constructors and literals.
   - `CopyForward.lean` (2, 4): forward same-type aliases when neither name is rebound. Mismatched copies remain visible to the typed lowerer.
   - `UnboxScalarTuple.lean` (3, 5): eliminate scalar `box`/`unbox` pairs and unbox non-escaping flat tuples. The second round follows aliases exposed by the first.
   - `PerceusReuse.lean` (6): cancel RC borrow pairs and fuse `rc == 1` reuse.
   - `WordPeephole.lean` (7): simplify algebraic, bitwise and power-of-two operations.
+  - `NatCountdownSpec.lean` (8): canonical two-parameter ingest numbering only. Test the owned object once, unbox a small Nat, and jump with the predecessor and UInt64 accumulator. Keep the original body on a guard miss. Reject local definitions of any of the five shim names.
 - **Two-Mode Equivalence & Pass/Mutant Proofs (`LeanNative/Proofs/`)**:
   - `LeanNative/Proofs/Passes/CopyForwardProofs.lean`: `copyForward_passSound` holds for all modules. `forward_rebound_mutant_not_modRefines` shows why source rebinding matters: the reference returns the saved input `1`, while the mutant returns `2`.
-  - `LeanNative/Proofs/Passes/PipelineRefines.lean`: `twoRounds_refines` composes both rounds. `optimizeModule_refines` requires a normalizing, address-insensitive oracle, inline refinement and `LocalUnique` on the input to Perceus.
+  - `LeanNative/Proofs/Passes/PipelineRefines.lean`: `twoRounds_refines` composes both rounds. `optimizeModule_refines_noCountdown` requires a normalizing, address-insensitive oracle, inline refinement, `LocalUnique` on the input to Perceus and no countdown firing. `InlComp.lean` checks the same no-fire boundary in `pipeOwnOK` for downstream arbitrary-oracle proofs. `optimizeModule_refines` covers firing modules with the following additional conditions.
+  - `LeanNative/Proofs/Passes/NatCountdownSpecProofs.lean`: `natCountdownSpec_passSound` requires accumulator slot 1 bound at canonical entries (`admitted`). Internal calls bind it automatically. `NatShimSpec` is a heap-preserving IR oracle contract for 64-bit targets: `is_scalar` selects exactly `.imm n` with `n < 2^63`; `unbox`, `eq`, `sub` and `cast` require that bound on every immediate operand. Oversized tags, pointers and non-object values take the fallback. The equations do not model owned-argument decrements inside C shims. C conformance, LLVM execution and speed are outside the theorem.
+  - **Four changed statements:** `optimizeModule_refines` adds `NatShimSpec ext` and intersects `pipelineAdm AdmI` with `admitted`. `optimizeModule_refines_of_inlineId` requires `enabled (beforeCountdown m) = false`. `pipeOwnOK` adds the same no-fire check for the entire module: one firing declaration excludes even untouched declarations from `optimizeModule_modRefinesOn_own` and downstream ownership proofs. `optimizeModuleCore_refines_of_passes` adds `hNat`, the stage-eight `PassSound` premise.
+  - **Reachable and refuted:** `model_spec`, `countdown_fires` and `countdown_positive` exhibit a one-step countdown from `(1,9)` returning `0`. `unguarded_not_modRefines` uses a live pointer accepted by the reference zero test: unconditional unboxing gets stuck. The pointer oracle is a semantic countermodel, not a claim about canonical C Nat encodings.
   - `LeanNative/Proofs/Equivalence/CutpointSim.lean` (Mode 1: `cutpoint_extern_call_step`, `cutpoint_inline_internal_step`, `hashConeOpt_refines_parametric`)
   - `LeanNative/Proofs/Equivalence/DisposableSpec.lean` (Mode 2: `PhiDetObsOn`, `refines_of_disposable_spec`, `equiv_of_disposable_spec`, `diffSquares_equiv_via_phi`)
   - `LeanNative/Proofs/Passes/PassProofsAndMutants.lean` (`inlineAndCasesCtor_refines`, `unbox_box_roundtrip_i64`, `rcBorrowCancel_refines`, `perceusSafeUpdate_refines`, two-sided `aliasedReuseMutant_not_refines`, `peephole_*`, `multiPassPipeline_refines`)
@@ -44,6 +48,7 @@
 ## 4. Epistemic Partition
 
 ### Proved (`kernel-checked`, audited by `#verify_lean_native_axioms`)
+- **Guarded countdown (pure kernel)**: `natCountdownSpec_passSound`, `model_spec`, `countdown_fires`, `countdown_positive`, `unguarded_not_modRefines`, `optimizeModule_refines_noCountdown`, `joint_firing`. The last applies `optimizeModule_refines` and identifies the guarded output on the same module. Its oracle `model'` drops the pointer exception so that `model'_rename`, `model'_norm` and `model'_spec` hold together.
 - **Pure Lean kernel (`only [propext, Classical.choice, Quot.sound]`)**: `refines_of_disposable_spec`, `equiv_of_disposable_spec`, `cutpoint_extern_call_step`, `cutpoint_inline_internal_step`, `inlineAndCasesCtor_refines`, `unbox_box_roundtrip_i64`, `unboxExec_i64_refines`, `unbox_box_roundtrip_i32`, `rcBorrowCancel_refines`, `perceusSafeUpdate_refines`, `perceusInPlaceExec_refines`, `aliasedReuseMutant_not_refines`, `veir64_add_agrees_llvmAst`, `veir64_xor_agrees_llvmAst`, `veir64_shl_inrange_agrees_llvmAst`, `veir64_shl_overshift_agrees_llvmAst`, `veir64_shl_poison_lhs_agrees_llvmAst`, `veir_unmaskedShiftMutant_not_refines`.
 - **Lean kernel + `bv_decide` LRAT certificate (`TRUSTED.md` line-locked)**: `diffSquares_equiv_via_phi`, `hashConeOpt_refines_parametric`, `peephole_mul8_eq_shl3`, `peephole_udiv8_eq_lshr3`, `peephole_urem8_eq_band7`, `peephole_xor_cancel_right`, `peephole_not_not_neg_neg`, `callerCtorCasesOpt_to_peephole`, `multiPassPipeline_refines`, `optimizeModule_fourPass_exec_refines`, `veir_xorDirect_refines_xorViaArith`.
 

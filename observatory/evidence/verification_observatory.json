@@ -110,7 +110,7 @@
       "Proofs.Equivalence": 6,
       "Proofs.Ingest": 167,
       "Proofs.Lowering": 58,
-      "Proofs.Passes": 683,
+      "Proofs.Passes": 690,
       "Proofs.SimdLowering": 11,
       "Proofs.Wave1Closure": 29,
       "Proofs.Wave1Mutation": 26,
@@ -867,8 +867,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2359,
-    "pure_kernel_theorem_unique": 2359,
+    "pure_kernel_theorem_entries": 2366,
+    "pure_kernel_theorem_unique": 2366,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -888,7 +888,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "f1846a173f810040c74ebe23198856f04d906f29134edbbf13fb93a2c404814f",
+  "continuity_tree_sha256": "66d856b4fb68586e4f0ca8d1b3f416e78d6ee1d00330e6c5831871451541db40",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1856,7 +1856,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "066bebc5a68daaec1dd025bf772bfd5d3cbb7cd6fae52f2af937dcf966ae989d",
+  "evidence_tree_sha256": "11969f2474487107a7e23a966104edbbdcd1ca930171c964ce02afb6556a9239",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2037,7 +2037,7 @@
       }
     ]
   },
-  "git_revision": "38fd731958812309f86027d58d938105d8eee50d",
+  "git_revision": "5380dee7d84367c940f62a8ff8775a634b809200",
   "hardware_targets": {
     "auto_bumped_cells": [
       "amdgpu.compiles",
@@ -3008,7 +3008,7 @@
         "path": "runtime/lean_native_rt.c"
       },
       {
-        "lines": 453,
+        "lines": 492,
         "path": "LeanNative/Driver/Main.lean"
       },
       {

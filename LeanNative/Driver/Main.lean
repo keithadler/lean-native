@@ -83,6 +83,44 @@ def runWave1Rows (workDir : System.FilePath) : IO Bool := do
       ok := false
   return ok
 
+/-- Sum predecessors modulo 2^64. The large input takes two boxed steps before
+re-entering the scalar loop, which LLVM can reduce to a closed form. -/
+private def runNatCountdown (workDir : System.FilePath) : IO Bool := do
+  let src := (workDir / "Countdown.lean").toString
+  let bin := (workDir / "countdown").toString
+  IO.FS.writeFile src
+    ("@[noinline] def count : Nat → UInt64 → UInt64\n" ++
+     "  | 0, acc => acc\n" ++
+     "  | n + 1, acc => count n (acc + n.toUInt64)\n" ++
+     "def main (args : List String) : IO Unit := do\n" ++
+     "  for arg in args do IO.println (count arg.toNat! 9)\n")
+  unsafe Lean.enableInitializersExecution
+  let (mod, recp, stockC) ← classifyAndEmitSource src .hybrid TargetArch.hostDefault "off"
+  let guarded := mod.decls.any fun d => d.name == "l_count" && match d.body with
+    | .call _ _ "lean_native_rt_is_scalar" _ _ => true
+    | _ => false
+  unless guarded && recp.compiledDecls.contains "l_count" do
+    IO.eprintln "[self-test] FAIL: Nat countdown was not specialized natively"
+    return false
+  let _ ← buildExecutableFromClassified mod recp stockC bin TargetArch.hostDefault "-O2" "off"
+  let inputs : Array Nat := #[17, 2^63 + 1]
+  let expected := String.join (inputs.toList.map fun n => s!"{(9 + n * (n - 1) / 2).toUInt64}\n")
+  let child ← IO.Process.spawn { cmd := bin, args := inputs.map toString, stdout := .piped }
+  -- Bound the run in case the backend leaves a literal 2^63-iteration loop.
+  for _ in [:200] do
+    if let some code ← child.tryWait then
+      let out ← child.stdout.readToEnd
+      if code == 0 && out == expected then
+        IO.println s!"[self-test] Nat countdown PASSED: {inputs} -> {out.quote}"
+        return true
+      IO.eprintln s!"[self-test] FAIL: Nat countdown exit={code} stdout={out.quote} expected={expected.quote}"
+      return false
+    IO.sleep 100
+  child.kill
+  discard child.wait
+  IO.eprintln "[self-test] FAIL: Nat countdown timed out"
+  return false
+
 def runSelfTest : IO UInt32 := do
   -- 1. LNIR0 -> LLVMAst lowering & roundtrip check
   let some llMod := lowerDeclChecked sampleScalarDecl .x86_64
@@ -158,7 +196,8 @@ def runSelfTest : IO UInt32 := do
       if !mutantOk then
         IO.eprintln s!"[self-test] FAIL: duplicate-binder mutant strictRejected={strictRejected} rec={mutRec.toJson}"
       let rowsOk ← runWave1Rows workDir
-      pure (passed && mutantOk && rowsOk)
+      let countdownOk ← runNatCountdown workDir
+      pure (passed && mutantOk && rowsOk && countdownOk)
   finally
     try IO.FS.removeDirAll workDir catch _ => pure ()
   if !ok then return 1

@@ -84,7 +84,7 @@ def program():
     return data
 
 
-TREE = 'f1846a173f810040c74ebe23198856f04d906f29134edbbf13fb93a2c404814f'
+TREE = '66d856b4fb68586e4f0ca8d1b3f416e78d6ee1d00330e6c5831871451541db40'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
@@ -358,7 +358,8 @@ def load_pure_kernel_audit_set() -> set[str]:
     m = re.search(r'def pureKernelTheorems\s*:\s*List Name\s*:=\s*\[(.*?)\n  \]', audit_text, re.S)
     if not m:
         raise ValueError('could not parse pureKernelTheorems in LeanNative/Proofs/AxiomAudit.lean')
-    return set(re.findall(r'``([A-Za-z0-9_.]+)', m.group(1)))
+    # A trailing prime distinguishes Lean names such as envRel_bind and envRel_bind'.
+    return set(re.findall(r"``([A-Za-z0-9_.']+)", m.group(1)))
 
 
 def locate(files, module, name, kind='def', audited_pure: set[str] | None = None):
@@ -635,6 +636,7 @@ def report(artifact_receipt: dict | None = None):
         ('unbox-scalar-tuple', 'UnboxScalarTuple.runModule'),
         ('perceus-reuse', 'PerceusReuse.runModule'),
         ('word-peephole', 'WordPeephole.runModule'),
+        ('nat-countdown-spec', 'NatCountdownSpec.runModule'),
     ]:
         raise ValueError('review default pass inventory')
 

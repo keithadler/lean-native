@@ -1610,7 +1610,7 @@ def render_report(doc: dict) -> str:
     ax = doc["axiom_audit"]
     a("## Axiom audit (kernel-hygiene inventory)")
     a("")
-    a(f"{ax['pure_kernel_theorem_unique']} unique theorems registered in "
+    a(f"{ax['pure_kernel_theorem_unique']} distinct fully qualified theorem names registered in "
       "`LeanNative/Proofs/AxiomAudit.lean` (axioms restricted to "
       + ", ".join(f"`{x}`" for x in ax["allowed_axioms"])
       + f"; bv_decide theorems: {ax['bv_decide_theorems']}, removed: {ax['bv_decide_removed']}).")
@@ -1847,10 +1847,9 @@ def run_self_test(cont) -> tuple[bool, list[str]]:
     names = set(parse_pure_kernel_theorems())
     audited = cont.load_pure_kernel_audit_set()
     set_problems = []
-    stripped = {n.rstrip("'") for n in names}
-    if audited != stripped:
-        missing = audited - stripped
-        extra = stripped - audited
+    if audited != names:
+        missing = audited - names
+        extra = names - audited
         if missing:
             set_problems.append(f"report.py audit set has {len(missing)} names unexplained: {sorted(missing)[:3]}")
         if extra:

@@ -2,11 +2,14 @@ import LeanNative.Proofs.Passes.UnboxPass
 import LeanNative.Proofs.Passes.CopyForwardProofs
 import LeanNative.Proofs.Passes.WordPeepholePass
 import LeanNative.Proofs.Passes.PerceusUniqPass
+import LeanNative.Proofs.Passes.NatCountdownSpecProofs
 
 /-!
-# End-to-end refinement of the seven-stage default pipeline
+# End-to-end refinement of the eight-stage default pipeline
 
-`optimizeModule` runs `InlineCases`, two copy/unbox rounds, `PerceusReuse`, then `WordPeephole`.
+`optimizeModule` runs `InlineCases`, two copy/unbox rounds, `PerceusReuse`, `WordPeephole`
+and guarded countdown specialization. The last stage requires the runtime contract and
+a bound accumulator when enabled. The no-match corollary needs neither.
 `ModRefines.optimizeModuleCore_refines_of_passes` needs all passes to be `PassSound` for one
 common `WF`. That is false for `PerceusReuse` with `WF := True` (`perceus_not_passSound_anyOracle`).
 So this file chains the stages directly, and every side condition is stated on the module that
@@ -16,13 +19,13 @@ stage actually receives:
   1. the oracle is address-insensitive (`ExtRename`) and normalizing (`ExtNorm`),
   2. `InlineCases.runModule m` refines `m` under some admission `AdmI` (the single admitted stage,
      to be discharged by the InlineCases simulation), and
-   3. the module Perceus receives, `twoRounds (InlineCases.runModule m)`, is
-     `LocalUnique` (decidable, and implied by `FusionFree`),
+  3. the module Perceus receives, `twoRounds (InlineCases.runModule m)`, is
+     `LocalUnique` (decidable, and implied by `FusionFree`), and
+  4. the external oracle satisfies `NatShimSpec`,
 
-  then `(optimizeModule m).1` refines `m` under `pipelineAdm AdmI` (`AdmI ∧ unboxAdm`, where
-  `unboxAdm` implies both `perceusAdm` and `wpAdm`).
-* **`optimizeModule_refines_of_inlineId`**: the same theorem when InlineCases is the identity on `m`,
-  which needs no admission.
+  then `(optimizeModule m).1` refines `m` under `pipelineAdm AdmI` and `admitted`.
+* **`optimizeModule_refines_of_inlineId`**: the no-countdown theorem when InlineCases is
+  the identity on `m`, requiring only the unboxing admission.
 * **`optimizeModule_refines_witness`**: non-vacuity on `pipeModule`, where the whole pipeline really fuses
   `dec x; alloc` into `reuse` (`optimizeModule_pipe_fuses`).
 -/
@@ -38,6 +41,7 @@ open LeanNative.Proofs.Passes.ValNorm
 open LeanNative.Proofs.Passes.HeapRename
 open LeanNative.Proofs.Passes.PerceusFrag
 open LeanNative.Proofs.Passes.PerceusUniq
+open LeanNative.Proofs.Passes.NatCountdownSpecProofs (NatShimSpec admitted natCountdownSpec_passSound)
 
 /-- `ModRefines` is antitone in the admission: a smaller admission set gives a weaker claim. -/
 theorem ModRefines.mono_adm {ext : ExtOracle} {A A' : DeclAdmitted} {m m' : Module}
@@ -70,19 +74,19 @@ theorem twoRounds_refines {ext : ExtOracle}
       (UnboxSim.unbox_passSound hX hN _ trivial).2
   exact (one m).trans (one (copyUnbox m))
 
+def beforeCountdown (m : Module) := WordPeephole.runModule (PerceusReuse.runModule
+  (twoRounds (InlineCases.runModule m)))
+
 /-- Identify the actual input of each stage, ignoring receipts. -/
 theorem optimizeModule_fst (m : Module) :
-    (optimizeModule m).1 = WordPeephole.runModule (PerceusReuse.runModule
-      (twoRounds (InlineCases.runModule m))) := by
+    (optimizeModule m).1 = NatCountdownSpec.runModule (beforeCountdown m) := by
   rw [← optimizeModuleCore_eq]; rfl
 
-/-- **End-to-end refinement of the default pipeline**, with every side condition explicit. -/
-theorem optimizeModule_refines {ext : ExtOracle} {AdmI : DeclAdmitted} {m : Module}
+private theorem before_refines {ext : ExtOracle} {AdmI : DeclAdmitted} {m : Module}
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
     (hInline : ModRefines ext AdmI m (InlineCases.runModule m))
     (hLU : LocalUnique (twoRounds (InlineCases.runModule m))) :
-    ModRefines ext (pipelineAdm AdmI) m (optimizeModule m).1 := by
-  rw [optimizeModule_fst]
+    ModRefines ext (pipelineAdm AdmI) m (beforeCountdown m) := by
   have h1 := ModRefines.mono_adm (A' := pipelineAdm AdmI) (fun _ _ _ _ _ hA => hA.1) hInline
   have h2 := ModRefines.mono_adm (A' := pipelineAdm AdmI) (fun _ _ _ _ _ hA => hA.2)
     (twoRounds_refines hX hN (InlineCases.runModule m))
@@ -94,13 +98,34 @@ theorem optimizeModule_refines {ext : ExtOracle} {AdmI : DeclAdmitted} {m : Modu
       (PerceusReuse.runModule (twoRounds (InlineCases.runModule m))) trivial).2)
   exact (h1.trans h2).trans (h3.trans h4)
 
+/-- All eight stages refine the input under the shim laws and both entry admissions. -/
+theorem optimizeModule_refines {ext : ExtOracle} {AdmI : DeclAdmitted} {m : Module}
+    (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hInline : ModRefines ext AdmI m (InlineCases.runModule m))
+    (hLU : LocalUnique (twoRounds (InlineCases.runModule m))) (spec : NatShimSpec ext) :
+    ModRefines ext (fun f ps r e h => pipelineAdm AdmI f ps r e h ∧ admitted f ps r e h)
+      m (optimizeModule m).1 := by
+  rw [optimizeModule_fst]
+  exact (ModRefines.mono_adm (fun _ _ _ _ _ ha => ha.1) (before_refines hX hN hInline hLU)).trans
+    (ModRefines.mono_adm (fun _ _ _ _ _ ha => ha.2) (natCountdownSpec_passSound spec _ trivial).2)
+
+theorem optimizeModule_refines_noCountdown {ext : ExtOracle} {AdmI : DeclAdmitted} {m : Module}
+    (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hInline : ModRefines ext AdmI m (InlineCases.runModule m))
+    (hLU : LocalUnique (twoRounds (InlineCases.runModule m)))
+    (off : NatCountdownSpec.enabled (beforeCountdown m) = false) :
+    ModRefines ext (pipelineAdm AdmI) m (optimizeModule m).1 := by
+  rw [optimizeModule_fst, NatCountdownSpec.runModule, off]
+  exact before_refines hX hN hInline hLU
+
 /-- When InlineCases leaves `m` unchanged, no InlineCases admission is needed. -/
 theorem optimizeModule_refines_of_inlineId {ext : ExtOracle} {m : Module}
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
-    (hId : InlineCases.runModule m = m) (hLU : LocalUnique (twoRounds m)) :
+    (hId : InlineCases.runModule m = m) (hLU : LocalUnique (twoRounds m))
+    (off : NatCountdownSpec.enabled (beforeCountdown m) = false) :
     ModRefines ext UnboxSim.unboxAdm m (optimizeModule m).1 := by
-  have hR := optimizeModule_refines (AdmI := fun _ _ _ _ _ => True) hX hN
-    (by rw [hId]; exact ModRefines.refl _ _ _) (by rw [hId]; exact hLU)
+  have hR := optimizeModule_refines_noCountdown (AdmI := fun _ _ _ _ _ => True) hX hN
+    (by rw [hId]; exact ModRefines.refl _ _ _) (by rw [hId]; exact hLU) off
   exact ModRefines.mono_adm (fun _ _ _ _ _ hA => ⟨trivial, hA⟩) hR
 
 /-- Witness module `f () := let x1 := 7; x0 := ctor0 [] [x1]; x3 := x0.scalar[8]; dec x0;
@@ -127,6 +152,85 @@ theorem optimizeModule_pipe_fuses : (optimizeModule pipeModule).1.decls.map (·.
 theorem optimizeModule_refines_witness :
     ModRefines (fun _ _ _ _ => False) UnboxSim.unboxAdm pipeModule (optimizeModule pipeModule).1 :=
   optimizeModule_refines_of_inlineId PerceusSim.perceus_extRename_false (fun _ _ _ _ _ hF _ _ => hF)
-    pipeModule_inlineId pipeModule_unbox_localUnique
+    pipeModule_inlineId pipeModule_unbox_localUnique rfl
+
+open LeanNative.Transform.NatCountdownSpec LeanNative.Proofs.Passes.NatCountdownSpecProofs
+
+/-- Omit the mutant countermodel's address-sensitive pointer clause for heap renaming. -/
+def model' : ExtOracle
+  | "lean_native_rt_is_scalar", [v], h, q => q (.word .i8 (if small v then 1 else 0)) h
+  | "lean_native_rt_unbox", [.imm n], h, q => q (word n) h
+  | "lean_native_rt_nat_dec_eq", [.imm n,.imm b], h, q => q (.word .i8 (if n = b then 1 else 0)) h
+  | "lean_native_rt_nat_sub", [.imm n,.imm b], h, q => q (.imm (n-b)) h
+  | "lean_native_rt_uint64_of_nat", [.imm n], h, q => q (word n) h
+  | _, _, _, _ => False
+
+theorem model'_spec : NatShimSpec model' := by constructor <;> intros <;> rfl
+
+private theorem small_rel {ρ : AMap} {v w : Val} (hr : ValRel ρ v w) : small w = small v := by
+  cases v <;> simp only [ValRel] at hr
+  · subst hr; rfl
+  · subst hr; rfl
+  · obtain ⟨b, _, rfl⟩ := hr; rfl
+  · subst hr; rfl
+
+theorem model'_rename (n₀ : Nat) (m : Module) : ExtRename n₀ (progOf model' m) := by
+  intro fn args args' hR hO ρ Q hc hH hV
+  have keep : ∀ r, Q r hR → (∀ ρ', ValRel ρ' r r) → Lift n₀ ρ Q r hO :=
+    fun r hq hv => ⟨ρ, aext_refl ρ, r, hR, hq, hv ρ, hH⟩
+  simp only [progOf] at hc ⊢
+  unfold model' at hc
+  split at hc
+  · match args', hV with
+    | [w], hV =>
+      simp only [ValsRel, and_true] at hV
+      show Lift n₀ ρ Q (.word .i8 (if small w then 1 else 0)) hO
+      rw [small_rel hV]
+      exact keep _ hc (fun _ => rfl)
+  · match args', hV with
+    | [w], hV =>
+      simp only [ValsRel, ValRel, and_true] at hV; subst hV
+      exact keep _ hc (fun _ => rfl)
+  · match args', hV with
+    | [w1, w2], hV =>
+      simp only [ValsRel, ValRel, and_true] at hV; obtain ⟨rfl, rfl⟩ := hV
+      exact keep _ hc (fun _ => rfl)
+  · match args', hV with
+    | [w1, w2], hV =>
+      simp only [ValsRel, ValRel, and_true] at hV; obtain ⟨rfl, rfl⟩ := hV
+      exact keep _ hc (fun _ => rfl)
+  · match args', hV with
+    | [w], hV =>
+      simp only [ValsRel, ValRel, and_true] at hV; subst hV
+      exact keep _ hc (fun _ => rfl)
+  · exact absurd hc id
+
+private theorem i8bit (c : Prop) [Decidable c] : ValNorm (.word .i8 (if c then 1 else 0)) := by
+  show ScalarTy.i8.clamp (if c then 1 else 0) = (if c then 1 else 0)
+  split <;> decide
+
+theorem model'_norm (m : Module) : ExtNorm (progOf model' m) := by
+  intro fn args h Q hc _ hh
+  simp only [progOf] at hc ⊢
+  unfold model' at hc
+  split at hc
+  · exact ⟨hc, i8bit _, hh⟩
+  · exact ⟨hc, AiPccJoinProofs.i64_clamp _, hh⟩
+  · exact ⟨hc, i8bit _, hh⟩
+  · exact ⟨hc, trivial, hh⟩
+  · exact ⟨hc, AiPccJoinProofs.i64_clamp _, hh⟩
+  · exact absurd hc id
+
+/-- The pipeline premises hold together on an input that reaches the guarded loop. -/
+theorem joint_firing :
+    ModRefines model'
+      (fun f ps r e h => pipelineAdm (fun _ _ _ _ _ => True) f ps r e h ∧ admitted f ps r e h)
+      ref (optimizeModule ref).1 ∧
+    (optimizeModule ref).1 = singleton (guarded (source exampleTail) inner) := by
+  refine ⟨optimizeModule_refines model'_rename model'_norm ?_ ?_ model'_spec, ?_⟩
+  · have : InlineCases.runModule ref = ref := rfl
+    rw [this]; exact ModRefines.refl _ _ _
+  · decide
+  · rw [← optimizeModuleCore_eq]; rfl
 
 end LeanNative.Proofs.Passes.PipelineRefines

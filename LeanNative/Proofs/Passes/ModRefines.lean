@@ -13,7 +13,7 @@ program's declarations, so a pass theorem has to talk about the whole module. Th
   (the `find?` hit for its name) has a same-named declaration in `mOpt`, with the same
   parameters, whose body refines it under the two whole-program environments;
 * `ModRefines.refl`, `ModRefines.trans`;
-* `ModRefines.foldl` and `optimizeModuleCore_refines_of_passes`: if each of the five default
+* `ModRefines.foldl` and `optimizeModuleCore_refines_of_passes`: if each of the default
   passes is `PassSound`, then `optimizeModuleCore` (equal to `(optimizeModule m).1`) refines
   its input;
 * `retLitMutant_not_modRefines`: a module that changes a returned literal is rejected
@@ -76,7 +76,7 @@ theorem ModRefines.foldl {ext : ExtOracle} {Adm : DeclAdmitted} {WF : Module →
       (fun q hq => hP q (List.mem_cons_of_mem _ hq)) (p.runModule m) hwf1
     exact ⟨hwf2, ModRefines.trans hr1 hr2⟩
 
-/-- **Track A composition (conditional).** If each of the five default passes is
+/-- **Track A composition (conditional).** If each of the default passes is
     `PassSound` for a common `WF`, `ext`, `Adm`, then `(optimizeModule m).1` refines `m`. -/
 theorem optimizeModuleCore_refines_of_passes {ext : ExtOracle} {Adm : DeclAdmitted}
     {WF : Module → Prop}
@@ -85,13 +85,14 @@ theorem optimizeModuleCore_refines_of_passes {ext : ExtOracle} {Adm : DeclAdmitt
     (hUnbox : PassSound ext Adm WF UnboxScalarTuple.runModule)
     (hPerceus : PassSound ext Adm WF PerceusReuse.runModule)
     (hPeep : PassSound ext Adm WF WordPeephole.runModule)
+    (hNat : PassSound ext Adm WF NatCountdownSpec.runModule)
     (m : Module) (hm : WF m) :
     ModRefines ext Adm m (optimizeModule m).1 := by
   rw [← optimizeModuleCore_eq]
   refine (ModRefines.foldl defaultPasses ?_ m hm).2
   intro p hp
   simp only [defaultPasses, List.mem_cons, List.not_mem_nil, or_false] at hp
-  rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact hInline
   · exact hCopy
   · exact hUnbox
@@ -99,6 +100,7 @@ theorem optimizeModuleCore_refines_of_passes {ext : ExtOracle} {Adm : DeclAdmitt
   · exact hUnbox
   · exact hPerceus
   · exact hPeep
+  · exact hNat
 
 /-! ## Non-vacuity: a literal-changing mutant is rejected -/
 

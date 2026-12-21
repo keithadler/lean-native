@@ -255,7 +255,8 @@ private def nestedPair : Decl := {
 #guard
   let (mOpt, receipts) := Transform.optimizeModule sampleMod
   receipts.map (·.passName) == (["inline-cases", "copy-forward", "unbox-scalar-tuple",
-    "copy-forward", "unbox-scalar-tuple", "perceus-reuse", "word-peephole"].flatMap fun n => [n,n]) &&
+    "copy-forward", "unbox-scalar-tuple", "perceus-reuse", "word-peephole",
+    "nat-countdown-spec"].flatMap fun n => [n,n]) &&
   match mOpt.findDecl? "caller_box_cases" with
   | some d =>
     d.body.isCallFree &&
