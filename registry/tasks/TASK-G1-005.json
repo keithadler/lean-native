@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G1-005",
   "title": "Wave3Dogfood @[csimp] AxiomAudit target integration",
-  "status": "open",
+  "status": "done",
   "goal": "Bring the dogfood `@[csimp]` theorem cones into AxiomAudit's pure-kernel inventory and a reproducible target, so `Xxh64Slice`, `JsonTape`, and `SdfLayout` proofs are audited and re-measured with matching work_units/digests against the current HEAD.",
   "contract": {
     "statement": "Every `@[csimp]` theorem listed in benchmarks/Wave3Dogfood/receipts.json is audited with axioms `[propext, Classical.choice, Quot.sound]` and 0 sorryAx/native_decide/trustCompiler/bv_decide; a recorded receipt with base_commit at the frozen kernel source revision cc03c414cec0312346b60649b23f394e28ae5af3 and matching kernel sources passes benchmarkGate on all three targets.",

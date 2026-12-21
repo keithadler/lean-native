@@ -2,10 +2,10 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G4-007",
   "title": "Allocation and RC stress benchmark suite",
-  "status": "open",
+  "status": "done",
   "goal": "Add a deterministic allocation/RC stress workload (many small boxed scalars, tuples, short-lived constructors and borrows) with work_units/digest output, so UnboxScalarTuple and PerceusReuse (reuse/cancel) can be measured with benchmarkGate instead of only proved.",
   "contract": {
-    "statement": "The workload prints `<work_units> <error_count> <digest>` with error_count = 0 on every run; 11 A/A and 11 alternating A/B pairs meet benchmarkGate for the default four-pass pipeline vs the reference cone; allocations and RC operations are reported alongside wall time.",
+    "statement": "The workload prints `<work_units> <error_count> <digest>` with error_count = 0 on every run; 11 A/A and 11 alternating A/B pairs meet benchmarkGate for the default 10-stage pipeline (including UnboxScalarTuple, PerceusReuse, FoldScalarInit, and ScalarJoinArgs) vs the reference cone; allocations and RC operations are reported alongside wall time.",
     "frozen_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
     "contract_ceiling": "L2"
   },
