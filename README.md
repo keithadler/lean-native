@@ -24,11 +24,11 @@ Formally verified optimizing compiler, automatic parallelization & schedule-synt
 
 Low-level systems languages force humans and AI agents to manually tangle **what** a program computes with **how** it is laid out in memory, vectorized across SIMD lanes, partitioned across CPU threads or GPU warps, and synchronized. Doing so destroys the high-level algebraic structure a compiler needs to transform algorithms safely.
 
-`lean-native` is an experimental Lean 4 optimizing compiler pursuing proof-directed execution synthesis, separating mathematical meaning from schedule discovery, certificate verification, and target lowering, while keeping demonstrated guarantees on `main` (`1968ac5b`) strictly separated from isolated branches and draft PRs:
+`lean-native` is an experimental Lean 4 optimizing compiler pursuing proof-directed execution synthesis, separating mathematical meaning from schedule discovery, certificate verification, and target lowering, while keeping demonstrated guarantees on `main` (`8d8d054`) strictly separated from isolated branches and draft PRs:
 
 1. **You write pure mathematics in Lean 4** — using dependent types and user- or AI-proved algebraic laws (`MonoidLaw`, associativity, and `@[csimp]` equivalences). Downstream user projects may depend on libraries such as `Mathlib`, while `lean-native` itself stays lean-core + `lean-sys` only. *(Today on `main`, `Dataflow.extract` recognizes a single syntactic `UInt64` range-`foldl` shape, and the square/add range fold is wired into `Driver/BuildExe` behind the opt-in `--enable-dataflow` flag, off by default; general verified pre-erasure `Expr`/`Mono` extraction is open target [`LN-G10-01`](ROADMAP.md) / `TASK-G10-001`.)*
 2. **Untrusted planners and AI search engines propose schedules and rewrites** (chunking, tree reductions, two-phase prefix scans, task DAGs, cache tiling, GPU grid launches, and e-graph/DAG rewrites) outside the Trusted Computing Base.
-3. **Kernel-checked legality gates and separate benchmark profitability gates govern admission**: small, kernel-proved Lean 4 checkers (**2,373 pure-kernel theorems** in [`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean); `0 sorryAx`, `0 bv_decide`, `0 native_decide`, `0 Lean.trustCompiler`) decide semantic legality and fall back fail-closed (`CertifiedGate.withFallback`) whenever a certificate check returns `false`. Profitability is enforced separately by cost models and reproducible `N >= 11` interleaved A/A + A/B [`benchmarks/lab/`](docs/BENCHMARKING.md) gates (`ab_gain_permille >= 2 * aa_spread_permille`).
+3. **Kernel-checked legality gates and separate benchmark profitability gates govern admission**: small, kernel-proved Lean 4 checkers (**2,418 pure-kernel theorems** in [`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean); `0 sorryAx`, `0 bv_decide`, `0 native_decide`, `0 Lean.trustCompiler`) decide semantic legality and fall back fail-closed (`CertifiedGate.withFallback`) whenever a certificate check returns `false`. Profitability is enforced separately by cost models and reproducible `N >= 11` interleaved A/A + A/B [`benchmarks/lab/`](docs/BENCHMARKING.md) gates (`ab_gain_permille >= 2 * aa_spread_permille`).
 4. **Explicit per-target assurance boundaries across CPU, GPU, and standalone target models** (tracked across `10 targets x 8 distinctions` in [`observatory/REPORT.md`](observatory/REPORT.md)):
    - **Verified lowering + binary/ISA translation validation (`main`)**: `LLVMAst` (`1.161x` `@[csimp] ppModuleFast` + fail-closed `parseModule` roundtrip), `x86-64` / `Arm64` (`LNSym`) / `Sail RV32IMAC` ELF CFG translation validation, `AMDGPU` (`gfx1036` RDNA2 / `gfx942` CDNA3 `.hsaco` ELF64 TV), and `Binary SPIR-V 1.5` (`.spv` word codec, structured-CFG SIMT validator, and exact-int tensor tiles).
    - **Evaluator-level / weak-memory formal models (no binary TV on `main`)**: `CUDA PTX` (SIMT evaluator + `Lachesis` 2-lane CTA barrier-safety bridge; PTX-to-SASS binary TV unverified) and `Apple Metal` (MSL AST + universal SIMT evaluator proofs; `.metallib` binary TV unsupported).
@@ -61,7 +61,7 @@ flowchart TD
     Mono["Elaborated Expr & LCNF (.mono -> .impure; standalone PerceusCert proofs)"]
     DF["G10 Semantic Dataflow IR (LeanNative.Dataflow: map/reduce/scan/GEMM/DAG)"]
     Gate["Kernel Legality Checkers (checkScheduleLegal, CongruenceDag, AiPcc)"]
-    LNIR["LNIR0 Core ANF IR (13 constructors, ~110-LOC OmniEval, 4 static passes)"]
+    LNIR["LNIR0 Core ANF IR (13 constructors, ~110-LOC OmniEval, 10-stage default pipeline)"]
     Par["Multicore CPU Chunks (standalone pthread/OpenMP receipts; BuildExe wiring in Wave v5)"]
     GPUBridge["Dataflow.GPUBridge VectorPlan (Metal universal proof + per-input CUDA/SPIR-V/AMDGPU TV)"]
     LLVM["Verified LLVMAst (ppModuleFast @[csimp] 1.161x + fail-closed parseModule roundtrip)"]
@@ -86,12 +86,12 @@ Key TCB invariants:
 
 ## Modular Lake Targets (`lakefile.lean`)
 
-Building `lean-native` itself uses `turbo-lean` on top of Lake (or stock `lake`). Only the core compiler (`LeanNative` + `lean-native` CLI) is marked `@[default_target]`; the other 9 libraries are opt-in Lake targets (note: `LeanNative` currently pulls in 9 lightweight `GPU`/`SPIRV`/`CUDA`/`Metal` AST modules via `Dataflow.GPUBridge`, while skipping `LeanNativeProofs`, `LeanNativeTests`, `LeanNativeAMDGPU`, `LeanNativeTPU`, and `LeanNativeEmbedded` unless explicitly requested via `turbo-lean build LeanNativeAMDGPU`, etc.):
+Building `lean-native` itself uses `turbo-lean` on top of Lake (or stock `lake`). Only the core compiler (`LeanNative` + `lean-native` CLI) is marked `@[default_target]`; the other 13 libraries are opt-in Lake targets (note: `LeanNative` currently pulls in 9 lightweight `GPU`/`SPIRV`/`CUDA`/`Metal` AST modules via `Dataflow.GPUBridge`, while skipping `LeanNativeProofs`, `LeanNativeTests`, `LeanNativeAMDGPU`, `LeanNativeTPU`, and `LeanNativeEmbedded` unless explicitly requested via `turbo-lean build LeanNativeAMDGPU`, etc.):
 
 | Target | Default | Purpose |
 | :--- | :---: | :--- |
 | `LeanNative` & `lean-native` | **Yes** (`@[default_target]`) | Clean CPU compiler core (`LNIR0`, `LCNFIngest`, `LeanNative.Dataflow`, default passes, `CongruenceDag`/`DagLand`, `RuntimeAbi`, verified `LLVMLower` + `ppModuleFast`, `<1 ms` `FastCheck`, `twins`/`TRUSTED.md` linter, `--backend=lnir\|lake-llvm\|hybrid` linker). |
-| `LeanNativeProofs` | Opt-in | `HeapAndPrim`, ~110-LOC `OmniEval`, `PerceusCert`, `Dataflow` schedule/tiling/GPU-bridge proofs, `MultiIsaCFGTV`, `LLVMAst` roundtrip & lowering proofs, two-sided mutants, and `#verify_lean_native_axioms` (2,373 pure-kernel theorems). |
+| `LeanNativeProofs` | Opt-in | `HeapAndPrim`, ~110-LOC `OmniEval`, `PerceusCert`, `Dataflow` schedule/tiling/GPU-bridge proofs, `MultiIsaCFGTV`, `LLVMAst` roundtrip & lowering proofs, two-sided mutants, and `#verify_lean_native_axioms` (2,418 pure-kernel theorems). |
 | `LeanNativeTests` | Opt-in | Executable unit, `FastCheck`, `LLVMLower` roundtrip, 1-to-1 LCNF ingest, `Dataflow` spec-locks, `twins`, and line-locked `TRUSTED.md` regression suite. |
 | `LeanNativeCUDA` | Opt-in | NVIDIA CUDA PTX 8.0 AST, SIMT/CTA-order evaluator, and `Lachesis` weak-memory barrier-safety bridge. |
 | `LeanNativeAMDGPU` | Opt-in | AMD RDNA2 (`gfx1036`) & CDNA3 (`gfx942`) GPUOpen ISA semantics and `.hsaco` ELF64 translation validation. |
@@ -100,6 +100,10 @@ Building `lean-native` itself uses `turbo-lean` on top of Lake (or stock `lake`)
 | `LeanNativeMetal` | Opt-in | Apple Metal 3.0 AST, SIMT/memory-model evaluator, and kernel proofs. |
 | `LeanNativeTPU` | Opt-in | OpenXLA StableHLO tensor IR, evaluator, and algebraic proofs. |
 | `LeanNativeEmbedded` | Opt-in | Freestanding 32-bit MCU target specifications (`thumbv6m`, `thumbv8m.main`, `riscv32imac`). |
+| `LeanNativeRoadmap` | Opt-in (Tier-0 built) | Additive Wave 2-4 roadmap contracts (`IR-02..IR-15`, including RFC 1950 `IR-06` Adler-32). |
+| `LeanNativeEntryToReturn` | Opt-in | Lane A compositional entry-to-return `Joined61` proofs (18 pure-kernel theorems, `audit-spec` 144/144 tight, `leanchecker` verified). |
+| `Wave3Dogfood` | Opt-in | Three `@[csimp]` kernels, their axiom audits and the recorded receipt gate. |
+| `Wave3DogfoodTests` | Opt-in | Rejection tests for the dogfood audits and receipt gate. |
 
 ## Backend Modes (`--backend=lnir|lake-llvm|hybrid`)
 
@@ -111,14 +115,23 @@ Building `lean-native` itself uses `turbo-lean` on top of Lake (or stock `lake`)
 
 ## What Actually Runs, What Is Proved, What Is Assumed
 
-Scoped to `main` @ `1968ac5b` (Lean `v4.36.0`). Isolated branches (`ir15/gate0-countdown`) and open draft PRs (`#300`, `#297`, `#307`) are tracked separately and are **not** part of `main`.
+This snapshot covers `main` at `8d8d054` (Lean `v4.36.0`), including the 26 non-CI PRs merged in `66fc9764..8d8d054` through #332, #330 and #331 (#333 is CI infrastructure). Benchmark numbers below belong to the revisions that were measured.
 
-| Layer | What actually runs on `main` (`1968ac5b`) | What is proved | What remains assumed / open |
+| Layer | What runs on `main` | What is proved or checked | What remains assumed / open |
 | :--- | :--- | :--- | :--- |
-| Kernel & IR audit | `2,373` `pureKernelTheorems` in `AxiomAudit.lean`; `LNIR0.Code` fixed at `13` constructors (`0 sorryAx`, `0 bv_decide`, `0 native_decide`, `0 Lean.trustCompiler`) | Pure-kernel proof theorems and executable-cone checks for registered roots | Lean `v4.36.0` kernel/elaborator TCB, `AxiomCone` toolchain detection, imported-declaration opacity (`TRUSTED.md`) |
-| Production `BuildExe` | Stock `emitC` + verified `LCNF → LNIR0 → LLVMAst` native cone with fail-closed `IngestValidate.validateDecl` (`#294`) and `--backend=hybrid` fallback; the square/add range fold is wired in behind the opt-in `--enable-dataflow` flag, off by default | Verified `LNIR0` lowering and `LLVMAst` roundtrip for admitted cones | `clang`/`lld`/linker/loader/PLT/GOT and Lean C runtime ABI; `Dataflow` extraction beyond that opt-in square/add range fold (`#292`, `#302`, `#305`) |
-| Benchmarks & performance | `Tier-1 HotPoly` currently refuses proof emission at `1968ac5b` (below the `2 * aa_spread` noise threshold, preserved); no benchmark superiority claimed | Separate legality vs profitability gates (`CertifiedGate.withFallback`) | HotPoly optimization, C1 bounded `pthread` pool (`TASK-G10-003`), and C2 64-cell scaling remain held behind Stage C eligibility |
-| Isolated branches / drafts | **Not on `main`**: `ir15/gate0-countdown` (diagnostic countdown proofs + isolated two-client `Admission/Contract.lean`), draft PRs `#300`, `#297`, `#307` | Checked components / isolated experiments on their own branches only | Production activation, timing gates, and merges remain held until full quorum and all applicable CI pass |
+| Kernel & IR audit | `2,418` `pureKernelTheorems` in `AxiomAudit.lean`; `LNIR0.Code` stays at `13` constructors | Registered roots: `0 sorryAx`, `0 bv_decide`, `0 native_decide`, `0 Lean.trustCompiler`. Separately, `18` opt-in `Joined61` theorems in `LeanNativeEntryToReturn`: `144/144` tight `audit-spec`, `leanchecker` verified | Lean kernel and elaborator, `AxiomCone` detection and imported-declaration opacity ([trust boundary](TRUSTED.md)) |
+| Production `BuildExe` | The 10-stage default pipeline includes `CopyForward`, `FoldScalarInit` (#327), `ScalarJoinArgs` (#329) and guarded `NatCountdownSpec`. Only the fast arm gets `!llvm.loop.unroll.disable` (#331) | Fail-closed `IngestValidate.validateDecl` (#294), `LNIR0` lowering and `LLVMAst` roundtrip for admitted cones | Hybrid fallback uses stock `emitC`. Clang, linker, loader and Lean runtime ABI remain trusted |
+| Dataflow & admission | Opt-in `--enable-dataflow` rewrites the square/add range fold (#309, #314, #319, #324). Four `AdmissionContract` clients: `runLoop`, `sumSquares`, `adler32` (#328) and `maxSegmentSum` (#332) | Checked candidate pairing and fallback; three linked native ELF differential demos: [IR-01](verification/demo_ir01_sum_squares.py), [IR-06](verification/demo_ir06_adler32.py), [IR-11](verification/demo_ir11_max_segment_sum.py) | Admission and linked tests do not establish full production lowering for the remaining `IR-02..IR-15` work |
+| Runtime | Stage C1 square/add (#322) and C2 equal-work SplitMix64 (#330) pools are staged and reachable from tests, not enabled by default | `bounds_spec` (coverage and non-overlap) and `EqualWorkPool` proofs are kernel-checked outside `pureKernelTheorems` | POSIX threads and runtime ABI; production pool integration |
+| Benchmarks & performance | `Wave3Dogfood` (#300), `AllocRcBench` (#297), `HotPoly` v2 (#321) and Stage C2 scaling harnesses | `CertifiedGate.withFallback` checks legality separately from profitability. Digest checks test correctness, not speed | `TASK-G4-007` remains `open`; the measurements below do not establish a general speedup |
+| Open drafts / blocked tracks | Draft #307 (Lean 4.37.1) is **not on main** | On that branch, `341/354` strict roots pull in `Classical.choice` via stock `Init/WF.lean` | The strict audit blocks migration |
+
+### Benchmark evidence by revision
+
+- **AllocRcBench:** `l_stagePair`, `l_stageCell` and `l_stageFlag` each have `0` static `.alloc` sites on `main` (pinned by `AllocRcBenchTests`). The single-shot 8-vCPU `boat:large` run at `6ccff76` recorded `53.12 ms` ref vs `39.23 ms` opt (`+26.1%` A/B speedup). With `aa_spread = 131`, the gain of 261 permille missed the required 262 by 1 permille: `gate_passed = false`.
+- **HotPoly v2:** At `aaf522f`, a 4-vCPU lean.ci VM on AMD Ryzen 9 9950X at `-O2 --lto=off` recorded `1.137 ms` ref vs `1.231 ms` opt (`ab_gain_permille = 0`). Clang 23 unrolled the loop 4x and `LoopStrengthReduce` added induction work (`13/12`). #331 fixed that regression by disabling unrolling only on the scalar fast-arm latch. The earlier negative result stands; the fix is not a profitability pass.
+- **Stage C2 `WL-PAR-SUMSQ` (#323):** All `64/64` digests matched, but Clang `-O3` reduced the worker loop to a closed form (`equal_work_loop_scaling = false`).
+- **Stage C2 `WL-PAR-MIXSUM` (#330):** The equal-work SplitMix64 run at `dd671fa` on a 16-vCPU Boat VM (`box-node-eb28aa4cc0eae889`) passed Gate A (disassembly), Gate B (`ratio = 0.9908`) and Gate C (`2,816/2,816` exact digests). Speedup was `9.65x` at `W = 16`, but `1.695x` at `W = 2`. Derived Gate D: **FAIL**, short of `1.70x` by `0.0047x` before rounding.
 
 Reproduce a machine-readable JSON + Markdown evidence report from any pinned revision (without modifying the repo):
 
