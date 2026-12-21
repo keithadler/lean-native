@@ -26,7 +26,7 @@ host CPU hardware.
 
 ### `lean.h` ABI forwarding shim and Stage C1 scalar pool
 
-`runtime/lean_native_rt.c`, 443 lines
+`runtime/lean_native_rt.c`, 556 lines
 
 - **Does:** Exports 165 non-inline C symbols (`lean_native_rt_*`) in 1-to-1 bijection with
   `LeanNative/Backend/RuntimeAbi.lean` forwarding `static inline` helpers from Lean 4's `<lean/lean.h>`
@@ -78,6 +78,28 @@ Workers receive only C stack slots, never `lean_object*`, shared mutable heap
 objects or borrowed `ByteArray` slices. Future buffer support requires parent
 `lean_inc_ref` before dispatch, strictly read-only `const` views, no worker RC
 and parent `lean_dec_ref` only after all joins. No shared RC proof is assumed.
+
+**Equal-work pool (same runtime file).**
+
+`ln_pool_eqwork` is a second separate hybrid project entry, again outside the 165
+lean.h forwarders. Trust its 17 `UInt64` arguments (n, W and 15 padded interior
+cuts), the `__attribute__((noinline, used))` SplitMix64 chunk kernel
+`ln_eqwork_chunk` with its `#pragma clang loop vectorize(disable)` loop, and the
+ordered slot reduction at L1 only. Trust the same POSIX
+`pthread_create`/`pthread_join`, OS online CPU count and C11 atomics assumptions as
+`ln_pool_sumsq`: one CAS on `ln_eqwork_active` reserves the team including the
+caller, each worker publishes its own slot with release, and the caller acquires
+after joining. The `W = 1` arm runs that same kernel inline with no team, so both
+measured arms execute one compiled loop. `ln_eqwork_status` is thread-local
+(`_Thread_local`, `thread_local` under C++) and is written only by the calling
+thread (`ln_pool_eqwork` and `ln_eqwork_refuse`), never by a worker; every
+success path sets it to 0 explicitly, a refusal publishes its reason code on the
+caller's thread and returns the sentinel 0, and it is read back by
+`ln_pool_eqwork_status(uint64_t ignored)`, whose argument the C entry discards.
+A nested refusal on a worker thread therefore cannot overwrite the outer
+caller's code. No worker receives a `lean_object*`, a shared mutable heap object
+or a borrowed buffer, so the future-buffer precondition above is still not
+exercised.
 
 ## Compiler CLI driver
 
@@ -153,6 +175,20 @@ through `lean-native build-exe --backend=hybrid`. Declares `@[extern "ln_pool_su
 invoke the Stage C1 bounded pthread pool in `runtime/lean_native_rt.c` and uses `partial`
 for its CLI shot loop. Neither the compiler nor any kernel proof imports or relies on this
 fixture; outputs are checked against an independent Python digest oracle.
+
+`benchmarks/G10EqWork.lean`, 158 lines
+
+Standalone WL-PAR-MIXSUM equal-work pool benchmark fixture compiled by
+`benchmarks/g10_eqwork_scaling.py` through `lean-native build-exe --backend=hybrid`.
+Declares `@[extern "ln_pool_eqwork"]` and `@[extern "ln_pool_eqwork_status"]` to
+invoke the Stage C2 equal-work pool in `runtime/lean_native_rt.c`, and uses `partial`
+for its CLI shot loop. The status extern passes one `UInt64` argument that the
+C entry declares and discards, so the call site cannot be constant-folded.
+The CLI takes exactly `<mode> <n> <workers> <shots>` and refuses a missing,
+malformed, zero or oversized argument instead of defaulting it.
+Neither the compiler nor any kernel proof imports or relies on this fixture; its
+digests are checked against an independent Python oracle and against its own
+pure-Lean `ref` fold.
 
 `benchmarks/g10_progressive.c`, 117 lines
 

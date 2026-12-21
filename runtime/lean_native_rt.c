@@ -438,6 +438,119 @@ uint64_t ln_pool_sumsq(uint64_t n, uint64_t w,
     }
     return sum;
 }
+
+/* Equal-work Stage C2 kernel (WL-PAR-MIXSUM). Separate hybrid project entry,
+   outside the 165 lean.h forwarders, sibling of `ln_pool_sumsq`.
+
+   `ln_eqwork_chunk` is the only compiled reduction in the fixture. The
+   sequential arm calls `ln_pool_eqwork` with W = 1, which runs that loop
+   inline over [0, n); the parallel arm calls the same entry with W = 2..16,
+   which runs the same loop once per chunk from W threads. Per-index work is a
+   SplitMix64 finalizer: no closed form exists, so no compiler can fold the
+   loop to O(1). `#pragma clang loop vectorize(disable)` keeps the per-index
+   cost scalar and the disassembly signature stable.
+
+   Workers receive only C stack slots, never `lean_object*`, shared mutable
+   heap objects or borrowed `ByteArray` slices, exactly as `ln_pool_sumsq`. */
+enum { LN_EQWORK_CAP = 16 };
+static atomic_uint ln_eqwork_active;
+#if defined(__cplusplus)
+#define LN_EQWORK_THREAD_LOCAL thread_local
+#else
+#define LN_EQWORK_THREAD_LOCAL _Thread_local
+#endif
+static LN_EQWORK_THREAD_LOCAL unsigned ln_eqwork_status;
+typedef struct {
+    uint64_t lo, hi, result;
+    atomic_uint ready;
+} ln_eqwork_slot;
+
+/* Refusal: publish the reason on the calling thread and return the sentinel 0. */
+static uint64_t ln_eqwork_refuse(unsigned code) {
+    ln_eqwork_status = code;
+    return 0;
+}
+
+__attribute__((noinline, used))
+uint64_t ln_eqwork_chunk(uint64_t lo, uint64_t hi) {
+    uint64_t acc = 0;
+#pragma clang loop vectorize(disable)
+    for (uint64_t i = lo; i < hi; ++i) {
+        uint64_t z = i + 0x9E3779B97F4A7C15ULL;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+        z = z ^ (z >> 31);
+        acc += z;
+    }
+    return acc;
+}
+
+static void *ln_eqwork_worker(void *arg) {
+    ln_eqwork_slot *slot = arg;
+    slot->result = ln_eqwork_chunk(slot->lo, slot->hi);
+    atomic_store_explicit(&slot->ready, 1, memory_order_release);
+    return NULL;
+}
+
+/* Status codes read by `ln_pool_eqwork_status`: 0 ok, 1 W outside 1..16,
+   2 online CPUs below W, 3 non-increasing cut, 4 pool already active,
+   5 pthread_create short of W, 6 slot not published after join. The word is
+   thread-local, so a nested refusal cannot overwrite the outer caller's code. */
+uint64_t ln_pool_eqwork(uint64_t n, uint64_t w,
+    uint64_t b1, uint64_t b2, uint64_t b3, uint64_t b4, uint64_t b5,
+    uint64_t b6, uint64_t b7, uint64_t b8, uint64_t b9, uint64_t b10,
+    uint64_t b11, uint64_t b12, uint64_t b13, uint64_t b14, uint64_t b15) {
+    if (w < 1 || w > LN_EQWORK_CAP) return ln_eqwork_refuse(1);
+    long hw = sysconf(_SC_NPROCESSORS_ONLN);
+    if (hw < (long)w) return ln_eqwork_refuse(2);
+    uint64_t edges[LN_EQWORK_CAP + 1] = {0, b1, b2, b3, b4, b5, b6, b7, b8,
+        b9, b10, b11, b12, b13, b14, b15, n};
+    edges[w] = n;
+    ln_eqwork_slot slots[LN_EQWORK_CAP];
+    for (unsigned i = 0; i < w; ++i) {
+        if (edges[i] >= edges[i + 1]) return ln_eqwork_refuse(3);
+        slots[i].lo = edges[i];
+        slots[i].hi = edges[i + 1];
+        atomic_init(&slots[i].ready, 0);
+    }
+    /* W = 1 is the sequential arm: same kernel, one chunk, no team. */
+    if (w == 1) {
+        uint64_t total = ln_eqwork_chunk(slots[0].lo, slots[0].hi);
+        ln_eqwork_status = 0;
+        return total;
+    }
+
+    unsigned idle = 0;
+    if (!atomic_compare_exchange_strong(&ln_eqwork_active, &idle, (unsigned)w))
+        return ln_eqwork_refuse(4);
+    pthread_t threads[LN_EQWORK_CAP];
+    unsigned started = 1;
+    for (; started < w; ++started)
+        if (pthread_create(&threads[started], NULL, ln_eqwork_worker, &slots[started])) break;
+    if (started == w) ln_eqwork_worker(&slots[0]);
+    /* Never unwind a stack slot still owned by a worker, even on partial spawn. */
+    for (unsigned i = 1; i < started; ++i)
+        if (pthread_join(threads[i], NULL)) abort();
+    atomic_store_explicit(&ln_eqwork_active, 0, memory_order_release);
+    if (started != w) return ln_eqwork_refuse(5);
+
+    uint64_t sum = 0;
+    for (unsigned i = 0; i < w; ++i) {
+        if (!atomic_load_explicit(&slots[i].ready, memory_order_acquire))
+            return ln_eqwork_refuse(6);
+        sum += slots[i].result;
+    }
+    ln_eqwork_status = 0;
+    return sum;
+}
+
+/* Reason code of the most recent `ln_pool_eqwork` call made by this thread.
+   The `ignored` argument matches the Lean declaration, which passes the digest
+   so the call site stays open; the callee discards it. */
+uint64_t ln_pool_eqwork_status(uint64_t ignored) {
+    (void)ignored;
+    return (uint64_t)ln_eqwork_status;
+}
 #ifdef __cplusplus
 }
 #endif
