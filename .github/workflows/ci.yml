@@ -834,8 +834,6 @@ jobs:
             lean-native
             LeanNativeProofs
             LeanNativeTests
-            LeanNativeRoadmap
-            LeanNative.Admission.Tests
           stage-dir: ${{ runner.temp }}/lean-native-stage
 
       - name: Publish and restore the exact commit

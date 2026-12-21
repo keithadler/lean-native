@@ -166,6 +166,7 @@ def classify(files: list[str], event_name: str, graph: dict[str, list[str]]) -> 
             benchmark = True
     if force_all:
         optin = {key: True for key in OPTIN_ROOTS}
+        bridges = True
     optin_any = any(optin.values())
     tier1 = event_name in {"push", "schedule", "workflow_dispatch"} or optin_any or bridges or benchmark
     if event_name != "pull_request":
@@ -239,6 +240,26 @@ def self_test(root: Path) -> None:
         (["LeanNative/Semantics/ExprDenote.lean"], {"bridges": True, "tier1": True}),
         (["LeanNative/AMDGPU/AMDGCNMachine.lean"], {"optin_amdgpu": True, "bridges": True}),
         (["scripts/check_amdgpu_isa_sync.py"], {"bridges": True}),
+        (
+            [".github/workflows/ci.yml"],
+            {
+                "bridges": True,
+                "optin_any": True,
+                "optin_cuda": True,
+                "optin_amdgpu": True,
+                "optin_metal": True,
+                "optin_tpu": True,
+                "optin_embedded": True,
+                "optin_spirv": True,
+                "optin_gpu": True,
+                "tier1": True,
+                "docs_only": False,
+            },
+        ),
+        (["lakefile.lean"], {"bridges": True, "optin_any": True, "docs_only": False}),
+        (["lean-toolchain"], {"bridges": True, "optin_any": True}),
+        (["lake-manifest.json"], {"bridges": True, "optin_any": True}),
+        (["scripts/ci_classify.py"], {"bridges": True, "optin_any": True}),
     ]
     for files, expect in cases:
         got = classify(files, "pull_request", graph)
