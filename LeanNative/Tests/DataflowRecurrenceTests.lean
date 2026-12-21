@@ -177,4 +177,66 @@ private def oneExtraDep : WaveProposal := ⟨[[1, 1], [0, 1]], nw.deps ++ [(1, 1
 #guard (List.range 4).all fun i => (List.range 7).all fun j =>
   execWave nw (checkedWave nw (some manyDeps)) i j == nw.val i j
 
+/-! ## Fixed-order consumers with hand-written companion rows -/
+
+private def fib : LinearRecurrence Nat 2 := ⟨fun _ => 1, Fin.val⟩
+private def fibMatrix : RecurrenceProposal Nat 2 :=
+  ⟨fun i j => if i = 0 ∨ j = 0 then 1 else 0, Fin.val⟩
+
+#guard checkRecurrenceProposal fib fibMatrix
+#guard [0, 1, 2, 3, 10, 20, 30].all fun n => evalFast fibMatrix n == evalSeq fib n
+#guard evalFast fibMatrix 30 == 832040
+
+private def third : LinearRecurrence Nat 3 :=
+  ⟨fun j => [2, 3, 5][j.val], fun j => [1, 4, 7][j.val]⟩
+private def thirdMatrix : RecurrenceProposal Nat 3 :=
+  ⟨fun i j => match i.val with
+    | 0 => [2, 3, 5][j.val]
+    | 1 => if j = 0 then 1 else 0
+    | _ => if j = 1 then 1 else 0,
+   fun j => 1 + 3 * j.val⟩
+
+#guard checkRecurrenceProposal third thirdMatrix
+#guard !checkRecurrenceProposal third { thirdMatrix with
+  matrix := fun i j => if i = 0 && j = 2 then 4 else thirdMatrix.matrix i j }
+#guard [0, 1, 2, 3, 4, 5, 15, 25].all fun n => evalFast thirdMatrix n == evalSeq third n
+#guard evalFast thirdMatrix 3 == 31 && evalFast thirdMatrix 4 == 103
+#guard [2, 3, 4, 5].map (evalFastOps thirdMatrix) == [0, 18, 72, 126]
+
+private def wrap : LinearRecurrence UInt64 1 := ⟨fun _ => 2, fun _ => 1⟩
+private def wrapMatrix : RecurrenceProposal UInt64 1 := ⟨fun _ _ => 2, fun _ => 1⟩
+#guard checkRecurrenceProposal wrap wrapMatrix && evalFast wrapMatrix 63 == 9223372036854775808
+#guard evalFast wrapMatrix 64 == 0 && evalSeq wrap 64 == 0
+
+#guard !checkRecurrenceProposal (α := Nat) (L := 0) ⟨Fin.elim0, Fin.elim0⟩ ⟨Fin.elim0, Fin.elim0⟩
+#guard !checkRecurrenceProposal fib { fibMatrix with init := fun _ => 1 }
+#guard !checkRecurrenceProposal fib { fibMatrix with matrix := fun _ _ => 1 }
+private def badCoeff : RecurrenceProposal Nat 2 :=
+  { fibMatrix with matrix := fun i j => if i = 0 && j = 1 then 2 else fibMatrix.matrix i j }
+#guard !checkRecurrenceProposal fib badCoeff && evalFast badCoeff 10 != evalChecked fib badCoeff 10
+#guard evalChecked fib badCoeff 10 == evalSeq fib 10
+
+/-! ## Signed offsets on the same rectangular grid -/
+
+private def origDeps := nw.signedDeps
+private def anti : UnimodularSkew := ⟨1, 1, 0, 1⟩
+private def flipped : UnimodularSkew := ⟨1, 1, 1, 0⟩
+#guard [anti, flipped].all fun s =>
+  let p : WavefrontProposal := ⟨s, origDeps.reverse⟩
+  checkWavefrontProposal nw.signedDeps p && s * skewInv s == 1 &&
+  (List.range nw.rows).all fun i => (List.range nw.cols).all fun j =>
+    s.time i j == ↑(i + j) && runWavefront nw p i j == nw.val i j
+#guard !checkWavefrontProposal origDeps ⟨⟨1, 1, 1, 1⟩, origDeps⟩
+#guard !checkWavefrontProposal origDeps ⟨⟨1, 1, 0, 2⟩, origDeps⟩
+#guard !checkWavefrontProposal origDeps ⟨⟨1, 1, 0, -2⟩, origDeps⟩
+#guard !checkWavefrontProposal origDeps ⟨anti, [(1, 0)]⟩
+#guard !checkWavefrontProposal origDeps ⟨⟨1, -1, 0, 1⟩, origDeps⟩
+#guard !checkWavefrontProposal origDeps ⟨⟨1, 0, 0, 1⟩, origDeps⟩
+#guard checkWavefrontProposal [(-1, 2)] ⟨anti, [(-1, 2)]⟩
+#guard !checkWavefrontProposal [(-1, 1)] ⟨anti, [(-1, 1)]⟩
+#guard !checkWavefrontProposal origDeps ⟨anti, (2, 0) :: origDeps⟩
+-- Within the length cap, a duplicate source offset cannot license a new offset.
+#guard !checkWavefrontProposal ((1, 0) :: origDeps) ⟨anti, (2, 0) :: origDeps⟩
+#guard !checkWavefrontProposal origDeps ⟨anti, origDeps ++ List.replicate 20000 (1, 0)⟩
+
 end LeanNative.Tests.DataflowRecurrence

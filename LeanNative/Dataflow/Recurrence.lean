@@ -76,6 +76,9 @@ def binPow [Semiring α] (L : Nat) (C : Mat α) : Nat → Mat α × Nat
 termination_by k => k
 decreasing_by omega
 
+/-- Binary matrix power with its operation counter, shared by both recurrence APIs. -/
+abbrev matPow [Semiring α] (L : Nat) (C : Mat α) (k : Nat) := binPow L C k
+
 /-- Source recurrence: `a n = init[n]` for `n < L` and
 `a n = coeffs[0] * a (n - 1) + ⋯ + coeffs[L - 1] * a (n - L)` for `n ≥ L`, with `L = coeffs.length`. -/
 structure LinRec (α : Type) where
@@ -143,7 +146,7 @@ def solveRec [Semiring α] (r : LinRec α) : RecProposal α := ⟨r.order, compa
 `C ^ (n + 1 - L)` applied to the reversed window. -/
 def RecProposal.termOps [Semiring α] (p : RecProposal α) (n : Nat) : α × Nat :=
   if n < p.order then (p.window.getD n 0, 0) else
-    let P := binPow p.order p.matrix (n + 1 - p.order)
+    let P := matPow p.order p.matrix (n + 1 - p.order)
     ((Mat.apply p.order P.1 p.window.reverse).getD 0 0, P.2 + 2 * p.order ^ 2)
 
 def RecProposal.term [Semiring α] (p : RecProposal α) (n : Nat) : α := (p.termOps n).1
@@ -172,6 +175,47 @@ end
 def execRec [Semiring α] (r : LinRec α) : Option (RecProposal α) → Nat → α
   | none => r.seqTerm
   | some p => p.term
+
+/-! ## Fixed-order interface -/
+
+/-- Use the kernel library's semiring laws and instances, including `Nat` and
+`UInt64` (addition and multiplication modulo `2^64`). -/
+abbrev RecSemiring := Lean.Grind.Semiring
+
+structure LinearRecurrence (α : Type) (L : Nat) where
+  /-- Coefficient `j` multiplies the term at lag `j + 1`. -/
+  coeffs : Fin L → α
+  /-- Initial terms in chronological order. -/
+  init : Fin L → α
+
+structure RecurrenceProposal (α : Type) (L : Nat) where
+  matrix : Fin L → Fin L → α
+  init : Fin L → α
+
+section
+variable {L : Nat}
+
+def LinearRecurrence.toLinRec (r : LinearRecurrence α L) : LinRec α :=
+  ⟨List.ofFn r.coeffs, List.ofFn r.init⟩
+
+def RecurrenceProposal.toRecProposal (p : RecurrenceProposal α L) : RecProposal α :=
+  ⟨L, List.ofFn (fun i => List.ofFn (p.matrix i)), List.ofFn p.init⟩
+
+variable [RecSemiring α]
+
+def evalSeq (r : LinearRecurrence α L) : Nat → α := r.toLinRec.seqTerm
+
+def evalFast (p : RecurrenceProposal α L) : Nat → α := p.toRecProposal.term
+
+def evalFastOps (p : RecurrenceProposal α L) (n : Nat) : Nat := (p.toRecProposal.termOps n).2
+
+def checkRecurrenceProposal [DecidableEq α] (r : LinearRecurrence α L)
+    (p : RecurrenceProposal α L) : Bool := checkRec r.toLinRec p.toRecProposal
+
+def evalChecked [DecidableEq α] (r : LinearRecurrence α L) (p : RecurrenceProposal α L) : Nat → α :=
+  if checkRecurrenceProposal r p then evalFast p else evalSeq r
+
+end
 
 /-- Rectangular dynamic program: cell `(i, j)` reads `(i - di, j - dj)` for each `(di, dj)` in
 `deps` that stays in the grid, and `boundary` otherwise. -/
@@ -297,5 +341,58 @@ def execWave (g : GridDP α) : Option WaveProposal → Nat → Nat → α
 
 /-- Untrusted anti-diagonal solver: time `i + j`, position `j`. -/
 def solveAntiDiagonal (g : GridDP α) : WaveProposal := ⟨[[1, 1], [0, 1]], g.deps⟩
+
+/-! ## Signed dependence schedules -/
+
+/-- Candidate integer change of coordinates. The first row is the separating
+time row, the second is position within a wave. Unimodularity is checked. -/
+structure UnimodularSkew where
+  a : Int
+  b : Int
+  c : Int
+  d : Int
+  deriving DecidableEq, Repr
+
+namespace UnimodularSkew
+
+def det (s : UnimodularSkew) := s.a * s.d - s.b * s.c
+def time (s : UnimodularSkew) (i j : Int) := s.a * i + s.b * j
+
+instance : Mul UnimodularSkew where
+  mul s t := ⟨s.a * t.a + s.b * t.c, s.a * t.b + s.b * t.d,
+              s.c * t.a + s.d * t.c, s.c * t.b + s.d * t.d⟩
+
+instance : One UnimodularSkew where
+  one := ⟨1, 0, 0, 1⟩
+
+end UnimodularSkew
+
+/-- For either unit determinant, division by the determinant is multiplication by it. -/
+def skewInv (s : UnimodularSkew) : UnimodularSkew :=
+  ⟨s.det * s.d, -s.det * s.b, -s.det * s.c, s.det * s.a⟩
+
+structure WavefrontProposal where
+  skew : UnimodularSkew
+  deps : List (Int × Int)
+
+/-- Bound the witness before scanning it for set equality. Ordering is immaterial,
+but no extra offsets may be scheduled, even if they advance in time. -/
+def checkWavefrontProposal (origDeps : List (Int × Int)) (p : WavefrontProposal) : Bool :=
+  decide ((p.deps.take (origDeps.length + 1)).length ≤ origDeps.length) &&
+  decide (p.skew.det = 1 ∨ p.skew.det = -1) &&
+  origDeps.all (fun d => p.deps.contains d) &&
+  p.deps.all (fun d => origDeps.contains d) &&
+  p.deps.all (fun d => 0 < p.skew.time d.1 d.2)
+
+/-- Embed source offsets in the signed checker without truncating solver offsets. -/
+def GridDP.signedDeps (g : GridDP α) : List (Int × Int) :=
+  g.deps.map fun d => (d.1, d.2)
+
+/-- Use the proposed coordinates but preserve source input order and multiplicity. -/
+def WavefrontProposal.toWaveProposal (p : WavefrontProposal) (g : GridDP α) : WaveProposal :=
+  ⟨[[p.skew.a, p.skew.b], [p.skew.c, p.skew.d]], g.deps⟩
+
+def runWavefront (g : GridDP α) (p : WavefrontProposal) : Nat → Nat → α :=
+  (p.toWaveProposal g).run g
 
 end LeanNative.Dataflow

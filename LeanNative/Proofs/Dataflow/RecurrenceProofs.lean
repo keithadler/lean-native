@@ -254,7 +254,7 @@ theorem binPow_ops (L : Nat) (C : Mat α) (k : Nat) :
 /-- Operations beyond the initial window: `O(L³ log n)`. -/
 theorem termOps_bound (p : RecProposal α) (hL : 0 < p.order) (n : Nat) :
     (p.termOps n).2 ≤ 2 * matMulOps p.order * Nat.log2 n + 2 * p.order ^ 2 := by
-  unfold RecProposal.termOps
+  unfold RecProposal.termOps matPow
   split
   · exact Nat.zero_le _
   · have := binPow_ops p.order p.matrix (n + 1 - p.order)
@@ -652,5 +652,92 @@ theorem sameWaveMutant_refuted :
     rw [GridDP.val_eq]; simp [GridDP.inputs, westRow, h0]
   rw [h1]
   decide
+
+section FixedOrder
+variable {L : Nat} [RecSemiring α]
+
+theorem matPow_ops_bound (C : Mat α) (k : Nat) :
+    (matPow L C k).2 ≤ 2 * matMulOps L * Nat.log2 k := binPow_ops L C k
+
+theorem evalFastOps_bound (p : RecurrenceProposal α L) (hL : 0 < L) (n : Nat) :
+    evalFastOps p n ≤ 2 * matMulOps L * Nat.log2 n + 2 * L ^ 2 :=
+  termOps_bound p.toRecProposal hL n
+
+variable [DecidableEq α] {r : LinearRecurrence α L} {p : RecurrenceProposal α L}
+
+theorem checkRecurrenceProposal_pos (h : checkRecurrenceProposal r p = true) : 0 < L := by
+  have hs := checkRec_spec (r := r.toLinRec) (p := p.toRecProposal) h
+  change 0 < p.toRecProposal.order
+  exact hs.2.1.symm ▸ hs.1
+
+theorem checkRecurrenceProposal_sound (h : checkRecurrenceProposal r p = true) (n : Nat) :
+    evalFast p n = evalSeq r n :=
+  recTerm_sound (r := r.toLinRec) (p := p.toRecProposal) h n
+
+theorem evalChecked_sound (r : LinearRecurrence α L) (p : RecurrenceProposal α L) (n : Nat) :
+    evalChecked r p n = evalSeq r n := by
+  unfold evalChecked
+  split
+  · exact checkRecurrenceProposal_sound ‹_› n
+  · rfl
+
+end FixedOrder
+
+theorem skew_mul_inv (s : UnimodularSkew) (h : s.det = 1 ∨ s.det = -1) :
+    s * skewInv s = 1 := by
+  have hd : s.det = s.a * s.d - s.b * s.c := rfl
+  simp only [skewInv, HMul.hMul, Mul.mul, OfNat.ofNat, One.one, UnimodularSkew.mk.injEq]
+  grind
+
+theorem checkWavefrontProposal_spec {origDeps : List (Int × Int)} {p : WavefrontProposal}
+    (h : checkWavefrontProposal origDeps p = true) :
+    p.deps.length ≤ origDeps.length ∧ (p.skew.det = 1 ∨ p.skew.det = -1) ∧
+    (∀ d, d ∈ p.deps ↔ d ∈ origDeps) ∧ ∀ d ∈ origDeps, 0 < p.skew.time d.1 d.2 := by
+  simp only [checkWavefrontProposal, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+    List.contains_iff_mem, List.length_take] at h
+  obtain ⟨⟨⟨⟨bound, hd⟩, cover⟩, subset⟩, progress⟩ := h
+  exact ⟨by omega, hd, fun d => ⟨subset d, cover d⟩, fun d mem => progress d (cover d mem)⟩
+
+theorem checkWavefrontProposal_sound {origDeps : List (Int × Int)} {p : WavefrontProposal}
+    (h : checkWavefrontProposal origDeps p = true) :
+    (p.skew.det = 1 ∨ p.skew.det = -1) ∧ p.skew * skewInv p.skew = 1 ∧
+    ∀ d ∈ origDeps, d ∈ p.deps ∧ ∀ i j : Int,
+      p.skew.time i j < p.skew.time (i + d.1) (j + d.2) := by
+  obtain ⟨_, hd, deps, progress⟩ := checkWavefrontProposal_spec h
+  refine ⟨hd, skew_mul_inv _ hd, fun d mem => ⟨(deps d).mpr mem, ?_⟩⟩
+  intro i j
+  have ht := progress d mem
+  simp only [UnimodularSkew.time, Int.mul_add] at ht ⊢
+  omega
+
+/-- The signed checker discharges the executable grid runner's preconditions
+for either orientation of the proposed coordinates. -/
+theorem runWavefront_sound {g : GridDP α} {p : WavefrontProposal}
+    (h : checkWavefrontProposal g.signedDeps p = true) {i j : Nat}
+    (hi : i < g.rows) (hj : j < g.cols) : runWavefront g p i j = g.val i j := by
+  obtain ⟨_, hd, _, progress⟩ := checkWavefrontProposal_spec h
+  refine WaveProposal.run_sound (p.toWaveProposal g) ?_ hi hj
+  have covered : g.deps.find? (fun d => !g.deps.contains d) = none :=
+    List.find?_eq_none.mpr fun d mem => by simp [mem]
+  have advances : g.deps.find? (fun d => (p.toWaveProposal g).time d.1 d.2 ≤ 0) = none := by
+    refine List.find?_eq_none.mpr fun d mem => ?_
+    have ht := progress (d.1, d.2) (List.mem_map.mpr ⟨d, mem, rfl⟩)
+    simpa using (show 0 < (p.toWaveProposal g).time d.1 d.2 from ht)
+  have det : (p.toWaveProposal g).det = p.skew.det := rfl
+  unfold checkWave WaveProposal.reject?
+  rw [ite_eq_right (by simp [WavefrontProposal.toWaveProposal]), det, ite_eq_right (by omega),
+    show (p.toWaveProposal g).deps = g.deps from rfl, covered, advances]
+  rfl
+
+#print axioms binPow_apply
+#print axioms matPow_ops_bound
+#print axioms evalFastOps_bound
+#print axioms checkRecurrenceProposal_pos
+#print axioms checkRecurrenceProposal_sound
+#print axioms evalChecked_sound
+#print axioms skew_mul_inv
+#print axioms checkWavefrontProposal_spec
+#print axioms checkWavefrontProposal_sound
+#print axioms runWavefront_sound
 
 end LeanNative.Dataflow
