@@ -7,7 +7,7 @@ import LeanNative.Backend.LLVMAst.PP
 Defines `WellFormed (m : LLVMModule) : Prop` and a total, pure character-stream parser
 `parseModule (s : String) : Option LLVMModule` inverting `PP.ppModule` across the entire
 `LLVMModule` grammar (header, globals, extern declarations, functions, basic blocks,
-phi nodes, all 38 `LLVMInstr` forms, and all 5 `Terminator` forms).
+phi nodes, all 38 `LLVMInstr` forms, and all 6 `Terminator` forms).
 
 Roundtrip soundness (`ppModule_roundtrip`) is proved in `LLVMAst/RoundtripProofs.lean`
 and exported as Spec Card L4-2 in `LeanNative/Spec/Lane4.lean`.
@@ -151,6 +151,7 @@ def WellFormedInstr : LLVMInstr → Prop
 /-- Well-formedness of a `Terminator` for exact `ppTerm`/`parseTerm` roundtrip. -/
 def WellFormedTerm : Terminator → Prop
   | .br lbl => ValidIdent lbl
+  | .brNoUnroll lbl => ValidIdent lbl
   | .condBr condOp tLbl eLbl =>
     WellFormedRawOp (.int .i1) condOp ∧ ValidIdent tLbl ∧ ValidIdent eLbl
   | .switch w scrutOp defLbl cases =>
@@ -806,11 +807,20 @@ def parseSwitchCasesAux (w : IntWidth) : Nat → List Char → Option (List (Bit
       | _ => none
     else none
 
+/-- `, !llvm.loop !0` after a `br label %` ident. Anything else (including a newline)
+keeps the plain `.br` terminator, so existing branches do not change. -/
+def parseBrNoUnrollSuffix : List Char → Option (List Char)
+  | ',' :: ' ' :: '!' :: 'l' :: 'l' :: 'v' :: 'm' :: '.' :: 'l' :: 'o' :: 'o' :: 'p' ::
+      ' ' :: '!' :: '0' :: rest => some rest
+  | _ => none
+
 def parseTerm (cs : List Char) : Option (Terminator × List Char) :=
   match cs with
   | 'b' :: 'r' :: ' ' :: 'l' :: 'a' :: 'b' :: 'e' :: 'l' :: ' ' :: '%' :: rest => do
     let (lbl, r1) ← parseIdent rest
-    some (.br lbl, r1)
+    match parseBrNoUnrollSuffix r1 with
+    | some r2 => some (.brNoUnroll lbl, r2)
+    | none => some (.br lbl, r1)
   | 'b' :: 'r' :: ' ' :: 'i' :: '1' :: ' ' :: rest => do
     let (cOp, r1) ← parseOp (.int .i1) rest
     let r2 ← parseLit [',', ' ', 'l', 'a', 'b', 'e', 'l', ' ', '%'] r1
@@ -1000,9 +1010,8 @@ def parseModuleChars (cs : List Char) : Option LLVMModule := do
   let (globals, r5) ← parseGlobalsSec (r4.length + 1) r4
   let (externs, r6) ← parseExternsSec (r5.length + 1) r5
   let (fns, r7) ← parseFnsSec (r6.length + 1) r6
-  match r7 with
-  | [] => some { dataLayout, triple, globals, externs, fns }
-  | _ => none
+  let m : LLVMModule := { dataLayout, triple, globals, externs, fns }
+  if r7 == (PP.loopMDSuffix m).toList then some m else none
 
 end Parse
 

@@ -385,6 +385,7 @@ def ppInstr : LLVMInstr → String
 
 def ppTerm : Terminator → String
   | .br lbl => "br label %" ++ lbl
+  | .brNoUnroll lbl => "br label %" ++ lbl ++ ", !llvm.loop !0"
   | .condBr condOp tLbl eLbl =>
     "br i1 " ++ ppVal condOp ++ ", label %" ++ tLbl ++ ", label %" ++ eLbl
   | .switch w scrutOp defLbl cases =>
@@ -427,11 +428,28 @@ def ppExtern (e : LLVMExtern) : String :=
     String.intercalate ", " ((e.paramTys.zip (e.paramExtAttrs ++ List.replicate e.paramTys.length none)).map
       fun (ty, a) => ppType ty ++ ppExtAttr a) ++ ")"
 
+/-- Self-referential loop metadata. Inline `!{...}` does not disable unroll; the
+attachment must name a distinct node that points at itself. -/
+def loopUnrollDisableMD : String :=
+  "\n!0 = distinct !{!0, !1}\n!1 = !{!\"llvm.loop.unroll.disable\"}"
+
+def termIsNoUnroll : Terminator → Bool
+  | .brNoUnroll _ => true
+  | _ => false
+
+def moduleHasNoUnroll (m : LLVMModule) : Bool :=
+  m.fns.any fun fn => fn.blocks.any fun b => termIsNoUnroll b.term
+
+/-- Printed only when some latch is `brNoUnroll`. Absent otherwise, so modules
+with no countdown latch keep their previous text. -/
+def loopMDSuffix (m : LLVMModule) : String :=
+  if moduleHasNoUnroll m then loopUnrollDisableMD else ""
+
 def ppModule (m : LLVMModule) : String :=
   String.intercalate "\n" ([
     "target datalayout = \"" ++ m.dataLayout ++ "\"",
     "target triple = \"" ++ m.triple ++ "\""
-  ] ++ m.globals.map ppGlobal ++ m.externs.map ppExtern ++ m.fns.map ppFn)
+  ] ++ m.globals.map ppGlobal ++ m.externs.map ppExtern ++ m.fns.map ppFn) ++ loopMDSuffix m
 
 end PP
 
@@ -468,7 +486,7 @@ def ppModuleFast (m : LLVMModule) : String :=
     "target triple = \"" ++ m.triple ++ "\""
   let s := more "\n" (fun a g => a ++ PP.ppGlobal g) s m.globals
   let s := more "\n" (fun a e => a ++ PP.ppExtern e) s m.externs
-  more "\n" emitFn s m.fns
+  more "\n" emitFn s m.fns ++ PP.loopMDSuffix m
 
 private def suffix (sep : String) : List String → String
   | [] => ""

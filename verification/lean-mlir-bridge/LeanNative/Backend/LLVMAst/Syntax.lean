@@ -213,6 +213,7 @@ inductive LLVMInstr where
 
 inductive Terminator where
   | br : BlockLabel → Terminator
+  | brNoUnroll : BlockLabel → Terminator
   | condBr : Operand → BlockLabel → BlockLabel → Terminator
   | switch : (w : IntWidth) → Operand → BlockLabel → List (BitVec w.bits × BlockLabel) → Terminator
   | ret : Option (LLVMType × Operand) → Terminator

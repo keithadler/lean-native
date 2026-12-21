@@ -67,7 +67,7 @@ theorem execBlockBy_mono {R R' : RunCall} (hR : CallExt R R') (fn : LLVMFn) :
       rw [heq] at h
       simp only at h ⊢
       cases hT : b.term with
-      | br lbl =>
+      | br lbl | brNoUnroll lbl =>
         simp only [hT] at h ⊢
         cases hb : findBlock fn lbl <;> simp only [hb] at h ⊢
         exact execBlockBy_mono hR fn k k' _ _ hk' h

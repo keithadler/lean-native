@@ -152,6 +152,10 @@ theorem block_mem {cl : String → Bool} {R : RunCall}
           rw [block_mem hR hF n _ next (hnext _ _ hf) rv mem' h]; simp [hk, hpm]
       · split at h
         · simp at h
+        · rename_i next hf
+          rw [block_mem hR hF n _ next (hnext _ _ hf) rv mem' h]; simp [hk, hpm]
+      · split at h
+        · simp at h
         · split at h
           · simp at h
           · rename_i next hf

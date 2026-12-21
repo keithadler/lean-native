@@ -543,21 +543,21 @@ theorem obj_decl_simN {localSigs ext fuel d fn exts vals args env prog h Q} {ora
   simp only [lowerDeclToFn, List.forIn_pure_yield_eq_foldl] at hl
   split at hl
   · simp at hl
-  · have hE0 : EnvLLO φ ({ localSigs := localSigs, externSigs := ext } : LowerState) []
+  · have hE0 : EnvLLO φ ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body } : LowerState) []
         { mem := mem, globals := globals } := by
       intro x ty op hx; simp [LowerState.lookupVar?] at hx
     have hP0 : EnvPtrs [] h.nextAddr := by intro x c hx; simp [VarEnv.lookup?] at hx
     obtain ⟨ps', σ, h1, h2, h3, hP, h4, h5, h6⟩ := paramLoopO_inv φ h.nextAddr d.params vals args
-      ({ localSigs := localSigs, externSigs := ext } : LowerState) [] [] env _ hA hV hE0 hP0 hb
-    have hN0 : EnvNoUsize ({ localSigs := localSigs, externSigs := ext } : LowerState) := by
+      ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body } : LowerState) [] [] env _ hA hV hE0 hP0 hb
+    have hN0 : EnvNoUsize ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body } : LowerState) := by
       intro x ty op hx; simp [LowerState.lookupVar?] at hx
-    have hNp : EnvNoUsize (d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext }, [])).1 :=
+    have hNp : EnvNoUsize (d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body }, [])).1 :=
       hN0.paramFold d.params _ (List.all_eq_true.mp hpp)
     have hfold : List.foldl (fun (b : LowerState × List LLVMParam) (a : Param) =>
         ((b.fst.freshVarReg a.id).snd.bindVar a.id a.ty (Operand.reg (b.fst.freshVarReg a.id).fst),
           b.snd ++ [({ name := (b.fst.freshVarReg a.id).fst, ty := llvmTypeOfLNIR a.ty } : LLVMParam)]))
-        (({ localSigs := localSigs, externSigs := ext } : LowerState), ([] : List LLVMParam)) d.params =
-        d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext }, []) := rfl
+        (({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body } : LowerState), ([] : List LLVMParam)) d.params =
+        d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body }, []) := rfl
     rw [hfold] at hl
     simp only [pure, bind, Option.bind] at hl
     split at hl
@@ -572,7 +572,8 @@ theorem obj_decl_simN {localSigs ext fuel d fn exts vals args env prog h Q} {ora
       | zero => simp [lowerCodeCFG] at hst1
       | succ f =>
         dsimp only at hl
-        simp only [drain_nil _ _ _ _ hj0, attach_nil _ hj0, Option.some.injEq, Prod.mk.injEq] at hl
+        simp only [drain_nil _ _ _ _ hj0, attach_nil _ hj0, hj0, latchPreds_nil,
+          applyLatchMarks_nil, Option.some.injEq, Prod.mk.injEq] at hl
         obtain ⟨rfl, rfl⟩ := hl
         rw [h4] at hbl
         refine ⟨{ label := "entry", phis := [], body := more, term := .ret (some (llvmTypeOfLNIR d.retTy, op)) },
@@ -1398,7 +1399,7 @@ theorem block_congr_of_RC {oracle : Oracle} {k : Nat} {m1 m2 : LLVMModule}
     | inr st' =>
       have hE1 : execInstrsBy (RC oracle m1 k) (commitPhis σ (evalPhis σ σ.prevBlock b.phis)) b.body = .inr st' := hst.trans hE2
       cases hT : b.term with
-      | br lbl =>
+      | br lbl | brNoUnroll lbl =>
         simp only [execBlockBy, hE1, hE2, hT, hfind lbl]
         cases hb : findBlock fn2 lbl with
         | none => rfl

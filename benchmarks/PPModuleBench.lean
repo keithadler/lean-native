@@ -121,6 +121,7 @@ def ppModuleUnfusedRef (m : LLVMModule) : String :=
     "target datalayout = \"" ++ m.dataLayout ++ "\"",
     "target triple = \"" ++ m.triple ++ "\""
   ] ++ m.globals.map PP.ppGlobal ++ m.externs.map PP.ppExtern ++ m.fns.map PP.ppFn)
+    ++ PP.loopMDSuffix m
 -- ppbench:ref:end
 
 -- ppbench:opt:begin

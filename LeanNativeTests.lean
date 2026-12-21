@@ -33,3 +33,4 @@ import LeanNative.Tests.PPFusionTests
 import LeanNative.Tests.G10ProgressiveAutoParSpecLock
 import LeanNative.Tests.WordPeepholeExtTests
 import LeanNative.Tests.ArtifactCacheAndFastpathTests
+import LeanNative.Tests.CountdownNoUnrollTests

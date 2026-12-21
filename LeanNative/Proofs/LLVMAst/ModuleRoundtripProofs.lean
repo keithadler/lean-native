@@ -86,6 +86,10 @@ private theorem tl_insVal : "insertvalue ".toList = ['i', 'n', 's', 'e', 'r', 't
 private theorem tl_extVal : "extractvalue ".toList = ['e', 'x', 't', 'r', 'a', 'c', 't', 'v', 'a', 'l', 'u', 'e', ' '] := rfl
 private theorem tl_eqPhi : " = phi ".toList = [' ', '=', ' ', 'p', 'h', 'i', ' '] := rfl
 private theorem tl_brLbl : "br label %".toList = ['b', 'r', ' ', 'l', 'a', 'b', 'e', 'l', ' ', '%'] := rfl
+private theorem tl_nounroll : ", !llvm.loop !0".toList =
+  [',', ' ', '!', 'l', 'l', 'v', 'm', '.', 'l', 'o', 'o', 'p', ' ', '!', '0'] := rfl
+private theorem loopMD_head : PP.loopUnrollDisableMD.toList =
+  '\n' :: '!' :: '0' :: " = distinct !{!0, !1}\n!1 = !{!\"llvm.loop.unroll.disable\"}".toList := rfl
 private theorem tl_brI1 : "br i1 ".toList = ['b', 'r', ' ', 'i', '1', ' '] := rfl
 private theorem tl_switch : "switch ".toList = ['s', 'w', 'i', 't', 'c', 'h', ' '] := rfl
 private theorem tl_retSp : "ret ".toList = ['r', 'e', 't', ' '] := rfl
@@ -2521,6 +2525,20 @@ private theorem parseTerm_append (t : Terminator) (rest : List Char) (hwf : Well
     rw [h1]
     simp only [Parse.parseTerm]
     rw [parseIdent_append lbl ('\n' :: rest) hwf hniNL]
+    simp only [Parse.parseBrNoUnrollSuffix]
+    rfl
+  | brNoUnroll lbl =>
+    have hcomma : NotIdentHead ((", !llvm.loop !0").toList ++ '\n' :: rest) := by
+      simp [NotIdentHead, isIdentChar, tl_nounroll]
+    have h1 : (PP.ppTerm (.brNoUnroll lbl)).toList ++ '\n' :: rest =
+        'b' :: 'r' :: ' ' :: 'l' :: 'a' :: 'b' :: 'e' :: 'l' :: ' ' :: '%' ::
+          (lbl.toList ++ ((", !llvm.loop !0").toList ++ '\n' :: rest)) := by
+      simp only [PP.ppTerm, str_append_toList, tl_brLbl, tl_nounroll, List.append_assoc,
+        List.cons_append, List.nil_append]
+    rw [h1]
+    simp only [Parse.parseTerm]
+    rw [parseIdent_append lbl _ hwf hcomma]
+    simp only [Parse.parseBrNoUnrollSuffix, tl_nounroll, Bind.bind, Option.bind]
     rfl
   | condBr cOp tLbl eLbl =>
     rcases hwf with ⟨hc, ht, he⟩
@@ -2762,6 +2780,7 @@ private theorem parsePhi_on_term_none (t : Terminator) (rest : List Char) :
     Parse.parsePhi ((PP.ppTerm t).toList ++ rest) = none := by
   cases t with
   | br _ => simp [PP.ppTerm, str_append_toList, tl_brLbl, Parse.parsePhi, Parse.parseLit]
+  | brNoUnroll _ => simp [PP.ppTerm, str_append_toList, tl_brLbl, Parse.parsePhi, Parse.parseLit]
   | condBr _ _ _ => simp [PP.ppTerm, str_append_toList, tl_brI1, Parse.parsePhi, Parse.parseLit]
   | switch _ _ _ _ => simp [PP.ppTerm, str_append_toList, tl_switch, Parse.parsePhi, Parse.parseLit]
   | ret rv => cases rv <;> simp [PP.ppTerm, str_append_toList, tl_retSp, Parse.parsePhi, Parse.parseLit]
@@ -2771,6 +2790,7 @@ private theorem parseInstr_on_term_none (t : Terminator) (rest : List Char) :
     Parse.parseInstr ((PP.ppTerm t).toList ++ rest) = none := by
   cases t with
   | br _ => simp [PP.ppTerm, str_append_toList, tl_brLbl, Parse.parseInstr]
+  | brNoUnroll _ => simp [PP.ppTerm, str_append_toList, tl_brLbl, Parse.parseInstr]
   | condBr _ _ _ => simp [PP.ppTerm, str_append_toList, tl_brI1, Parse.parseInstr]
   | switch _ _ _ _ => simp [PP.ppTerm, str_append_toList, tl_switch, Parse.parseInstr]
   | ret rv => cases rv <;> simp [PP.ppTerm, str_append_toList, tl_retSp, Parse.parseInstr]
@@ -3617,16 +3637,46 @@ private theorem parseExternsSec_append (es : List LLVMExtern) (tail : List Char)
       simp only [Bind.bind, Option.bind]
       rw [ih f (by simp at hf; omega) hes]
 
-private theorem parseFnsSec_append (fns : List LLVMFn)
+private theorem loopMD_ne_define (r : List Char) :
+    PP.loopUnrollDisableMD.toList ≠
+      '\n' :: 'd' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: ' ' :: r := by
+  rw [loopMD_head]
+  intro h
+  injection h with _ h1
+  injection h1 with h2
+  exact absurd h2 (by decide)
+
+private theorem loopMDSuffix_of_no_fns {m : LLVMModule} (h : m.fns = []) :
+    PP.loopMDSuffix m = "" := by
+  simp [PP.loopMDSuffix, PP.moduleHasNoUnroll, h]
+
+private theorem parseFnsSec_stop (fuel : Nat) (tail : List Char)
+    (hf : 0 < fuel)
+    (hstop : ∀ r, tail ≠ '\n' :: 'd' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: ' ' :: r) :
+    Parse.parseFnsSec fuel tail = some ([], tail) := by
+  cases fuel with
+  | zero => omega
+  | succ _ =>
+    unfold Parse.parseFnsSec
+    split
+    · omega
+    · rename_i fuel' rest heq
+      exact (hstop rest rfl).elim
+    · rfl
+
+private theorem parseFnsSec_append (fns : List LLVMFn) (tail : List Char)
     (fuel : Nat) (hf : fns.length < fuel)
-    (hwf : ∀ fn ∈ fns, WellFormedFn fn) :
-    Parse.parseFnsSec fuel (String.join (fns.map fun fn => "\n" ++ PP.ppFn fn)).toList =
-      some (fns, []) := by
+    (hwf : ∀ fn ∈ fns, WellFormedFn fn)
+    (hstop : ∀ r, tail ≠ '\n' :: 'd' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: ' ' :: r) :
+    Parse.parseFnsSec fuel ((String.join (fns.map fun fn => "\n" ++ PP.ppFn fn)).toList ++ tail) =
+      some (fns, tail) := by
   induction fns generalizing fuel with
   | nil =>
     cases fuel with
     | zero => omega
-    | succ f => rfl
+    | succ f =>
+      simp only [List.map_nil, String.join, tl_empty, List.nil_append]
+      exact parseFnsSec_stop (f + 1) tail (by omega) hstop
   | cons fn fns ih =>
     cases fuel with
     | zero => omega
@@ -3644,8 +3694,8 @@ private theorem parseFnsSec_append (fns : List LLVMFn)
       simp only [List.cons_append]
       simp only [Parse.parseFnsSec]
       have hre : 'd' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: ' ' ::
-          (ft ++ (String.join (fns.map fun fn => "\n" ++ PP.ppFn fn)).toList) =
-          (PP.ppFn fn).toList ++ (String.join (fns.map fun fn => "\n" ++ PP.ppFn fn)).toList := by
+          (ft ++ ((String.join (fns.map fun fn => "\n" ++ PP.ppFn fn)).toList ++ tail)) =
+          (PP.ppFn fn).toList ++ ((String.join (fns.map fun fn => "\n" ++ PP.ppFn fn)).toList ++ tail) := by
         rw [hft]; simp [List.cons_append]
       rw [hre, parseFn_append fn _ hf0]
       simp only [Bind.bind, Option.bind]
@@ -3670,7 +3720,7 @@ theorem ppModule_roundtrip (m : LLVMModule) (hwf : WellFormed m) :
       "target datalayout = \"" ++ m.dataLayout ++ "\"\ntarget triple = \"" ++ m.triple ++ "\"" ++
         String.join (m.globals.map fun g => "\n" ++ PP.ppGlobal g) ++
         String.join (m.externs.map fun e => "\n" ++ PP.ppExtern e) ++
-        String.join (m.fns.map fun fn => "\n" ++ PP.ppFn fn) := by
+        String.join (m.fns.map fun fn => "\n" ++ PP.ppFn fn) ++ PP.loopMDSuffix m := by
     unfold PP.ppModule
     simp only [List.cons_append, List.nil_append]
     rw [intercalate_nl_cons_tail, List.map_cons, str_join_cons, join_nl_append, join_nl_append]
@@ -3692,16 +3742,20 @@ theorem ppModule_roundtrip (m : LLVMModule) (hwf : WellFormed m) :
   rw [hq2, List.cons_append, List.nil_append]
   rw [parseHeaderStr_append m.triple _ htr]
   simp only [Bind.bind, Option.bind]
-  let fnsCs := (String.join (m.fns.map fun fn => "\n" ++ PP.ppFn fn)).toList
+  let mdCs := (PP.loopMDSuffix m).toList
+  let fnsOnly := (String.join (m.fns.map fun fn => "\n" ++ PP.ppFn fn)).toList
+  let fnsCs := fnsOnly ++ mdCs
   let esCs := (String.join (m.externs.map fun e => "\n" ++ PP.ppExtern e)).toList
   have htailG : esCs ++ fnsCs = [] ∨ ∃ r, esCs ++ fnsCs = '\n' :: 'd' :: r := by
     cases hes' : m.externs with
     | nil =>
       cases hfs' : m.fns with
-      | nil => exact Or.inl (by simp [esCs, fnsCs, hes', hfs', String.join, tl_empty])
+      | nil =>
+        have hmd := loopMDSuffix_of_no_fns hfs'
+        exact Or.inl (by simp [esCs, fnsCs, fnsOnly, mdCs, hes', hfs', hmd, String.join, tl_empty])
       | cons fn fns =>
         right
-        dsimp only [esCs, fnsCs]
+        dsimp only [esCs, fnsCs, fnsOnly, mdCs]
         rw [hes', hfs']
         simp only [List.map_nil, List.map_cons, String.join, List.foldl_nil,
           List.foldl_cons, String.empty_append, tl_empty, List.nil_append]
@@ -3718,10 +3772,12 @@ theorem ppModule_roundtrip (m : LLVMModule) (hwf : WellFormed m) :
       exact ⟨_, rfl⟩
   have htailE : fnsCs = [] ∨ ∃ r, fnsCs = '\n' :: 'd' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: ' ' :: r := by
     cases hfs' : m.fns with
-    | nil => exact Or.inl (by simp [fnsCs, hfs', String.join, tl_empty])
+    | nil =>
+      have hmd := loopMDSuffix_of_no_fns hfs'
+      exact Or.inl (by simp [fnsCs, fnsOnly, mdCs, hfs', hmd, String.join, tl_empty])
     | cons fn fns =>
       right
-      simp only [fnsCs, hfs', List.map_cons, String.join, List.foldl_cons, String.empty_append]
+      simp only [fnsCs, fnsOnly, mdCs, hfs', List.map_cons, String.join, List.foldl_cons, String.empty_append]
       rw [str_join_append]
       simp only [PP.ppFn, str_append_toList, List.append_assoc, tl_nl, tl_define, List.cons_append, List.nil_append]
       exact ⟨_, rfl⟩
@@ -3732,8 +3788,22 @@ theorem ppModule_roundtrip (m : LLVMModule) (hwf : WellFormed m) :
   rw [parseExternsSec_append m.externs fnsCs _ hesLen hes htailE]
   simp only [Bind.bind, Option.bind]
   have hfnsLen : m.fns.length < fnsCs.length + 1 := by
-    simpa [fnsCs, List.append_nil] using sec_len_le m.fns PP.ppFn []
-  rw [parseFnsSec_append m.fns _ hfnsLen hfns]
+    have h0 : m.fns.length < fnsOnly.length + 1 := by
+      simpa [fnsOnly, List.append_nil] using sec_len_le m.fns PP.ppFn []
+    simp only [fnsCs, List.length_append] at h0 ⊢
+    omega
+  have hstop : ∀ r, mdCs ≠ '\n' :: 'd' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: ' ' :: r := by
+    intro r heq
+    simp only [mdCs, PP.loopMDSuffix] at heq
+    split at heq
+    · exact loopMD_ne_define r heq
+    · simp [tl_empty] at heq
+  rw [parseFnsSec_append m.fns mdCs _ hfnsLen hfns hstop]
+  simp only [Bind.bind, Option.bind, mdCs]
+  have hmod : LLVMModule.mk m.dataLayout m.triple m.globals m.externs m.fns = m := by
+    cases m; rfl
+  rw [hmod]
+  simp [beq_self_eq_true]
 
 /-- **Accumulator-fused printer roundtrip**: since `ppModuleFast_eq` proves the fused
 printer emits the exact same text as `PP.ppModule`, `parseModule (ppModuleFast m)`

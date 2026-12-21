@@ -384,6 +384,9 @@ entry:
 
 private theorem shims_text : coreRuntimeShimsLL = PP.ppModule coreRuntimeShimsMod := by
   unfold coreRuntimeShimsLL PP.ppModule
+  have hmd : PP.loopMDSuffix coreRuntimeShimsMod = "" := by
+    simp [PP.loopMDSuffix, PP.moduleHasNoUnroll, PP.termIsNoUnroll, coreRuntimeShimsMod]
+  rw [hmd, String.append_empty]
   apply congrArg (String.intercalate "\n")
   simp only [coreRuntimeShimsMod, List.map_cons, List.map_nil, List.append_nil, List.cons_append,
     List.nil_append, List.cons.injEq]

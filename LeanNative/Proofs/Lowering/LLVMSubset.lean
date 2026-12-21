@@ -53,6 +53,7 @@ def instrInSubset : LLVMInstr → Bool
 
 def termInSubset : Terminator → Bool
   | .br _ => true
+  | .brNoUnroll _ => true
   | .ret none => true
   | .ret (some (.int _, op)) => operandInSubset op
   | _ => false

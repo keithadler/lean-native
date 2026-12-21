@@ -113,7 +113,7 @@ theorem execBlockBy_congr_on {P : String → Bool} {R1 R2 : RunCall}
       | ret r =>
         cases r <;> rfl
       | unreachable => rfl
-      | br lbl =>
+      | br lbl | brNoUnroll lbl =>
         dsimp only
         cases hfb : findBlock fn lbl with
         | none => rfl
@@ -801,7 +801,8 @@ theorem drainDeferredJPs_sigSwap (cl : String → Bool) (tp : LNIRType → Bool)
           allJps := marked
           varTys := info.capVars
           varOps := info.capOps
-          activeJps := info.capActiveJps }
+          activeJps := info.capActiveJps
+          countdownUid := countdownWatch st.fastArmUid info }
       have hInvBase : SigSwapInv cl tp P L1 sBase := by
         refine ⟨hInv.1, hInv.2.1, ?_⟩
         intro j' hj'
@@ -879,6 +880,21 @@ private theorem attachJPPhis_callsIn {P : String → Bool} {st : LowerState} {bl
           simp [hfPres b y hb.1 h1, ih ys hb.2 h2]
   exact hgo st.blocks blks hB ha
 
+/-- Latch marks rewrite only the terminator, so callee predicates on block bodies survive. -/
+private theorem applyLatchMarks_callsIn {P : String → Bool} (preds : List BlockLabel)
+    (blks : List LLVMBlock) (h : blks.all (BlockCallsIn P) = true) :
+    (applyLatchMarks preds blks).all (BlockCallsIn P) = true := by
+  rw [applyLatchMarks_eq_map]
+  induction blks with
+  | nil => rfl
+  | cons b bs ih =>
+    simp only [List.all_cons, Bool.and_eq_true, List.map_cons] at h ⊢
+    refine ⟨?_, ih h.2⟩
+    unfold BlockCallsIn markOne
+    split
+    · split <;> simpa [BlockCallsIn] using h.1
+    · simpa [BlockCallsIn] using h.1
+
 /-- **Declaration-level signature-table swap invariance.** -/
 theorem lowerDeclToFn_sigSwap {cl : String → Bool} {tp : LNIRType → Bool} {P : String → Bool}
     (L1 E1 L2 E2 : List (String × List LNIRType × LNIRType))
@@ -918,8 +934,11 @@ theorem lowerDeclToFn_sigSwap {cl : String → Bool} {tp : LNIRType → Bool} {P
         intro s accP hs
         simp only [List.foldl_cons]
         exact ihp _ _ ⟨hs.1, hs.2.1, hs.2.2⟩
-    let init1 : LowerState := { localSigs := L1, externSigs := E1 }
-    have hInitEq : ({ localSigs := L2, externSigs := E2 } : LowerState) = sigSwap L2 E2 init1 := rfl
+    let init1 : LowerState :=
+      { localSigs := L1, externSigs := E1, armCountdown := guardedCountdown d.body }
+    have hInitEq :
+        ({ localSigs := L2, externSigs := E2, armCountdown := guardedCountdown d.body } : LowerState) =
+          sigSwap L2 E2 init1 := rfl
     rw [hInitEq]
     change (let pSwap := d.params.foldl stepP (sigSwap L2 E2 init1, [])
       do
@@ -927,7 +946,7 @@ theorem lowerDeclToFn_sigSwap {cl : String → Bool} {tp : LNIRType → Bool} {P
         let st2 ← drainDeferredJPs (llvmTypeOfLNIR d.retTy) fuel fuel st1
         let blocks ← attachJPPhis st2
         some (({ retTy := llvmTypeOfLNIR d.retTy, name := d.name, params := pSwap.2,
-                 blocks := blocks } : LLVMFn), st2.externs)) = _ ∧ _
+                 blocks := applyLatchMarks (latchPreds st2.allJps) blocks } : LLVMFn), st2.externs)) = _ ∧ _
     rw [hParamSwap]
     let pRes := d.params.foldl stepP (init1, [])
     have hInv0 : SigSwapInv cl tp P L1 pRes.1 :=
@@ -955,7 +974,8 @@ theorem lowerDeclToFn_sigSwap {cl : String → Bool} {tp : LNIRType → Bool} {P
         | some blocks =>
           refine ⟨rfl, fun _ _ h => ?_⟩
           cases h
-          exact attachJPPhis_callsIn (hPost2 st2 h2).2.1 ha
+          exact applyLatchMarks_callsIn _ _
+            (attachJPPhis_callsIn (hPost2 st2 h2).2.1 ha)
 
 /-! ## 3. Superset lowering & execution equivalence (`subOf` ↔ `selected`) -/
 
@@ -1607,6 +1627,7 @@ def checkWellFormedInstr : LLVMInstr → Bool
 
 def checkWellFormedTerm : Terminator → Bool
   | .br lbl => checkValidIdent lbl
+  | .brNoUnroll lbl => checkValidIdent lbl
   | .condBr condOp tLbl eLbl =>
     checkWellFormedRawOp (.int .i1) condOp && checkValidIdent tLbl && checkValidIdent eLbl
   | .switch w scrutOp defLbl cases =>
@@ -1754,7 +1775,7 @@ private theorem wfInstr_of_check {ins : LLVMInstr}
 private theorem wfTerm_of_check {t : Terminator}
     (h : checkWellFormedTerm t = true) : WellFormedTerm t := by
   cases t with
-  | br lbl => exact validIdent_of_check h
+  | br lbl | brNoUnroll lbl => exact validIdent_of_check h
   | condBr _ _ _ =>
     simp only [checkWellFormedTerm, Bool.and_eq_true] at h
     exact ⟨wfRawOp_of_check h.1.1, validIdent_of_check h.1.2, validIdent_of_check h.2⟩

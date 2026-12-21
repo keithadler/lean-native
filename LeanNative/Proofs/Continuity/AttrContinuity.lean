@@ -195,7 +195,7 @@ theorem execBlockBy_annot
       cases b.term with
       | ret r => cases r <;> rfl
       | unreachable => rfl
-      | br lbl =>
+      | br lbl | brNoUnroll lbl =>
         dsimp only
         exact branch_annot call fn fn' hb lbl _ k _
           (fun next => execBlockBy_annot call fn fn' hb k _ next)

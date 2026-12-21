@@ -422,8 +422,13 @@ theorem recordJump_step {cl tp} {st st1 : LowerState} {id : JoinPointId} {lbl ta
         · rename_i argOps hmap
           simp only [Option.some.injEq, Prod.mk.injEq] at hr
           obtain ⟨rfl, rfl⟩ := hr
+          let markBackedge : Bool := st.countdownUid == some targetUid
           let upd := fun j : JPInfo =>
-            if j.uid == targetUid then { j with incoming := j.incoming ++ [(lbl, argOps)] } else j
+            if j.uid == targetUid then
+              { j with
+                incoming := j.incoming ++ [(lbl, argOps)]
+                backedge := if markBackedge then j.backedge ++ [lbl] else j.backedge }
+            else j
           have huid : ∀ j ∈ st.allJps, (upd j).uid = j.uid := by
             intro j _; dsimp only [upd]; split <;> rfl
           have htbl' : JPTblOK cl tp
@@ -769,7 +774,8 @@ def jpBodySt (st : LowerState) (info : JPInfo) : LowerState :=
       allJps := marked
       varTys := info.capVars
       varOps := info.capOps
-      activeJps := info.capActiveJps }
+      activeJps := info.capActiveJps
+      countdownUid := countdownWatch st.fastArmUid info }
 
 theorem jpParamsFold_pres (uid : Nat) :
     ∀ (ps : List Param) (s : LowerState),
@@ -803,7 +809,8 @@ theorem drain_step_wf {cl tp rt codeFuel} {st stAfter : LowerState} {info : JPIn
     intro j _; dsimp only [mark]; split <;> rfl
   have fp := jpParamsFold_pres info.uid info.params
     { st with allJps := st.allJps.map mark, varTys := info.capVars, varOps := info.capOps,
-              activeJps := info.capActiveJps }
+              activeJps := info.capActiveJps,
+              countdownUid := countdownWatch st.fastArmUid info }
   have htblB : JPTblOK cl tp (jpBodySt st info) := by
     refine ⟨?_, ?_⟩
     · show (jpBodySt st info).allJps.map (·.uid) = List.range (jpBodySt st info).nextJpUid
@@ -931,7 +938,8 @@ theorem drain_inv {cl tp rt codeFuel} :
             b.bindVar a.id a.ty (.reg (jpPhiReg info.uid a.id)))
             { st with
               allJps := List.map (fun j => if j.uid == info.uid then { j with elaborated := true } else j) st.allJps
-              varTys := info.capVars, varOps := info.capOps, activeJps := info.capActiveJps }
+              varTys := info.capVars, varOps := info.capOps, activeJps := info.capActiveJps
+              countdownUid := countdownWatch st.fastArmUid info }
             info.params = jpBodySt st info := rfl
       rw [hbodyEq] at hd
       cases hl : lowerCodeCFG rt codeFuel (jpLabel info.uid) [] [] (jpBodySt st info) info.body with
@@ -986,7 +994,8 @@ theorem drain_elaborates_of_false {cl tp rt codeFuel} :
             b.bindVar a.id a.ty (.reg (jpPhiReg picked.uid a.id)))
             { st with
               allJps := List.map (fun j => if j.uid == picked.uid then { j with elaborated := true } else j) st.allJps
-              varTys := picked.capVars, varOps := picked.capOps, activeJps := picked.capActiveJps }
+              varTys := picked.capVars, varOps := picked.capOps, activeJps := picked.capActiveJps
+              countdownUid := countdownWatch st.fastArmUid picked }
             picked.params = jpBodySt st picked := rfl
       rw [hbodyEq] at hd
       cases hl : lowerCodeCFG rt codeFuel (jpLabel picked.uid) [] [] (jpBodySt st picked) picked.body with
@@ -1158,19 +1167,19 @@ theorem jCode_decl_labels {cl tp localSigs ext fuel d fn exts}
   · have hfold : List.foldl (fun (b : LowerState × List LLVMParam) (a : Param) =>
         ((b.fst.freshVarReg a.id).snd.bindVar a.id a.ty (Operand.reg (b.fst.freshVarReg a.id).fst),
           b.snd ++ [({ name := (b.fst.freshVarReg a.id).fst, ty := llvmTypeOfLNIR a.ty } : LLVMParam)]))
-        (({ localSigs := localSigs, externSigs := ext } : LowerState), ([] : List LLVMParam)) d.params =
-        d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext }, []) := rfl
+        (({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body } : LowerState), ([] : List LLVMParam)) d.params =
+        d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body }, []) := rfl
     rw [hfold] at hl
     simp only [pure, bind, Option.bind] at hl
     cases fuel with
     | zero =>
       have hz : lowerCodeCFG (llvmTypeOfLNIR d.retTy) 0 "entry" [] []
-          (d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext }, [])).1 d.body = none := rfl
+          (d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body }, [])).1 d.body = none := rfl
       rw [hz] at hl
       cases hl
     | succ f =>
       cases hst1 : lowerCodeCFG (llvmTypeOfLNIR d.retTy) (f + 1) "entry" [] []
-          (d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext }, [])).1 d.body with
+          (d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body }, [])).1 d.body with
       | none => rw [hst1] at hl; cases hl
       | some st1 =>
         rw [hst1] at hl
@@ -1187,13 +1196,15 @@ theorem jCode_decl_labels {cl tp localSigs ext fuel d fn exts}
             simp only [Option.some.injEq, Prod.mk.injEq] at hl
             obtain ⟨rfl, rfl⟩ := hl
             obtain ⟨hb0, hj0, hnb0, hnj0, _⟩ :=
-              paramFold_presJ d.params ({ localSigs := localSigs, externSigs := ext }, [])
+              paramFold_presJ d.params ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body }, [])
             have htbl0 : JPTblOK cl tp
-                (d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext }, [])).1 :=
+                (d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body }, [])).1 :=
               ⟨by rw [hj0, hnj0]; rfl, fun _ h => by rw [hj0] at h; simp at h⟩
             have hs1 := jCode_cfg_inv cl tp _ (f + 1) [] "entry" [] _ d.body st1 htbl0 hjc hst1
             obtain ⟨hwf1, _⟩ := entry_wf_of_cfg hb0 hj0 hnb0 hnj0 hs1
             obtain ⟨hwf2, _⟩ := drain_inv (f + 1) hwf1 hd
+            unfold LabelsNodup
+            rw [applyLatchMarks_labels]
             exact (attachJPPhis_inv hwf2 ha).2.1
 
 /-! ## 5. `evalPhis` + `commitPhis` environment establishment at join-point entry -/

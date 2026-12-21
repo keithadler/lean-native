@@ -100,15 +100,15 @@ theorem tree_decl_sim {cl tp localSigs ext fuel d fn exts vals args env prog h Q
   simp only [lowerDeclToFn, List.forIn_pure_yield_eq_foldl] at hl
   split at hl
   · simp at hl
-  · have hE0 : EnvLL ({ localSigs := localSigs, externSigs := ext } : LowerState) [] { mem := mem, globals := globals } := by
+  · have hE0 : EnvLL ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body } : LowerState) [] { mem := mem, globals := globals } := by
       intro x ty op hx; simp [LowerState.lookupVar?] at hx
     obtain ⟨ps', σ, h1, h2, h3, h4, h5⟩ := paramLoop_inv d.params vals args
-      ({ localSigs := localSigs, externSigs := ext } : LowerState) [] [] env _ hA hN hE0 hb
+      ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body } : LowerState) [] [] env _ hA hN hE0 hb
     have hfold : List.foldl (fun (b : LowerState × List LLVMParam) (a : Param) =>
         ((b.fst.freshVarReg a.id).snd.bindVar a.id a.ty (Operand.reg (b.fst.freshVarReg a.id).fst),
           b.snd ++ [({ name := (b.fst.freshVarReg a.id).fst, ty := llvmTypeOfLNIR a.ty } : LLVMParam)]))
-        (({ localSigs := localSigs, externSigs := ext } : LowerState), ([] : List LLVMParam)) d.params =
-        d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext }, []) := rfl
+        (({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body } : LowerState), ([] : List LLVMParam)) d.params =
+        d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body }, []) := rfl
     rw [hfold] at hl
     simp only [pure, bind, Option.bind] at hl
     split at hl
@@ -121,7 +121,8 @@ theorem tree_decl_sim {cl tp localSigs ext fuel d fn exts vals args env prog h Q
       | zero => simp [lowerCodeCFG] at hst1
       | succ f =>
         dsimp only at hl
-        simp only [drain_nil _ _ _ _ hj0, attach_nil _ hj0, Option.some.injEq, Prod.mk.injEq] at hl
+        simp only [drain_nil _ _ _ _ hj0, attach_nil _ hj0, hj0, latchPreds_nil,
+          applyLatchMarks_nil, Option.some.injEq, Prod.mk.injEq] at hl
         obtain ⟨rfl, rfl⟩ := hl
         have hF : FnHas _ st1.blocks := fnHas_of_nodup hnd
         obtain ⟨blk, lv, mem', v, ty, b1, b2, -, b4, b5, b6, b7, b8, b9⟩ :=

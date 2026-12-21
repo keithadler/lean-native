@@ -223,15 +223,15 @@ theorem tree_decl_labels {cl tp localSigs ext fuel d fn exts} (htc : tCode cl tp
   · have hfold : List.foldl (fun (b : LowerState × List LLVMParam) (a : Param) =>
         ((b.fst.freshVarReg a.id).snd.bindVar a.id a.ty (Operand.reg (b.fst.freshVarReg a.id).fst),
           b.snd ++ [({ name := (b.fst.freshVarReg a.id).fst, ty := llvmTypeOfLNIR a.ty } : LLVMParam)]))
-        (({ localSigs := localSigs, externSigs := ext } : LowerState), ([] : List LLVMParam)) d.params =
-        d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext }, []) := rfl
+        (({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body } : LowerState), ([] : List LLVMParam)) d.params =
+        d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body }, []) := rfl
     rw [hfold] at hl
     simp only [pure, bind, Option.bind] at hl
     split at hl
     · simp at hl
     · rename_i st1 hst1
       obtain ⟨-, hj, -⟩ := tree_struct cl tp _ fuel "entry" [] _ d.body st1 htc hst1
-      obtain ⟨hb0, hj0'⟩ := paramFold_pres d.params ({ localSigs := localSigs, externSigs := ext }, [])
+      obtain ⟨hb0, hj0'⟩ := paramFold_pres d.params ({ localSigs := localSigs, externSigs := ext, armCountdown := guardedCountdown d.body }, [])
       have hj0 : st1.allJps = [] := by rw [hj, hj0']
       obtain ⟨X, e, -, lp⟩ := tree_labels cl tp _ fuel "entry" [] _ d.body st1 htc hst1
         (fun n hn => absurd hn (entry_ne n))
@@ -239,7 +239,8 @@ theorem tree_decl_labels {cl tp localSigs ext fuel d fn exts} (htc : tCode cl tp
       | zero => simp [lowerCodeCFG] at hst1
       | succ f =>
         dsimp only at hl
-        simp only [drain_nil _ _ _ _ hj0, attach_nil _ hj0, Option.some.injEq, Prod.mk.injEq] at hl
+        simp only [drain_nil _ _ _ _ hj0, attach_nil _ hj0, hj0, latchPreds_nil,
+          applyLatchMarks_nil, Option.some.injEq, Prod.mk.injEq] at hl
         obtain ⟨rfl, rfl⟩ := hl
         unfold LabelsNodup
         simp only

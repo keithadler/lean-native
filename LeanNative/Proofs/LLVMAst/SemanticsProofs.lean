@@ -209,7 +209,7 @@ theorem execBlockBy_mono
       | inr st' =>
         simp only [hexec] at hfin ⊢
         cases hterm : blk.term with
-        | br lbl =>
+        | br lbl | brNoUnroll lbl =>
           simp only [hterm] at hfin ⊢
           cases hfind : findBlock fn lbl with
           | none => simp

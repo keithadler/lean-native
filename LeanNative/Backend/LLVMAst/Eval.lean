@@ -986,7 +986,7 @@ def execBlockBy
     | .inl .outOfFuel => .outOfFuel
     | .inr st' =>
       match blk.term with
-      | .br lbl =>
+      | .br lbl | .brNoUnroll lbl =>
         match findBlock fn lbl with
         | none => .ub "branch to missing block"
         | some next => execBlockBy runCall fn k { st' with prevBlock := some blk.label } next
@@ -1270,7 +1270,7 @@ def wgStepLane (cfg : WgConfig) (fn : LLVMFn) (laneId : Nat) (l : WgLane) : WgSt
     | none => .ok l.finish false
     | some (blk, none) =>
       match blk.term with
-      | .br lbl =>
+      | .br lbl | .brNoUnroll lbl =>
         match findBlock fn lbl with
         | none => .ub "branch to missing block"
         | some next => .ok { l with pc := some (next.label, 0), prev := some blk.label } false
