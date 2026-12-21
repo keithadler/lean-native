@@ -312,7 +312,8 @@ def main():
                        IR01_DEMO, short,
                        "python3 " + IR01_DEMO,
                        ["not executed here", "CheckedSoundness covers tryCheckedDataflow on one declaration only",
-                        "no theorem covers wireCheckedDataflowModule, name pairing, codegen, or linking",
+                        "WireSoundness covers wireCheckedDataflowModule for a given candidate list",
+                        "no theorem covers dataflowCandidates/mangleDeclName pairing, optimizer and LLVM codegen on the rewritten body, or linking",
                         "PLAN IR-01 exit is not closed by naming this demo"],
                        {"status": "not-run", "evidence_ref": IR01_DEMO},
                        "unknown", "checked component", "demo is untimed and does not close the IR-01 exit"))

@@ -11,15 +11,33 @@ Receipts are the JSON files written by --backend-receipt.
   3. cube negative control, flag present: dataflow_rewritten = 0,
      dataflow_fallback >= 1, stdout equals the independent stock cube sum.
 
+ELF symbol verification reads the two linked square binaries with objdump -d
+and inspects only the direct call/jmp targets of each symbol:
+  - the --enable-dataflow binary's l_sumSquares must not reference l_List_range,
+    because the checked rewrite (squareBodyParam) replaced the range foldl with
+    a scalar loop that makes no runtime list calls, and clang -O3 reduces that
+    loop to a closed form in the linked binary;
+  - the stock binary's l_sumSquares must still reference l_List_range;
+  - _lean_main must call l_sumSquares in both binaries.
+
+Mutation refusal controls are each built WITH --enable-dataflow at N = 64 and must
+record dataflow_rewritten = 0, dataflow_fallback >= 1 and print the independently
+computed stock value:
+  - range mutation: List.range (n.toNat + 1) instead of List.range n.toNat;
+  - body mutation: acc + x * x + 1 instead of acc + x * x;
+  - seed mutation: the non-constant seed n instead of the constant 0.
+
 Default backend is hybrid: build-exe's default lnir mode is fail-closed when the
 entry stays on the stock runtime, and lake-llvm never records a dataflow rewrite.
 """
-import argparse, ast, json, os, shutil, subprocess, sys, tempfile
+import argparse, ast, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 N = 4194304
 DIGEST = "6148905895144194048"
 CUBE_N = 64
+MUT_N = 64
+MASK = (1 << 64) - 1
 
 SUM_SQUARES = """\
 def sumSquares (n : UInt64) : UInt64 :=
@@ -45,11 +63,77 @@ def main (args : List String) : IO UInt32 := do
   return 0
 """ % CUBE_N
 
+MUTATIONS = {
+    "range": {
+        "note": "range mutation: List.range (n.toNat + 1) instead of List.range n.toNat",
+        "range_extra": 1,
+        "body_extra": 0,
+        "seed": 0,
+        "fragment": "(n.toNat + 1)",
+        "source": """\
+def sumSquares (n : UInt64) : UInt64 :=
+  (List.range (n.toNat + 1)).foldl (fun acc i =>
+    let x := UInt64.ofNat i
+    acc + x * x) 0
+
+def main (args : List String) : IO UInt32 := do
+  let n := (args[0]?.bind String.toNat?).getD %d
+  IO.println s!"{sumSquares (UInt64.ofNat n)}"
+  return 0
+""" % MUT_N,
+    },
+    "body": {
+        "note": "body mutation: acc + x * x + 1 instead of acc + x * x",
+        "range_extra": 0,
+        "body_extra": 1,
+        "seed": 0,
+        "fragment": "acc + x * x + 1",
+        "source": """\
+def sumSquares (n : UInt64) : UInt64 :=
+  (List.range n.toNat).foldl (fun acc i =>
+    let x := UInt64.ofNat i
+    acc + x * x + 1) 0
+
+def main (args : List String) : IO UInt32 := do
+  let n := (args[0]?.bind String.toNat?).getD %d
+  IO.println s!"{sumSquares (UInt64.ofNat n)}"
+  return 0
+""" % MUT_N,
+    },
+    "seed": {
+        "note": "seed mutation: non-constant seed n instead of the constant 0",
+        "range_extra": 0,
+        "body_extra": 0,
+        "seed": MUT_N,
+        "fragment": "acc + x * x) n",
+        "source": """\
+def sumSquares (n : UInt64) : UInt64 :=
+  (List.range n.toNat).foldl (fun acc i =>
+    let x := UInt64.ofNat i
+    acc + x * x) n
+
+def main (args : List String) : IO UInt32 := do
+  let n := (args[0]?.bind String.toNat?).getD %d
+  IO.println s!"{sumSquares (UInt64.ofNat n)}"
+  return 0
+""" % MUT_N,
+    },
+}
+
+CALL_TARGET = re.compile(r"\b(?:call|jmp)q?\s+[0-9a-f]+\s+<([^>]+)>")
+
 
 def cube_digest(n):
     total = 0
     for i in range(n):
-        total = (total + i * i * i) & ((1 << 64) - 1)
+        total = (total + i * i * i) & MASK
+    return str(total)
+
+
+def fold_model(n, range_extra=0, body_extra=0, seed=0):
+    total = seed & MASK
+    for i in range(n + range_extra):
+        total = (total + i * i + body_extra) & MASK
     return str(total)
 
 
@@ -65,7 +149,7 @@ def find_driver(explicit):
         return path
     path = repo_root() / ".lake" / "build" / "bin" / "lean-native"
     if not path.is_file():
-        sys.exit("lean-native binary not found at %s (pass --lean-native)" % path)
+        sys.exit("lean-native binary not found at %s (pass --driver)" % path)
     return path
 
 
@@ -104,6 +188,26 @@ def run_bin(path, arg):
     return lines[0]
 
 
+def disassemble(binary, symbol):
+    argv = ["objdump", "-d", "--disassemble=%s" % symbol, str(binary)]
+    proc = subprocess.run(argv, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise SystemExit("objdump failed for %s in %s: %s" % (
+            symbol, binary, (proc.stderr or proc.stdout or "").strip()[-500:]))
+    if not re.search(r"^[0-9a-f]+ <%s>:$" % re.escape(symbol), proc.stdout, re.M):
+        raise SystemExit("symbol %s is absent from %s" % (symbol, binary))
+    return proc.stdout
+
+
+def callees(text):
+    names = set()
+    for raw in CALL_TARGET.findall(text):
+        name = raw.split("@")[0].split("+")[0].strip()
+        if name:
+            names.add(name)
+    return sorted(names)
+
+
 def nat_counter(receipt, key):
     value = receipt.get(key)
     return value if type(value) is int else None
@@ -112,6 +216,55 @@ def nat_counter(receipt, key):
 def check(name, ok, detail):
     print("%s: %s %s" % (name, "PASS" if ok else "FAIL", detail))
     return ok
+
+
+def elf_case(binary, label, expect_range):
+    squares = callees(disassemble(binary, "l_sumSquares"))
+    entry = callees(disassemble(binary, "_lean_main"))
+    calls_range = "l_List_range" in squares
+    entry_calls = "l_sumSquares" in entry
+    ok = check(
+        "elf-" + label,
+        calls_range is expect_range and entry_calls is True,
+        "l_sumSquares_calls_l_List_range=%s _lean_main_calls_l_sumSquares=%s l_sumSquares_callees=%s" % (
+            calls_range, entry_calls, ",".join(squares) or "none"))
+    return {
+        "tool": "objdump -d",
+        "l_sumSquares_callees": squares,
+        "_lean_main_callees": entry,
+        "l_sumSquares_calls_l_List_range": calls_range,
+        "_lean_main_calls_l_sumSquares": entry_calls,
+    }, ok
+
+
+def mutation_case(driver, root, name, spec):
+    src = root / ("Mutant%s.lean" % name.capitalize())
+    src.write_text(spec["source"], encoding="utf-8")
+    if DIGEST in src.read_text(encoding="utf-8"):
+        raise SystemExit("refusing to run: digest is hard-coded in the %s mutant" % name)
+    out_bin = root / ("sum-squares-mutant-" + name)
+    receipt = build(driver, src, out_bin, root / ("mutant-%s.json" % name), True)
+    out = run_bin(out_bin, str(MUT_N))
+    expected = fold_model(MUT_N, spec["range_extra"], spec["body_extra"], spec["seed"])
+    rewritten = nat_counter(receipt, "dataflow_rewritten")
+    fallback = nat_counter(receipt, "dataflow_fallback")
+    ok = check(
+        "mutate-" + name,
+        receipt.get("enable_dataflow") is True
+        and rewritten is not None and rewritten == 0
+        and fallback is not None and fallback >= 1
+        and out == expected,
+        "enable_dataflow=%s rewritten=%s fallback=%s stdout=%s expected=%s" % (
+            receipt.get("enable_dataflow"), rewritten, fallback, out, expected))
+    return ok, {
+        "mutation": spec["note"],
+        "enable_dataflow": receipt.get("enable_dataflow"),
+        "dataflow_rewritten": receipt.get("dataflow_rewritten"),
+        "dataflow_fallback": receipt.get("dataflow_fallback"),
+        "stdout": out,
+        "expected": expected,
+        "n": MUT_N,
+    }
 
 
 def run_cases(driver):
@@ -163,6 +316,17 @@ def run_cases(driver):
             and cube_out == expected_cube,
             "rewritten=%s fallback=%s stdout=%s expected=%s" % (
                 cube_rewritten, cube_fallback, cube_out, expected_cube)))
+
+        with_elf, with_elf_ok = elf_case(with_bin, "dataflow", False)
+        without_elf, without_elf_ok = elf_case(without_bin, "stock", True)
+        results += [with_elf_ok, without_elf_ok]
+
+        mutants = {}
+        for name, spec in MUTATIONS.items():
+            ok, entry = mutation_case(driver, root, name, spec)
+            results.append(ok)
+            mutants[name] = entry
+
         payload = {
             "n": N,
             "digest": DIGEST,
@@ -190,6 +354,8 @@ def run_cases(driver):
                     "n": CUBE_N,
                 },
             },
+            "elf": {"dataflow": with_elf, "stock": without_elf},
+            "mutations": mutants,
             "passed": all(results),
         }
     return payload
@@ -209,6 +375,22 @@ def list_literals(fn):
         elif isinstance(sub, ast.keyword) and sub.arg:
             values.append(sub.arg)
     return values
+
+
+def module_dict(tree, name):
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            return node.value
+    return None
+
+
+def literal_text(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.left, ast.Constant) and isinstance(node.left.value, str):
+        return node.left.value
+    return None
 
 
 def self_test():
@@ -257,6 +439,70 @@ def self_test():
                     strict = True
     if not strict:
         problems.append("counter checks do not compare type(value) is int")
+    for wanted in ("True", "False"):
+        if not any(isinstance(sub, ast.Compare) and len(sub.ops) == 1 and isinstance(sub.ops[0], ast.Is)
+                   and any(isinstance(part, ast.Constant) and part.value is (wanted == "True")
+                           for part in sub.comparators)
+                   for n in others for sub in ast.walk(n)):
+            problems.append("checks do not compare a receipt flag is %s" % wanted)
+    for wanted in ("objdump", "l_sumSquares", "l_List_range", "_lean_main"):
+        if wanted not in literals:
+            problems.append("ELF verification does not reference %s" % wanted)
+    if "elf_case" not in fns or "disassemble" not in fns or "callees" not in fns:
+        problems.append("ELF verification helpers are missing")
+    mutants = module_dict(tree, "MUTATIONS")
+    if not isinstance(mutants, ast.Dict):
+        problems.append("MUTATIONS table is missing")
+    else:
+        keys = [k.value for k in mutants.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+        if keys != ["range", "body", "seed"]:
+            problems.append("MUTATIONS must cover exactly range, body and seed, got %r" % (keys,))
+        for key, value in zip(keys, mutants.values):
+            if not isinstance(value, ast.Dict):
+                problems.append("MUTATIONS[%s] is not a table" % key)
+                continue
+            fields = {}
+            for fkey, fval in zip(value.keys, value.values):
+                if isinstance(fkey, ast.Constant) and isinstance(fkey.value, str):
+                    text = literal_text(fval)
+                    if text is not None:
+                        fields[fkey.value] = text
+            if "source" not in fields or "fragment" not in fields:
+                problems.append("MUTATIONS[%s] lacks a source or a fragment" % key)
+                continue
+            if "def sumSquares" not in fields["source"]:
+                problems.append("MUTATIONS[%s] source does not declare sumSquares" % key)
+            if fields["fragment"] not in fields["source"]:
+                problems.append("MUTATIONS[%s] fragment is absent from its source" % key)
+            if fields["source"] == SUM_SQUARES:
+                problems.append("MUTATIONS[%s] is not a mutation of the candidate" % key)
+            if DIGEST in fields["source"]:
+                problems.append("MUTATIONS[%s] hard-codes the digest" % key)
+    mutation_fn = fns.get("mutation_case")
+    if mutation_fn is None:
+        problems.append("mutation_case() is missing")
+    else:
+        mutation_literals = "\n".join(list_literals(mutation_fn))
+        for wanted in ("dataflow_rewritten", "dataflow_fallback", "enable_dataflow"):
+            if wanted not in mutation_literals:
+                problems.append("mutation_case() does not read %s" % wanted)
+        refused = any(isinstance(sub, ast.Compare) and len(sub.ops) == 1 and isinstance(sub.ops[0], ast.Eq)
+                      and any(isinstance(part, ast.Name) and part.id == "rewritten" for part in ast.walk(sub))
+                      and any(isinstance(part, ast.Constant) and part.value == 0 for part in sub.comparators)
+                      for sub in ast.walk(mutation_fn))
+        if not refused:
+            problems.append("mutation_case() does not require dataflow_rewritten == 0")
+        fell_back = any(isinstance(sub, ast.Compare) and len(sub.ops) == 1 and isinstance(sub.ops[0], ast.GtE)
+                        and any(isinstance(part, ast.Name) and part.id == "fallback" for part in ast.walk(sub))
+                        and any(isinstance(part, ast.Constant) and part.value == 1 for part in sub.comparators)
+                        for sub in ast.walk(mutation_fn))
+        if not fell_back:
+            problems.append("mutation_case() does not require dataflow_fallback >= 1")
+        enabled = any(isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id == "build"
+                      and sub.args and isinstance(sub.args[-1], ast.Constant) and sub.args[-1].value is True
+                      for sub in ast.walk(mutation_fn))
+        if not enabled:
+            problems.append("mutation_case() does not build the mutant with --enable-dataflow")
     if DIGEST in SUM_SQUARES or DIGEST in SUM_CUBES:
         problems.append("candidate source hard-codes the digest")
     report = root / "verification" / "evidence_report.py"
@@ -270,7 +516,8 @@ def self_test():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="IR-01 unchanged sumSquares build-exe demonstration")
-    ap.add_argument("--lean-native", help="path to the lean-native driver (default .lake/build/bin/lean-native)")
+    ap.add_argument("--lean-native", "--driver", dest="lean_native",
+                    help="path to the lean-native driver (default .lake/build/bin/lean-native)")
     ap.add_argument("--json", action="store_true", help="print the case receipt as JSON")
     ap.add_argument("--self-test", action="store_true", help="check the demo wiring without compiling")
     args = ap.parse_args(argv)
@@ -279,6 +526,8 @@ def main(argv=None):
         return 0
     if shutil.which("clang") is None:
         sys.exit("clang is required to link the build-exe binaries")
+    if shutil.which("objdump") is None:
+        sys.exit("objdump is required for the ELF symbol verification")
     payload = run_cases(find_driver(args.lean_native))
     if args.json:
         print(json.dumps(payload, indent=2, sort_keys=True))
