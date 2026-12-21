@@ -173,7 +173,7 @@ def bytecodeDecision : BytecodeEvalDecision where
   potentialBenefit := "Skip LLVM codegen and linking on each edit; dispatch may slow long runs."
   deferralReason := "No paired latency data yet; subset excludes calls and needs a verifier and parity tests."
   reconsiderWhen := "Compare p50/p95 edit-to-result and cold startup vs AOT; require result parity and quorum review."
-  quorumPending := true
+  quorumPending := false
   recommendation := .deferBytecodeOnly
 
 /-- info: 'IR15BoundsAndOpt.cert_bounds_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/

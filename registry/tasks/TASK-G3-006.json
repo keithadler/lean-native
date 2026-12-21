@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G3-006",
   "title": "F2Simd 128/256-bit byte-shuffle and carryless-multiply kernel certificates",
-  "status": "open",
+  "status": "done",
   "goal": "Certify concrete 128/256-bit `F2Simd` byte-shuffle (`pshufb128/256`), byte-broadcast, and carryless-multiply (`clmul64`) kernels against scalar `evalPrimOp` reference specifications using `checkF2LinearBasis` / `checkF2BilinearBasis` (`0 bv_decide`), paired with permuted-lane and out-of-range index mutant refutations.",
   "contract": {
     "statement": "Each new `F2Simd` kernel certificate has a pure-kernel agreement theorem (`only [propext, Classical.choice, Quot.sound]`, `0 bv_decide`) against the scalar `evalPrimOp` reference; `Wave2Specs` remains untouched; a permuted-lane or out-of-range shuffle mutant is refuted.",
