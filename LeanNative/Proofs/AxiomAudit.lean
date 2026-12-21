@@ -1427,6 +1427,26 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closure_unbox_wrong_capture_mutant_not_refines
   , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closure_unbox_drop_live_result_mutant_not_refines
   , ``LeanNative.Proofs.Passes.ClosureUnboxProofs.closure_unbox_rc_overdrop_mutant_not_refines
+  , ``LeanNative.Proofs.Passes.ScalarSetter.bytes_snoc
+  , ``LeanNative.Proofs.Passes.ScalarSetter.spec_none
+  , ``LeanNative.Proofs.Passes.ScalarSetter.split_unique
+  , ``LeanNative.Proofs.Passes.ScalarSetter.write_fresh
+  , ``LeanNative.Proofs.Passes.ScalarSetter.model_spec
+  , ``LeanNative.Proofs.Passes.ScalarSetter.model_call
+  , ``LeanNative.Proofs.Passes.ScalarSetter.model_extNorm
+  , ``LeanNative.Proofs.Passes.ScalarSetter.model_extRename
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.findDecl
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.slot_cons
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.collect_sim
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.window_sim
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.branchSim
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.sameId
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.filterStack
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.findStack
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.fold_sim
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.foldScalarInit_passSound
+  , ``LeanNative.Proofs.Passes.PipelineRefines.model'_setter
+  , ``LeanNative.Proofs.Passes.PipelineRefines.init_firing
   , ``LeanNative.Proofs.Passes.CopyForwardProofs.forward_sim
   , ``LeanNative.Proofs.Passes.CopyForwardProofs.copyForward_passSound
   , ``LeanNative.Proofs.Passes.CopyForwardProofs.forward_chain

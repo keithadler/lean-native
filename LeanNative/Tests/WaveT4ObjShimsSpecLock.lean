@@ -38,6 +38,7 @@ private theorem lock_pipeline_lower_sim_fn_obj_calls_mem :
       (S : List String) (fn : String) (scNames : List String) (arch : TargetArch),
       (∀ n₀ m, ExtRename n₀ (progOf ext m)) →
       (∀ m, ExtNorm (progOf ext m)) →
+      LeanNative.Proofs.Passes.ScalarSetter.SetterSpec ext →
       ExtOwnSig extSig ext →
       (∀ m, ExternDet (progOf ext m)) →
       pipeLowerFnObjCallsOK extSig m S fn scNames arch = true →

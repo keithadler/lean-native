@@ -1052,6 +1052,7 @@ theorem core_emit_fn (fn : String) (d : Decl) (x y : UInt32) (p q : Param)
       rv32KernelsPath rv32KernelsRawModule [] rv32KernelsScalarNames fn .riscv64
       LeanNative.Proofs.Passes.UnboxSim.extRename_false
       LeanNative.Proofs.Passes.WordPeepholePass.extNorm_false
+      (.inl LeanNative.Proofs.Passes.ScalarSetter.spec_none)
       (fun _ _ _ _ _ hF _ => hF.elim)
       (fun _ _ _ _ _ _ hF _ => hF.elim)
       hOK

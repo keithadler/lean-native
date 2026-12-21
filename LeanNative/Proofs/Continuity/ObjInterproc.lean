@@ -1211,6 +1211,7 @@ theorem and_true_split {a b : Bool} (h : (a && b) = true) : a = true ∧ b = tru
 theorem pipeline_lower_sim_fn_obj_calls_mem {ext : ExtOracle} {extSig : Sig} {m : Module}
     (S : List String) (fn : String) (scNames : List String) (arch : TargetArch := .x86_64)
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hSet : LeanNative.Proofs.Passes.ScalarSetter.SetterSpec ext)
     (hE : ExtOwnSig extSig ext) (hD : ∀ m, ExternDet (progOf ext m))
     (hC : pipeLowerFnObjCallsOK extSig m S fn scNames arch = true) {oracle : Oracle}
     (hS : ObjShims oracle) :
@@ -1242,7 +1243,7 @@ theorem pipeline_lower_sim_fn_obj_calls_mem {ext : ExtOracle} {extSig : Sig} {m 
   | some ll =>
     refine ⟨ll, rfl, ?_⟩
     intro d roots env h Q vals args φ hd hAd hQ hb hTy hV hO
-    obtain ⟨d', hd', hps, hR⟩ := optimizeModule_modRefinesOn_own S hX hN hE hD hA fn d hd (by simpa using hSf)
+    obtain ⟨d', hd', hps, hR⟩ := optimizeModule_modRefinesOn_own S hX hN (.inl hSet) hE hD hA fn d hd (by simpa using hSf)
     have hO' := hR roots env h Q hAd hQ hO
     have hname : d'.name = fn := by simpa using List.find?_some hd'
     subst hname
@@ -1752,6 +1753,7 @@ theorem sipRoundV1Boxed_pipeline_bytemem_correct :
       "l_sipRoundV1___boxed" ["l_sipRoundV1"] .x86_64
       LeanNative.Proofs.Passes.UnboxSim.extRename_false
       LeanNative.Proofs.Passes.WordPeepholePass.extNorm_false
+      LeanNative.Proofs.Passes.ScalarSetter.spec_none
       (fun _ _ _ _ _ hF _ => hF.elim)
       (fun _ _ _ _ _ _ hF _ => hF.elim)
       sipRoundV1Boxed_pipeLowerFnObjCallsOK hS

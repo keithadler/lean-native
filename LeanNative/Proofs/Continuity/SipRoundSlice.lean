@@ -617,6 +617,7 @@ theorem rotl64Sip_emitted_llvm_correct (x r : UInt64) :
       sipRoundPath sipRoundRawModule [] sipRoundScalarNames "l_rotl64Sip" .x86_64
       LeanNative.Proofs.Passes.UnboxSim.extRename_false
       LeanNative.Proofs.Passes.WordPeepholePass.extNorm_false
+      (.inl LeanNative.Proofs.Passes.ScalarSetter.spec_none)
       (fun _ _ _ _ _ hF _ => hF.elim)
       (fun _ _ _ _ _ _ hF _ => hF.elim)
       sipRound_rotl64Sip_pipeEmitFnOK
@@ -673,6 +674,7 @@ theorem sipRoundV0_emitted_llvm_correct (v0 v1 : UInt64) :
       sipRoundPath sipRoundRawModule [] sipRoundScalarNames "l_sipRoundV0" .x86_64
       LeanNative.Proofs.Passes.UnboxSim.extRename_false
       LeanNative.Proofs.Passes.WordPeepholePass.extNorm_false
+      (.inl LeanNative.Proofs.Passes.ScalarSetter.spec_none)
       (fun _ _ _ _ _ hF _ => hF.elim)
       (fun _ _ _ _ _ _ hF _ => hF.elim)
       sipRound_sipRoundV0_pipeEmitFnOK
@@ -733,6 +735,7 @@ theorem sipRoundV1_emitted_llvm_correct (v0 v1 : UInt64) :
       sipRoundPath sipRoundRawModule [] sipRoundScalarNames "l_sipRoundV1" .x86_64
       LeanNative.Proofs.Passes.UnboxSim.extRename_false
       LeanNative.Proofs.Passes.WordPeepholePass.extNorm_false
+      (.inl LeanNative.Proofs.Passes.ScalarSetter.spec_none)
       (fun _ _ _ _ _ hF _ => hF.elim)
       (fun _ _ _ _ _ _ hF _ => hF.elim)
       sipRound_sipRoundV1_pipeEmitFnOK

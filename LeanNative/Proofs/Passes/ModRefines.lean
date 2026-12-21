@@ -82,6 +82,7 @@ theorem optimizeModuleCore_refines_of_passes {ext : ExtOracle} {Adm : DeclAdmitt
     {WF : Module → Prop}
     (hInline : PassSound ext Adm WF InlineCases.runModule)
     (hCopy : PassSound ext Adm WF CopyForward.runModule)
+    (hInit : PassSound ext Adm WF FoldScalarInit.runModule)
     (hUnbox : PassSound ext Adm WF UnboxScalarTuple.runModule)
     (hPerceus : PassSound ext Adm WF PerceusReuse.runModule)
     (hPeep : PassSound ext Adm WF WordPeephole.runModule)
@@ -92,9 +93,10 @@ theorem optimizeModuleCore_refines_of_passes {ext : ExtOracle} {Adm : DeclAdmitt
   refine (ModRefines.foldl defaultPasses ?_ m hm).2
   intro p hp
   simp only [defaultPasses, List.mem_cons, List.not_mem_nil, or_false] at hp
-  rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact hInline
   · exact hCopy
+  · exact hInit
   · exact hUnbox
   · exact hCopy
   · exact hUnbox

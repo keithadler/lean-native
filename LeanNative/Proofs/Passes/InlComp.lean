@@ -79,6 +79,7 @@ def pipeOwnOK (extSig : Sig) (m : Module) (S : List String) : Bool :=
 /-- **End-to-end per-declaration refinement of the default pipeline on the ownership fragment.** -/
 theorem optimizeModule_modRefinesOn_own {ext : ExtOracle} {extSig : Sig} {m : Module} (S : List String)
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hSet : PipelineRefines.InitOK ext (InlineCases.runModule m))
     (hE : ExtOwnSig extSig ext) (hD : ∀ m, ExternDet (progOf ext m))
     (hC : pipeOwnOK extSig m S = true) :
     ModRefinesOn (· ∈ S) ext pipeOwnAdm m (optimizeModule m).1 := by
@@ -91,11 +92,11 @@ theorem optimizeModule_modRefinesOn_own {ext : ExtOracle} {extSig : Sig} {m : Mo
   have h2 : ModRefinesOn (· ∈ S) ext pipeOwnAdm (inlineModule m) (foldModule (inlineModule m)) :=
     ModRefinesOn.mono_adm (fun _ _ _ _ _ hA => ⟨hA.2.2.2.2.1, hA.2.2.2.2.2⟩)
       (ModRefines.toOn (fold_modRefinesR hN _ hRF))
-  rw [runModule_eq_fold] at hS2
+  rw [runModule_eq_fold] at hS2 hSet
   have h3 : ModRefinesOn (· ∈ S) ext pipeOwnAdm (foldModule (inlineModule m))
       (twoRounds (foldModule (inlineModule m))) :=
     ModRefinesOn.mono_adm (fun _ _ _ _ _ hA => hA.2)
-      (ModRefines.toOn (twoRounds_refines hX hN _))
+      (ModRefines.toOn (twoRounds_refines hX hN _ hSet))
   have h4 := ModRefinesOn.mono_adm (A' := pipeOwnAdm) (fun _ _ _ _ _ hA => hA.1)
     (perceus_modRefinesOn_of_ownClosed (ext := ext) _ S (hX 0 _) (extOwn_of_sig hE _) hS2)
   have h5 : ModRefinesOn (· ∈ S) ext pipeOwnAdm _ _ :=
@@ -122,6 +123,7 @@ theorem optimizeModule_modRefinesOn_wit (extSig : Sig) :
     ModRefinesOn (· ∈ ["main", "f"]) (fun _ _ _ _ => False) pipeOwnAdm inlWitModule
       (optimizeModule inlWitModule).1 :=
   optimizeModule_modRefinesOn_own _ UnboxSim.extRename_false WordPeepholePass.extNorm_false
+    (.inl ScalarSetter.spec_none)
     (fun _ _ _ _ _ hF _ => hF.elim) (fun _ _ _ _ _ _ hF _ => hF.elim) (pipeOwnOK_wit extSig)
 
 end LeanNative.Proofs.Passes.InlOwn

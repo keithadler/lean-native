@@ -70,6 +70,8 @@ theorem lcnf_pipeline_emit_llvm_sim_fn
     (hs : MangleInjective pkgPfx (lp.decls.map (·.name)) callees = true)
     (hRen : ∀ n₀ m, ExtRename n₀ (progOf ext m))
     (hNorm : ∀ m, ExtNorm (progOf ext m))
+    (hSet : LeanNative.Proofs.Passes.PipelineRefines.InitOK ext
+      (LeanNative.Transform.InlineCases.runModule raw))
     (hOwn : ExtOwnSig extSig ext)
     (hDet : ∀ m, ExternDet (progOf ext m))
     (hOK : pipeEmitFnOK extSig filePath raw fb S fn arch = true) :
@@ -106,7 +108,7 @@ theorem lcnf_pipeline_emit_llvm_sim_fn
               Q v h ∧ ValLL ty v lv ∧
               llvmTypeOfLNIR ty = llvmTypeOfLNIR d'.retTy := by
   obtain ⟨hArch, llText, llSel, llEmit, hEmit, hlSel, hParse, hEq, H⟩ :=
-    pipeline_emit_llvm_sim_fn (ext := ext) filePath raw fb S fn arch hRen hNorm hOwn hDet hOK
+    pipeline_emit_llvm_sim_fn (ext := ext) filePath raw fb S fn arch hRen hNorm hSet hOwn hDet hOK
   refine ⟨hArch, llText, llSel, llEmit, hEmit, hlSel, hParse, hEq, ?_⟩
   intro dL d code roots ρ h Q vals args hd hlow hdRaw hcode hI hbind hAdm hObs hArgsLL hArgsN hEv
   obtain ⟨envN, hbindN, hOmni, _⟩ :=
@@ -410,6 +412,7 @@ theorem inc64_lcnf_emitted_end_to_end :
       hIngest inc64_mangle
       (by intro n₀ m; show ExtRename n₀ (progOf (fun _ _ _ _ => True) m); intro fn args args' hR hO ρ Q hE _ _; exact trivial)
       (by intro m; show ExtNorm (progOf (fun _ _ _ _ => True) m); intro fn args h Q hE _ _; exact trivial)
+      (.inr rfl) -- No initializer window in inc64; the open oracle has no setter law.
       (by intro fn args h Q R hE hC; exact trivial)
       (by intro m; show ExternDet (progOf (fun _ _ _ _ => True) m); intro fn args h Q1 Q2 hE1 hE2; exact trivial)
       inc64_pipeOK

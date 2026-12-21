@@ -180,6 +180,8 @@ def pipeLowerDeclJOK (extSig : Sig) (m : Module) (S T : List String) : Bool :=
 /-- **End-to-end per-declaration pipeline theorem with join points & default `cases` arms.** -/
 theorem pipeline_lower_sim_declJ {ext : ExtOracle} {extSig : Sig} {m : Module} (S T : List String)
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hSet : LeanNative.Proofs.Passes.PipelineRefines.InitOK ext
+      (LeanNative.Transform.InlineCases.runModule m))
     (hE : ExtOwnSig extSig ext) (hD : ∀ m, ExternDet (progOf ext m))
     (hC : pipeLowerDeclJOK extSig m S T = true) :
     ∃ ll, lowerModuleFrag (subOf (optimizeModule m).1 T) = some ll ∧
@@ -197,7 +199,7 @@ theorem pipeline_lower_sim_declJ {ext : ExtOracle} {extSig : Sig} {m : Module} (
   obtain ⟨ll, hl⟩ := Option.isSome_iff_exists.mp hL
   refine ⟨ll, hl, ?_⟩
   intro fn d roots env h Q vals args hd hS hT hAd hQ hb hAL hAN hO
-  obtain ⟨d', hd', hps, hR⟩ := optimizeModule_modRefinesOn_own S hX hN hE hD hA fn d hd hS
+  obtain ⟨d', hd', hps, hR⟩ := optimizeModule_modRefinesOn_own S hX hN hSet hE hD hA fn d hd hS
   have hO' := hR roots env h Q hAd hQ hO
   have hname : d'.name = fn := by simpa using List.find?_some hd'
   subst hname
@@ -226,6 +228,8 @@ def pipeLowerFnJOK (extSig : Sig) (m : Module) (S : List String) (fn : String) :
 theorem pipeline_lower_sim_fnJ {ext : ExtOracle} {extSig : Sig} {m : Module}
     (S : List String) (fn : String)
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hSet : LeanNative.Proofs.Passes.PipelineRefines.InitOK ext
+      (LeanNative.Transform.InlineCases.runModule m))
     (hE : ExtOwnSig extSig ext) (hD : ∀ m, ExternDet (progOf ext m))
     (hC : pipeLowerFnJOK extSig m S fn = true) :
     ∃ ll, lowerModuleFrag (subOf (optimizeModule m).1 (closeOver fn (optimizeModule m).1)) = some ll ∧
@@ -240,7 +244,7 @@ theorem pipeline_lower_sim_fnJ {ext : ExtOracle} {extSig : Sig} {m : Module}
           llvmTypeOfLNIR ty = llvmTypeOfLNIR d'.retTy := by
   simp only [pipeLowerFnJOK, Bool.and_eq_true] at hC
   obtain ⟨⟨hS, hT⟩, hC⟩ := hC
-  obtain ⟨ll, hl, H⟩ := pipeline_lower_sim_declJ S _ hX hN hE hD hC
+  obtain ⟨ll, hl, H⟩ := pipeline_lower_sim_declJ S _ hX hN hSet hE hD hC
   exact ⟨ll, hl, fun d roots env h Q vals args hd => H fn d roots env h Q vals args hd
     (by simpa using hS) (by simpa using hT)⟩
 

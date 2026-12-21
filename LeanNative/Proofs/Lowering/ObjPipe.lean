@@ -70,6 +70,7 @@ def pipeLowerFnObjOK (extSig : Sig) (m : Module) (S : List String) (fn : String)
 /-- **End to end for one call-free object declaration `fn`.** -/
 theorem pipeline_lower_sim_fn_obj {ext : ExtOracle} {extSig : Sig} {m : Module} (S : List String) (fn : String)
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hSet : LeanNative.Proofs.Passes.ScalarSetter.SetterSpec ext)
     (hE : ExtOwnSig extSig ext) (hD : ∀ m, ExternDet (progOf ext m))
     (hC : pipeLowerFnObjOK extSig m S fn = true) {oracle : Oracle} (hS : ObjShims oracle) :
     ∃ ll, lowerModuleChecked (subOf (optimizeModule m).1 (closeOver fn (optimizeModule m).1)) = some ll ∧
@@ -91,7 +92,7 @@ theorem pipeline_lower_sim_fn_obj {ext : ExtOracle} {extSig : Sig} {m : Module} 
     simp only [hl] at hL
     refine ⟨ll, rfl, ?_⟩
     intro d roots env h Q vals args φ hd hAd hQ hb hTy hV hO
-    obtain ⟨d', hd', hps, hR⟩ := optimizeModule_modRefinesOn_own S hX hN hE hD hA fn d hd (by simpa using hSf)
+    obtain ⟨d', hd', hps, hR⟩ := optimizeModule_modRefinesOn_own S hX hN (.inl hSet) hE hD hA fn d hd (by simpa using hSf)
     have hO' := hR roots env h Q hAd hQ hO
     have hname : d'.name = fn := by simpa using List.find?_some hd'
     subst hname
@@ -117,6 +118,7 @@ theorem pipeline_lower_sim_fn_obj {ext : ExtOracle} {extSig : Sig} {m : Module} 
     related to the final memory. -/
 theorem pipeline_lower_sim_fn_obj_mem {ext : ExtOracle} {extSig : Sig} {m : Module} (S : List String) (fn : String)
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hSet : LeanNative.Proofs.Passes.ScalarSetter.SetterSpec ext)
     (hE : ExtOwnSig extSig ext) (hD : ∀ m, ExternDet (progOf ext m))
     (hC : pipeLowerFnObjOK extSig m S fn = true) {oracle : Oracle} (hS : ObjShims oracle) :
     ∃ ll, lowerModuleChecked (subOf (optimizeModule m).1 (closeOver fn (optimizeModule m).1)) = some ll ∧
@@ -139,7 +141,7 @@ theorem pipeline_lower_sim_fn_obj_mem {ext : ExtOracle} {extSig : Sig} {m : Modu
     simp only [hl] at hL
     refine ⟨ll, rfl, ?_⟩
     intro d roots env h Q vals args φ hd hAd hQ hb hTy hV hO
-    obtain ⟨d', hd', hps, hR⟩ := optimizeModule_modRefinesOn_own S hX hN hE hD hA fn d hd (by simpa using hSf)
+    obtain ⟨d', hd', hps, hR⟩ := optimizeModule_modRefinesOn_own S hX hN (.inl hSet) hE hD hA fn d hd (by simpa using hSf)
     have hO' := hR roots env h Q hAd hQ hO
     have hname : d'.name = fn := by simpa using List.find?_some hd'
     subst hname

@@ -1140,6 +1140,8 @@ theorem pipeline_emit_llvm_sim_decl {ext : ExtOracle} {extSig : Sig}
     (filePath : String) (raw : Module) (fb : List (String × String))
     (S T : List String) (arch : TargetArch)
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hSet : LeanNative.Proofs.Passes.PipelineRefines.InitOK ext
+      (LeanNative.Transform.InlineCases.runModule raw))
     (hE : ExtOwnSig extSig ext) (hD : ∀ m, ExternDet (progOf ext m))
     (hOK : pipeEmitDeclOK extSig filePath raw fb S T arch = true) :
     arch ≠ .hostUnknown ∧
@@ -1169,7 +1171,7 @@ theorem pipeline_emit_llvm_sim_decl {ext : ExtOracle} {extSig : Sig}
   obtain ⟨hArch, llSel, hlSel, hParse, _, hExecAttr⟩ :=
     emitExtAttr_continuity (selected filePath raw fb arch) arch llText hEmit
   obtain ⟨llSub, hlSub, hSim⟩ :=
-    pipeline_lower_sim_declJ S T hX hN hE hD hPipe
+    pipeline_lower_sim_declJ S T hX hN hSet hE hD hPipe
   have hPipeParts := hPipe
   simp only [pipeLowerDeclJOK, Bool.and_eq_true] at hPipeParts
   obtain ⟨⟨⟨_, hClosed⟩, hModJ⟩, _⟩ := hPipeParts
@@ -1201,6 +1203,8 @@ theorem pipeline_emit_llvm_sim_fn {ext : ExtOracle} {extSig : Sig}
     (filePath : String) (raw : Module) (fb : List (String × String))
     (S : List String) (fn : String) (arch : TargetArch)
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hSet : LeanNative.Proofs.Passes.PipelineRefines.InitOK ext
+      (LeanNative.Transform.InlineCases.runModule raw))
     (hE : ExtOwnSig extSig ext) (hD : ∀ m, ExternDet (progOf ext m))
     (hOK : pipeEmitFnOK extSig filePath raw fb S fn arch = true) :
     arch ≠ .hostUnknown ∧
@@ -1228,7 +1232,7 @@ theorem pipeline_emit_llvm_sim_fn {ext : ExtOracle} {extSig : Sig}
   simp only [pipeEmitFnOK, Bool.and_eq_true] at hOK
   obtain ⟨⟨hS, hT⟩, hDeclOK⟩ := hOK
   obtain ⟨hArch, llText, llSel, llEmit, hEmit, hlSel, hParse, hEq, H⟩ :=
-    pipeline_emit_llvm_sim_decl filePath raw fb S _ arch hX hN hE hD hDeclOK
+    pipeline_emit_llvm_sim_decl filePath raw fb S _ arch hX hN hSet hE hD hDeclOK
   exact ⟨hArch, llText, llSel, llEmit, hEmit, hlSel, hParse, hEq,
     fun d roots env h Q vals args hd =>
       H fn d roots env h Q vals args hd
@@ -2038,6 +2042,7 @@ theorem jpHybridWit_emitted_end_to_end :
       "jp_hybrid_wit" jpHybridWitModule [] ["step", "twice"] "twice" .x86_64
       LeanNative.Proofs.Passes.UnboxSim.extRename_false
       LeanNative.Proofs.Passes.WordPeepholePass.extNorm_false
+      (.inl LeanNative.Proofs.Passes.ScalarSetter.spec_none)
       (fun _ _ _ _ _ hF _ => hF.elim)
       (fun _ _ _ _ _ _ hF _ => hF.elim)
       jpHybridWit_twice_pipeEmitFnOK

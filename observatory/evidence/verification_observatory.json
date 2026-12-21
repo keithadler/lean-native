@@ -125,7 +125,7 @@
       "Proofs.Equivalence": 6,
       "Proofs.Ingest": 167,
       "Proofs.Lowering": 58,
-      "Proofs.Passes": 690,
+      "Proofs.Passes": 710,
       "Proofs.SimdLowering": 11,
       "Proofs.Wave1Closure": 29,
       "Proofs.Wave1Mutation": 26,
@@ -882,8 +882,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2381,
-    "pure_kernel_theorem_unique": 2381,
+    "pure_kernel_theorem_entries": 2401,
+    "pure_kernel_theorem_unique": 2401,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -903,7 +903,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "9da369e66da98ec87af6ed9a79da9aa89cdcf5215ecc9a413a1546a1d5dc50af",
+  "continuity_tree_sha256": "5fad2c7b8051c7a27d19bc37c6c0feed1e8f1b9cb91387f1573deb551d7ec043",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1699,7 +1699,7 @@
           "implementation": "LeanNative/Transform/Pipeline.lean",
           "mechanism": "Pure-kernel optimizeModule_modRefinesOn_own instantiated on sipRoundRawModule",
           "observed_offline": false,
-          "requires": "ExtRename, ExtNorm, ExtOwnSig, ExternDet, pipeOwnOK, pipeOwnAdm and ObsClosed",
+          "requires": "ExtRename, ExtNorm, InitOK (setter law or unchanged stage), ExtOwnSig, ExternDet, pipeOwnOK, pipeOwnAdm and ObsClosed",
           "risk": "high",
           "slice_instance_theorem_count": 4,
           "slice_instance_theorems": [
@@ -1871,7 +1871,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "037ac67c59b8145cc8109b3ce5c83736d72da9c8517ceba04de0da4982da2ba7",
+  "evidence_tree_sha256": "747f5c457772a3c48f43a53e094a57cd8b6e9376f14a58e6ef2d4491fde6bc8f",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2052,7 +2052,7 @@
       }
     ]
   },
-  "git_revision": "48618317508693ce18544076effde37d45a25bfe",
+  "git_revision": "6af761ff53793758474adaf3f9b96a03e8aa5b48",
   "hardware_targets": {
     "auto_bumped_cells": [
       "amdgpu.compiles",

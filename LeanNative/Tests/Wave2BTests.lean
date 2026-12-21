@@ -1,5 +1,6 @@
 import LeanNative
 import LeanNative.Transform.InlineCases
+import LeanNative.Transform.FoldScalarInit
 import LeanNative.Transform.UnboxScalarTuple
 import LeanNative.Transform.PerceusReuse
 import LeanNative.Transform.WordPeephole
@@ -11,7 +12,8 @@ import LeanNative.Driver.Optimize
 # Wave 2B Executable Regression Suite (`LeanNative.Tests.Wave2BTests`)
 
 Exercises at compile time via `#guard`:
-1. All default passes (`InlineCases`, `CopyForward`, `UnboxScalarTuple`, `PerceusReuse`, `WordPeephole`),
+1. Default passes including `InlineCases`, `CopyForward`, `FoldScalarInit`, `UnboxScalarTuple`,
+   `PerceusReuse` and `WordPeephole`,
    including adversarial regression pins for `.reuse` alias invalidation, self-shadowing bindings,
    `.isShared` borrow-cancellation exclusion, and type-checked `.obj`-only `.reuse` fusion.
 2. `VeIRValidator` explicit `VeIRWord` (`.poison` vs `.bits`) leaf `LLVMFn` evaluation (positive algebraic XOR
@@ -231,6 +233,91 @@ private def refused (m : Module) : Bool :=
 #guard refused { papMod (papCaller 1) with decls := [papCaller 1] }
 #guard refused (papMod { papCaller 1 with params := [{ id := 0, ty := .obj }] ++ papTarget.params.tail })
 
+namespace ScalarInit
+
+-- A nonzero constructor tag and mixed widths exercise byte offsets independently
+-- of the benchmark. The dead offset and unit bindings must survive the fold.
+private def zeros (k : Code) (v : BitVec 64 := 0) : Code :=
+  .letLit 2 (.scalar .i64) (.word .i64 v) <| .letLit 3 (.scalar .i8) (.word .i8 0) k
+
+private def fixture (k : Code) (v : BitVec 64 := 0) : Module :=
+  { moduleName := "MixedRecord", decls := [{
+      name := "readRecord", retTy := .scalar .i64
+      params := [{ id := 0, ty := .scalar .i64 }, { id := 1, ty := .scalar .i8 }]
+      body := zeros (.alloc 4 7 [] [(2,.i64), (3,.i8)] k) v }] }
+
+private def first (k : Code) (src : VarId := 0) : Code :=
+  .letLit 5 (.scalar .i32) (.word .i32 0) <|
+    .call 6 .unit "lean_native_rt_ctor_set_uint64" [4,5,src] k
+
+private def second (k : Code) (off : BitVec 64 := 8)
+    (fn : String := "lean_native_rt_ctor_set_uint8") (r : VarId := 8) (src : VarId := 1) : Code :=
+  .letLit 7 (.scalar .i32) (.word .i32 off) <| .call r .unit fn [4,7,src] k
+
+private def reads (k : Code) : Code :=
+  .letOp 9 (.scalar .i8) (.projScalar 8 .i8) [4] <|
+    .letOp 10 (.scalar .i64) (.projScalar 0 .i64) [4] k
+
+private def consume := reads (.rcDec 4 1 (.ret 10))
+
+private def bindings (k : Code) : Code :=
+  .letLit 5 (.scalar .i32) (.word .i32 0) <| .letLit 6 .unit .unit <|
+    .letLit 7 (.scalar .i32) (.word .i32 8) <| .letLit 8 .unit .unit k
+
+#guard
+  let m := fixture (first (second consume))
+  (FoldScalarInit.runModule m).decls.head!.body.exactEq
+    (zeros (.alloc 4 7 [] [(0,.i64), (1,.i8)] (bindings consume))) &&
+  (optimizeModuleCore m).decls.head!.body.exactEq (zeros (bindings (.ret 0)))
+
+-- A single narrow slot supplied by a local scalar rather than a parameter.
+#guard
+  let body := fun (k : Code) =>
+    Code.letLit 2 (.scalar .i16) (.word .i16 0) <| .letLit 3 (.scalar .i16) (.word .i16 42) k
+  let k := Code.letOp 7 (.scalar .i16) (.projScalar 0 .i16) [4] (.rcDec 4 1 (.ret 7))
+  let m : Module := { moduleName := "Narrow", decls := [{
+    name := "small", params := [], retTy := .scalar .i16
+    body := body (.alloc 4 1 [] [(2,.i16)] <| .letLit 5 (.scalar .i32) (.word .i32 0) <|
+      .call 6 .unit "lean_native_rt_ctor_set_uint16" [4,5,3] k) }] }
+  (FoldScalarInit.runModule m).decls.head!.body.exactEq
+    (body (.alloc 4 1 [] [(3,.i16)] <| .letLit 5 (.scalar .i32) (.word .i32 0) <|
+      .letLit 6 .unit .unit k))
+
+private def unchanged (k : Code) (v : BitVec 64 := 0) : Bool :=
+  let m := fixture k v
+  (FoldScalarInit.runModule m).decls == m.decls
+
+-- A malformed second write must not permit even a partial fold of the first.
+#guard unchanged (first consume)
+#guard unchanged (first (second consume 7))
+#guard unchanged (first (second consume 0x100000008)) -- high bits outside i32
+#guard unchanged (first (second consume 8 "lean_native_rt_ctor_set_usize"))
+#guard unchanged (first (second consume 8 "lean_native_rt_ctor_set_uint16"))
+#guard unchanged (second (first consume))
+#guard unchanged (first (second consume)) 1
+#guard unchanged (first (second consume) (src := 1))  -- wrong source type
+#guard unchanged (first (second consume) (src := 12)) -- unbound source
+#guard unchanged (first (second consume (src := 0)))  -- wrong source type
+#guard unchanged (first (second consume (src := 12))) -- unbound source
+#guard unchanged (first (second consume (r := 0))) -- shadows a source
+#guard unchanged (first (second (.letOp 11 .obj .copy [4] consume)))
+#guard unchanged (first (second (.call 11 .unit "escape" [4] consume)))
+#guard unchanged (first (second (reads (.rcDec 4 1 (.call 11 .unit "use" [8] (.ret 10))))))
+#guard unchanged (first (second (reads (.rcDec 4 1 (.call 11 .unit "use" [4] (.ret 10))))))
+#guard unchanged (first (second (reads (.rcDec 4 2 (.ret 10)))))
+#guard unchanged (first (second (reads (.ret 10))))
+
+#guard unchanged (first (.rcInc 4 1 (second consume)))
+#guard
+  let m := fixture (first (second consume))
+  let localSetter : Decl := {
+    name := "lean_native_rt_ctor_set_uint8", params := [],
+    retTy := .unit, body := .unreachable }
+  let shadow := { m with decls := m.decls ++ [localSetter] }
+  (FoldScalarInit.runModule shadow).decls == shadow.decls
+
+end ScalarInit
+
 -- The first unbox exposes aliases of the two boxes. Only the second round
 -- can forward their payloads and delete all three allocations.
 private def nestedPair : Decl := {
@@ -254,8 +341,8 @@ private def nestedPair : Decl := {
 -- 5. Full pipeline + `stripOverriddenCDefs` + `--lto` validation:
 #guard
   let (mOpt, receipts) := Transform.optimizeModule sampleMod
-  receipts.map (·.passName) == (["inline-cases", "copy-forward", "unbox-scalar-tuple",
-    "copy-forward", "unbox-scalar-tuple", "perceus-reuse", "word-peephole",
+  receipts.map (·.passName) == (["inline-cases", "copy-forward", "fold-scalar-init",
+    "unbox-scalar-tuple", "copy-forward", "unbox-scalar-tuple", "perceus-reuse", "word-peephole",
     "nat-countdown-spec"].flatMap fun n => [n,n]) &&
   match mOpt.findDecl? "caller_box_cases" with
   | some d =>

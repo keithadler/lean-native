@@ -161,6 +161,7 @@ def pipeLowerDeclOK (extSig : Sig) (m : Module) (S T : List String) : Bool :=
     lowering `ll` of the restricted optimized module `subOf (optimizeModule m).1 T`. -/
 theorem pipeline_lower_sim_decl {ext : ExtOracle} {extSig : Sig} {m : Module} (S T : List String)
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hSet : LeanNative.Proofs.Passes.ScalarSetter.SetterSpec ext)
     (hE : ExtOwnSig extSig ext) (hD : ∀ m, ExternDet (progOf ext m))
     (hC : pipeLowerDeclOK extSig m S T = true) :
     ∃ ll, lowerModuleFrag (subOf (optimizeModule m).1 T) = some ll ∧
@@ -178,7 +179,7 @@ theorem pipeline_lower_sim_decl {ext : ExtOracle} {extSig : Sig} {m : Module} (S
   obtain ⟨ll, hl⟩ := Option.isSome_iff_exists.mp hL
   refine ⟨ll, hl, ?_⟩
   intro fn d roots env h Q vals args hd hS hT hAd hQ hb hAL hAN hO
-  obtain ⟨d', hd', hps, hR⟩ := optimizeModule_modRefinesOn_own S hX hN hE hD hA fn d hd hS
+  obtain ⟨d', hd', hps, hR⟩ := optimizeModule_modRefinesOn_own S hX hN (.inl hSet) hE hD hA fn d hd hS
   have hO' := hR roots env h Q hAd hQ hO
   have hname : d'.name = fn := by simpa using List.find?_some hd'
   subst hname
@@ -240,6 +241,7 @@ def pipeLowerFnOK (extSig : Sig) (m : Module) (S : List String) (fn : String) : 
     module restricted to the callee closure of `fn`. -/
 theorem pipeline_lower_sim_fn {ext : ExtOracle} {extSig : Sig} {m : Module} (S : List String) (fn : String)
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
+    (hSet : LeanNative.Proofs.Passes.ScalarSetter.SetterSpec ext)
     (hE : ExtOwnSig extSig ext) (hD : ∀ m, ExternDet (progOf ext m))
     (hC : pipeLowerFnOK extSig m S fn = true) :
     ∃ ll, lowerModuleFrag (subOf (optimizeModule m).1 (closeOver fn (optimizeModule m).1)) = some ll ∧
@@ -254,7 +256,7 @@ theorem pipeline_lower_sim_fn {ext : ExtOracle} {extSig : Sig} {m : Module} (S :
           llvmTypeOfLNIR ty = llvmTypeOfLNIR d'.retTy := by
   simp only [pipeLowerFnOK, Bool.and_eq_true] at hC
   obtain ⟨⟨hS, hT⟩, hC⟩ := hC
-  obtain ⟨ll, hl, H⟩ := pipeline_lower_sim_decl S _ hX hN hE hD hC
+  obtain ⟨ll, hl, H⟩ := pipeline_lower_sim_decl S _ hX hN hSet hE hD hC
   exact ⟨ll, hl, fun d roots env h Q vals args hd => H fn d roots env h Q vals args hd
     (by simpa using hS) (by simpa using hT)⟩
 
@@ -306,6 +308,7 @@ theorem declWit_end_to_end :
         execFn ll llfn [.bits .i64 3] (k + 1) = .returned (some (.bits .i64 6)) := by
   obtain ⟨ll, hl, H⟩ := pipeline_lower_sim_fn (ext := fun _ _ _ _ => False) ["g", "f"] "f"
     LeanNative.Proofs.Passes.UnboxSim.extRename_false LeanNative.Proofs.Passes.WordPeepholePass.extNorm_false
+      LeanNative.Proofs.Passes.ScalarSetter.spec_none
     (fun _ _ _ _ _ hF _ => hF.elim) (fun _ _ _ _ _ _ hF _ => hF.elim) declWit_pipeLowerFnOK
   obtain ⟨d', llfn, -, -, hll, hk⟩ := H callWitF [] _ {} _ [.word .i64 3#64] [.bits .i64 3] rfl
     callWit_adm (LeanNative.Proofs.Passes.AiPccJoinProofs.obsClosed_word 6#64) rfl
