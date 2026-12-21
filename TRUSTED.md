@@ -146,6 +146,14 @@ and parent `lean_dec_ref` only after all joins. No shared RC proof is assumed.
 
 ## Not trusted
 
+`benchmarks/G10Pool.lean`, 114 lines
+
+Standalone WL-PAR-SUMSQ pool benchmark fixture compiled by `benchmarks/g10_pool_scaling.py`
+through `lean-native build-exe --backend=hybrid`. Declares `@[extern "ln_pool_sumsq"]` to
+invoke the Stage C1 bounded pthread pool in `runtime/lean_native_rt.c` and uses `partial`
+for its CLI shot loop. Neither the compiler nor any kernel proof imports or relies on this
+fixture; outputs are checked against an independent Python digest oracle.
+
 `benchmarks/g10_progressive.c`, 117 lines
 
 Standalone OpenMP benchmark compiled by `benchmarks/g10_progressive_bench.py`.
