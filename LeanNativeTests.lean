@@ -32,5 +32,6 @@ import LeanNative.Tests.EqualWorkPoolTests
 import LeanNative.Tests.PPFusionTests
 import LeanNative.Tests.G10ProgressiveAutoParSpecLock
 import LeanNative.Tests.WordPeepholeExtTests
+import LeanNative.Tests.CliArgTests
 import LeanNative.Tests.ArtifactCacheAndFastpathTests
 import LeanNative.Tests.CountdownNoUnrollTests

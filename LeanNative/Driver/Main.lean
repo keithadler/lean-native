@@ -12,14 +12,14 @@ open LeanNative.Driver.BuildExe
 open LeanNative.Driver.Optimize
 
 def findFlagVal (args : List String) (flag defaultVal : String) : String :=
+  let eqPfx := flag ++ "="
   match args with
   | [] => defaultVal
-  | f :: v :: rest =>
-    if f == flag then v else findFlagVal (v :: rest) flag defaultVal
   | tok :: rest =>
-    let eqPfx := flag ++ "="
     if tok.startsWith eqPfx then (tok.drop eqPfx.length).toString
+    else if tok == flag then rest.headD defaultVal
     else findFlagVal rest flag defaultVal
+
 
 def positionalInput? (args : List String) : Option String :=
   let rec go : List String → Option String
