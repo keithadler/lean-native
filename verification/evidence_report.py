@@ -22,6 +22,7 @@ ASM = ("ASM-01 ISA and relocation correspondence; ASM-02 runtime C ABI and heap 
 NEEDED = ("lean-toolchain", "LeanNative/IR/LNIR0.lean", "LeanNative/Proofs/AxiomAudit.lean", "README.md")
 IR01_DEMO = "verification/demo_ir01_sum_squares.py"
 IR06_DEMO = "verification/demo_ir06_adler32.py"
+IR11_DEMO = "verification/demo_ir11_max_segment_sum.py"
 
 
 def git(repo, *args):
@@ -185,26 +186,18 @@ def forbidden_ops(path, skip):
 
 def self_test_report():
     here = os.path.abspath(__file__)
-    demo = os.path.join(os.path.dirname(here), "demo_ir01_sum_squares.py")
-    demo06 = os.path.join(os.path.dirname(here), "demo_ir06_adler32.py")
     problems = forbidden_ops(here, {"self_test_report", "forbidden_ops"})
-    if not os.path.isfile(demo):
-        problems.append("missing demo_ir01_sum_squares.py")
-    if not os.path.isfile(demo06):
-        problems.append("missing demo_ir06_adler32.py")
-    named = False
-    named06 = False
-    for node in ast.parse(open(here, encoding="utf-8").read()).body:
-        if isinstance(node, ast.FunctionDef) and node.name == "main":
-            named = any(isinstance(sub, ast.Name) and sub.id == "IR01_DEMO" for sub in ast.walk(node))
-            named06 = any(isinstance(sub, ast.Name) and sub.id == "IR06_DEMO" for sub in ast.walk(node))
-    if not named:
-        problems.append("main does not emit a claim naming verification/demo_ir01_sum_squares.py")
-    if not named06:
-        problems.append("main does not emit a claim naming verification/demo_ir06_adler32.py")
+    tree = ast.parse(open(here, encoding="utf-8").read())
+    named = {sub.id for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main"
+             for sub in ast.walk(node) if isinstance(sub, ast.Name)}
+    for key, path in [("IR01_DEMO", IR01_DEMO), ("IR06_DEMO", IR06_DEMO), ("IR11_DEMO", IR11_DEMO)]:
+        if not os.path.isfile(os.path.join(os.path.dirname(os.path.dirname(here)), path)):
+            problems.append("missing " + path)
+        if key not in named:
+            problems.append("main does not emit a claim naming " + path)
     if problems:
         sys.exit("self-test failed: " + "; ".join(problems))
-    print("evidence_report self-test OK (read-only; IR-01 demo: %s; IR-06 demo: %s)" % (IR01_DEMO, IR06_DEMO))
+    print("evidence_report self-test OK (read-only; demos: %s)" % ", ".join([IR01_DEMO, IR06_DEMO, IR11_DEMO]))
 
 
 def claim(lane, cid, text, source, rev, command, assumptions, outcome, tier, label, drift=None):
@@ -217,7 +210,7 @@ def claim(lane, cid, text, source, rev, command, assumptions, outcome, tier, lab
 def main():
     ap = argparse.ArgumentParser(description="Lane F evidence report (read-only)")
     ap.add_argument("--self-test", action="store_true",
-                    help="check this report stays read-only and names the IR-01 demo; compiles nothing")
+                    help="check this report stays read-only and names the IR-01, IR-06 and IR-11 demos; compiles nothing")
     ap.add_argument("--repo")
     ap.add_argument("--rev", default="HEAD")
     ap.add_argument("--out-dir", default=".")
@@ -336,6 +329,18 @@ def main():
                         "no theorem covers optimizer, LLVM codegen, or linking of this driver",
                         "naming this demo does not close an exit"],
                        {"status": "not-run", "evidence_ref": IR06_DEMO},
+                       "unknown", "checked component", "demo is untimed and does not close the exit"))
+    if blob(root, full, IR11_DEMO) is not None:
+        c.append(claim(rev_lane, "IR11-max-segment-sum-demo",
+                       "Separate untimed linked-execution demo for IR-11 maximum segment sum; not run by this report",
+                       IR11_DEMO, short,
+                       "python3 " + IR11_DEMO,
+                       ["not executed here",
+                        "the linked binary is IR-11 definitions plus a chunked driver; the Admission contract client is not executed",
+                        "multicore maximum segment sum is out of scope",
+                        "no theorem covers optimizer, LLVM codegen, or linking of this driver",
+                        "naming this demo does not close an exit"],
+                       {"status": "not-run", "evidence_ref": IR11_DEMO},
                        "unknown", "checked component", "demo is untimed and does not close the exit"))
     c.append(claim(rev_lane, "COST-authorized-timing", "What the run cost: latency, RSS, allocations, compile overhead",
                a.receipt if untimed else None, short, "none - no authorized measurement at this revision",

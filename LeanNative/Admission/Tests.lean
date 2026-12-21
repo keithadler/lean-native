@@ -1,5 +1,6 @@
 import LeanNative.Admission.Contract
 import LeanNative.Admission.Adler32Bridge
+import LeanNative.Admission.IR11Bridge
 
 namespace LeanNative.Admission
 
@@ -26,6 +27,21 @@ namespace LeanNative.Admission
 /-- info: 'LeanNative.Admission.adler32Client_eq_ir06_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms adler32Client_eq_ir06_join
 
+/-- info: 'LeanNative.Admission.maxSegmentSum_admit_dispatch_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms maxSegmentSum_admit_dispatch_eq
+
+/-- info: 'LeanNative.Admission.maxSegmentSumClient_eq_ir11_summarize' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms maxSegmentSumClient_eq_ir11_summarize
+
+/-- info: 'LeanNative.Admission.maxSegmentSumClient_eq_ir11_ref' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms maxSegmentSumClient_eq_ir11_ref
+
+/-- info: 'LeanNative.Admission.maxSegmentSumClient_eq_ir11_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms maxSegmentSumClient_eq_ir11_join
+
+/-- info: 'LeanNative.Admission.maxSegmentSumClient_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms maxSegmentSumClient_exact
+
 namespace Controls
 
 example (ctx : LiveContext) (c : Candidate) (bad : c.manifest.proposition ≠ ctx.expected.proposition) :
@@ -49,6 +65,10 @@ example : Verifier ClientLegal := fun ctx _ => .ok ⟨ctx.expected.proofId, True
 def pins : ModulePins := ⟨"list", "uint"⟩
 
 #guard allowlist pins .runLoop == []
+#guard allowlist pins .maxSegmentSum == []
+#guard !Guard.validFor .bytes .maxSegmentSum
+#guard !Guard.validFor .scalar .maxSegmentSum
+#guard !Guard.validFor .ints .adler32
 #guard allowlist pins .adler32 == []
 #guard Guard.validFor .scalar .adler32 == false
 #guard allowlist pins .sumSquares == [
@@ -70,7 +90,11 @@ def fixture (id : ClientId) : Candidate :=
     plan := "plan".toUTF8, schedule := "seq".toUTF8, domain := "domain".toUTF8
     ranges := part, seed := part, epoch := 2, proposition := "prop", proofId := "proof"
     abi := "abi", entry := "entry", route := "route"
-    guard := if id == .runLoop then .immediate else if id == .adler32 then .bytes else .scalar
+    guard := match id with
+      | .runLoop => .immediate
+      | .sumSquares => .scalar
+      | .adler32 => .bytes
+      | .maxSegmentSum => .ints
     bodyHash := digest blake3Hex "body" body, linkedHash := linked.map (digest blake3Hex "linked") }
   ⟨m, none, "cert".toUTF8, ⟨body, linked, linked⟩⟩
 
@@ -79,6 +103,7 @@ def fixture (id : ClientId) : Candidate :=
 def reference : Semantics
   | _, .countdown n acc => runLoop n acc
   | _, .scalar n => sumSquares n
+  | _, .ints xs => maxSegmentSumClient xs
   | _, .bytes bs => adler32Client bs
 
 def replay : Verifier (ClientLegalUnder reference) := fun ctx c =>
@@ -90,6 +115,7 @@ def replay : Verifier (ClientLegalUnder reference) := fun ctx c =>
       cases ctx.expected.client with
       | runLoop => simp [reference]
       | sumSquares => simp [reference]
+      | maxSegmentSum => intro xs _; simp [reference]
       | adler32 => intro bs _; simp [reference]⟩
     else .error (.proofInvalid .replayFailed)
   else .error (.proofInvalid .propositionMismatch)
@@ -97,6 +123,7 @@ def replay : Verifier (ClientLegalUnder reference) := fun ctx c =>
 def enter (id : ClientId) (verify : Verifier (ClientLegalUnder reference)) (c : Candidate) :=
   let e := (fixture id).manifest
   if id == .runLoop then admitCountdown e pins reference verify c
+  else if id == .maxSegmentSum then admitMaxSegmentSum e pins reference verify c
   else if id == .adler32 then admitAdler32 e pins reference verify c
   else admitSumSquares e pins reference verify c
 
@@ -122,6 +149,7 @@ def verifierControls (id : ClientId) : Bool :=
 #guard verifierControls .runLoop
 #guard verifierControls .sumSquares
 #guard verifierControls .adler32
+#guard verifierControls .maxSegmentSum
 
 open Reject in
 def mutants (id : ClientId) : Bool := Id.run do
@@ -187,13 +215,13 @@ def mutants (id : ClientId) : Bool := Id.run do
   if id == .sumSquares then
     return reject {m with ranges := some bad} (planBindingMismatch .partitionRanges) &&
       reject {m with seed := some bad} (planBindingMismatch .seedPlacement)
-  if id == .adler32 then
+  if id == .adler32 || id == .maxSegmentSum then
     -- Wrong client id and body-digest mismatch are checked above.
-    -- `.scalar` is not a legal static guard, and `trace` rejects a non-bytes input.
+    -- `.scalar` is not a legal static guard, and `trace` rejects an invalid input.
     -- The second call sets the same illegal guard on both manifests, so the reject
     -- is `validFor`, not a guard-field mismatch.
     let badGuard := {m with guard := .scalar}
-    let aligned := match admitAdler32 badGuard pins reference replay {c with manifest := badGuard} with
+    let aligned := match admitClient badGuard pins reference replay {c with manifest := badGuard} id with
       | .error r => decide (r = abiOrResourceMismatch .staticGuardMalformed)
       | .ok _ => false
     return reject badGuard (abiOrResourceMismatch .staticGuardMalformed) && aligned
@@ -207,6 +235,7 @@ def mutants (id : ClientId) : Bool := Id.run do
 #guard mutants .runLoop
 #guard mutants .sumSquares
 #guard mutants .adler32
+#guard mutants .maxSegmentSum
 
 def trace (id : ClientId) (good bad : Input) (expected : UInt64) : Bool := Id.run do
   let c := fixture id
@@ -231,6 +260,11 @@ def trace (id : ClientId) (good bad : Input) (expected : UInt64) : Bool := Id.ru
 
 #guard trace .runLoop (.countdown 1 7) (.countdown (2^63) 7) 231
 #guard trace .sumSquares (.scalar 8) (.countdown 8 0) 140
+#guard trace .maxSegmentSum (.ints [-2, 4, -1, 3, -8]) (.ints [2^32]) 6
+#guard trace .maxSegmentSum (.ints [-7, -1]) (.bytes []) 0
+#guard Guard.ints.satisfied (.ints [-(2^32-1), 2^32-1])
+#guard !Guard.ints.satisfied (.ints [0, -(2^32)])
+#guard maxSegmentSumClient [] == 0
 #guard trace .adler32 (.bytes [87, 105, 107, 105, 112, 101, 100, 105, 97]) (.scalar 0) 300286872
 #guard adler32Client [] = 1
 #guard adler32Client [0] = 65537

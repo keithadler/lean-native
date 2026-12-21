@@ -1,13 +1,15 @@
 import Init
 
 /-!
-Human Spec Card | lean-native d6d1acea6f13703877feffacaa65260d00007124
-LeanNative/Admission/{Contract,Tests,Adler32Bridge}.lean, promoted from ContractSpec a5a32b24.
+Human Spec Card | lean-native 6ccff766cbccf1fdb06207bfda3254640f4ae0a3
+LeanNative/Admission/{Contract,Tests,Adler32Bridge,IR11Bridge}.lean, promoted from ContractSpec a5a32b24.
 Proved: static binding and replay, abstract invocation counts, exact dispatch bytes,
 and guarded client results under the supplied executable semantics,
-including the third client adler32 over Input.bytes. Tests exercise
-both success paths and first-error controls with synthetic pins and certificates.
-Reachable trace: bytes of "Wikipedia" dispatch to 300286872 under a satisfied bytes guard.
+including adler32 over Input.bytes and the fourth client maxSegmentSum over Input.ints.
+IR11Bridge proves agreement with exhaustive search and ordered chunk joins (empty
+segments allowed). The ints guard bounds length and magnitudes by 2^32 - 1.
+Tests exercise success paths and first-error controls with synthetic pins and certificates.
+Reachable trace: [-2, 4, -1, 3, -8] dispatches to 6 under the ints guard.
 Trusted: kernel, live pins, complete dependency and attribute extraction, canonical
 encodings and the interpretation of immutable bytes. No digest injectivity assumed.
 Outside scope: native loader, real certificate replay, linked execution of any client, IO and activation.
@@ -15,7 +17,7 @@ Outside scope: native loader, real certificate replay, linked execution of any c
 namespace LeanNative.Admission
 open Lean (Name)
 
--- Inlined from LeanNative/Driver/ArtifactCache.lean:51–220 to keep this Init-only.
+-- Inlined from LeanNative/Driver/ArtifactCache.lean:51-220 to keep this Init-only.
 
 /-! ## 1. Pure Total BLAKE3 (RFC / Official Reference Port) -/
 
@@ -188,7 +190,7 @@ def blake3Hex (data : ByteArray) : String :=
 def blake3Str (s : String) : String :=
   blake3Hex s.toUTF8
 
-inductive ClientId where | runLoop | sumSquares | adler32 deriving DecidableEq, BEq
+inductive ClientId where | runLoop | sumSquares | adler32 | maxSegmentSum deriving DecidableEq, BEq
 inductive VersionField where | schemaVersion | checkerVersion deriving DecidableEq
 inductive ReservedState where
   | privateReversible | committedIrreversible | unexercisedEffectOrBufferField
@@ -233,18 +235,20 @@ inductive Input where
   | countdown (n : Nat) (acc : UInt64)
   | scalar (n : UInt64)
   | bytes (bs : List UInt8)
+  | ints (xs : List Int)
 abbrev Output := UInt64
-inductive Guard where | immediate | heap | scalar | bytes deriving DecidableEq, BEq
+inductive Guard where | immediate | heap | scalar | bytes | ints deriving DecidableEq, BEq
 
 def Guard.validFor : Guard → ClientId → Bool
   | .immediate, .runLoop | .heap, .runLoop | .scalar, .sumSquares => true
-  | .bytes, .adler32 => true
+  | .bytes, .adler32 | .ints, .maxSegmentSum => true
   | _, _ => false
 
 def Guard.satisfied : Guard → Input → Bool
   | .immediate, .countdown n _ => decide (n < 2^63)
   | .heap, .countdown n _ => decide (2^63 ≤ n)
   | .scalar, .scalar _ => true
+  | .ints, .ints xs => decide (xs.length < 2^32) && xs.all (fun x => decide (x.natAbs < 2^32))
   | .bytes, .bytes bs => decide (bs.length <= 4294967295)
   | _, _ => false
 
@@ -261,7 +265,7 @@ structure Override where
   deriving DecidableEq, BEq
 
 def allowlist (pins : ModulePins) : ClientId → List Override
-  | .runLoop | .adler32 => []
+  | .runLoop | .adler32 | .maxSegmentSum => []
   | .sumSquares =>
     [⟨`List.map, .csimp, `List.mapTR, some (`Init.Data.List.Basic, pins.listBasic)⟩,
      ⟨`UInt64.ofNat, .externAttr, `lean_uint64_of_nat,
@@ -569,6 +573,15 @@ def adler32Client (bs : List UInt8) : UInt64 :=
   let p := bs.foldl (fun (a, b) x => ((a + x.toNat) % 65521, (b + a + x.toNat) % 65521)) (1, 0)
   (UInt32.ofNat (p.2 * 65536 + p.1)).toUInt64
 
+/-- Best prefix and best contiguous segment, both allowing the empty segment. -/
+def segmentMaxima (xs : List Int) : Int × Int :=
+  xs.foldr (fun x (pref, best) =>
+    let next := max 0 (x + pref)
+    (next, max next best)) (0, 0)
+
+def maxSegmentSumClient (xs : List Int) : UInt64 :=
+  (segmentMaxima xs).2.toNat.toUInt64
+
 def ClientLegal (ctx : LiveContext) (c : Candidate) : Prop :=
   c.manifest.proposition = ctx.expected.proposition ∧
   match ctx.expected.client with
@@ -577,6 +590,8 @@ def ClientLegal (ctx : LiveContext) (c : Candidate) : Prop :=
   | .sumSquares => ∀ n, ctx.opt c.artifact.executable (.scalar n) = sumSquares n
   | .adler32 => ∀ bs, ctx.expected.guard.satisfied (.bytes bs) = true →
       ctx.opt c.artifact.executable (.bytes bs) = adler32Client bs
+  | .maxSegmentSum => ∀ xs, ctx.expected.guard.satisfied (.ints xs) = true →
+      ctx.opt c.artifact.executable (.ints xs) = maxSegmentSumClient xs
 
 abbrev Semantics := ByteArray → Input → Output
 
@@ -601,6 +616,7 @@ def admitClient (id : ClientId) :=
 def admitCountdown := admitClient expected pins sem verify c .runLoop
 def admitSumSquares := admitClient expected pins sem verify c .sumSquares
 def admitAdler32 := admitClient expected pins sem verify c .adler32
+def admitMaxSegmentSum := admitClient expected pins sem verify c .maxSegmentSum
 
 variable (w : AcceptedWitness (ClientLegalUnder sem) (productionContext expected pins sem) c)
   (bytes : ByteArray) (stock : Input → Output)
@@ -645,6 +661,15 @@ theorem adler32_admit_dispatch_eq (bs : List UInt8)
     acceptedClient expected pins sem verify c w bytes stock .adler32 _ ha hd
   simp only [productionContext, hid] at legal
   exact result.trans (legal bs hg)
+
+theorem maxSegmentSum_admit_dispatch_eq (xs : List Int)
+    (ha : admitMaxSegmentSum expected pins sem verify c = .ok w)
+    (hd : dispatchReject? w bytes (.ints xs) = none) :
+    (dispatchChecked w bytes (.ints xs) stock).1 = maxSegmentSumClient xs := by
+  obtain ⟨hid, ⟨_, legal⟩, hg, result⟩ :=
+    acceptedClient expected pins sem verify c w bytes stock .maxSegmentSum _ ha hd
+  simp only [productionContext, hid] at legal
+  exact result.trans (legal xs hg)
 
 end Clients
 end LeanNative.Admission
