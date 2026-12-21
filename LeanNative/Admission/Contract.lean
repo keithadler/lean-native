@@ -2,13 +2,15 @@ import Init
 
 /-!
 Human Spec Card | lean-native d6d1acea6f13703877feffacaa65260d00007124
-LeanNative/Admission/{Contract,Tests}.lean, promoted from ContractSpec a5a32b24.
+LeanNative/Admission/{Contract,Tests,Adler32Bridge}.lean, promoted from ContractSpec a5a32b24.
 Proved: static binding and replay, abstract invocation counts, exact dispatch bytes,
-and guarded client results under the supplied executable semantics. Tests exercise
+and guarded client results under the supplied executable semantics,
+including the third client adler32 over Input.bytes. Tests exercise
 both success paths and first-error controls with synthetic pins and certificates.
+Reachable trace: bytes of "Wikipedia" dispatch to 300286872 under a satisfied bytes guard.
 Trusted: kernel, live pins, complete dependency and attribute extraction, canonical
 encodings and the interpretation of immutable bytes. No digest injectivity assumed.
-Outside scope: native loader, real certificate replay, linked Client 2, IO and activation.
+Outside scope: native loader, real certificate replay, linked execution of any client, IO and activation.
 -/
 namespace LeanNative.Admission
 open Lean (Name)
@@ -186,7 +188,7 @@ def blake3Hex (data : ByteArray) : String :=
 def blake3Str (s : String) : String :=
   blake3Hex s.toUTF8
 
-inductive ClientId where | runLoop | sumSquares deriving DecidableEq, BEq
+inductive ClientId where | runLoop | sumSquares | adler32 deriving DecidableEq, BEq
 inductive VersionField where | schemaVersion | checkerVersion deriving DecidableEq
 inductive ReservedState where
   | privateReversible | committedIrreversible | unexercisedEffectOrBufferField
@@ -230,17 +232,20 @@ inductive DispatchReject where
 inductive Input where
   | countdown (n : Nat) (acc : UInt64)
   | scalar (n : UInt64)
+  | bytes (bs : List UInt8)
 abbrev Output := UInt64
-inductive Guard where | immediate | heap | scalar deriving DecidableEq, BEq
+inductive Guard where | immediate | heap | scalar | bytes deriving DecidableEq, BEq
 
 def Guard.validFor : Guard → ClientId → Bool
   | .immediate, .runLoop | .heap, .runLoop | .scalar, .sumSquares => true
+  | .bytes, .adler32 => true
   | _, _ => false
 
 def Guard.satisfied : Guard → Input → Bool
   | .immediate, .countdown n _ => decide (n < 2^63)
   | .heap, .countdown n _ => decide (2^63 ≤ n)
   | .scalar, .scalar _ => true
+  | .bytes, .bytes bs => decide (bs.length <= 4294967295)
   | _, _ => false
 
 structure ModulePins where
@@ -256,7 +261,7 @@ structure Override where
   deriving DecidableEq, BEq
 
 def allowlist (pins : ModulePins) : ClientId → List Override
-  | .runLoop => []
+  | .runLoop | .adler32 => []
   | .sumSquares =>
     [⟨`List.map, .csimp, `List.mapTR, some (`Init.Data.List.Basic, pins.listBasic)⟩,
      ⟨`UInt64.ofNat, .externAttr, `lean_uint64_of_nat,
@@ -559,12 +564,19 @@ def runLoop : Nat → UInt64 → UInt64
 def sumSquares (n : UInt64) : UInt64 :=
   ((List.range n.toNat).map fun i => let x := UInt64.ofNat i; x * x).foldl (· + ·) 0
 
+/-- Single-modulus Adler-32. The `b` update adds the pre-modulus `a`, unlike `IR06.step`. -/
+def adler32Client (bs : List UInt8) : UInt64 :=
+  let p := bs.foldl (fun (a, b) x => ((a + x.toNat) % 65521, (b + a + x.toNat) % 65521)) (1, 0)
+  (UInt32.ofNat (p.2 * 65536 + p.1)).toUInt64
+
 def ClientLegal (ctx : LiveContext) (c : Candidate) : Prop :=
   c.manifest.proposition = ctx.expected.proposition ∧
   match ctx.expected.client with
   | .runLoop => ∀ n acc, ctx.expected.guard.satisfied (.countdown n acc) = true →
       ctx.opt c.artifact.executable (.countdown n acc) = runLoop n acc
   | .sumSquares => ∀ n, ctx.opt c.artifact.executable (.scalar n) = sumSquares n
+  | .adler32 => ∀ bs, ctx.expected.guard.satisfied (.bytes bs) = true →
+      ctx.opt c.artifact.executable (.bytes bs) = adler32Client bs
 
 abbrev Semantics := ByteArray → Input → Output
 
@@ -588,6 +600,7 @@ def admitClient (id : ClientId) :=
 -- Explicit arguments keep the verifier indexed by the same executor as dispatch.
 def admitCountdown := admitClient expected pins sem verify c .runLoop
 def admitSumSquares := admitClient expected pins sem verify c .sumSquares
+def admitAdler32 := admitClient expected pins sem verify c .adler32
 
 variable (w : AcceptedWitness (ClientLegalUnder sem) (productionContext expected pins sem) c)
   (bytes : ByteArray) (stock : Input → Output)
@@ -623,6 +636,15 @@ theorem sumSquares_admit_dispatch_eq (n : UInt64)
     acceptedClient expected pins sem verify c w bytes stock .sumSquares _ ha hd
   simp only [productionContext, hid] at legal
   exact result.trans (legal n)
+
+theorem adler32_admit_dispatch_eq (bs : List UInt8)
+    (ha : admitAdler32 expected pins sem verify c = .ok w)
+    (hd : dispatchReject? w bytes (.bytes bs) = none) :
+    (dispatchChecked w bytes (.bytes bs) stock).1 = adler32Client bs := by
+  obtain ⟨hid, ⟨_, legal⟩, hg, result⟩ :=
+    acceptedClient expected pins sem verify c w bytes stock .adler32 _ ha hd
+  simp only [productionContext, hid] at legal
+  exact result.trans (legal bs hg)
 
 end Clients
 end LeanNative.Admission
