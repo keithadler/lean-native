@@ -1,4 +1,5 @@
 import LeanNative.Proofs.Dataflow.CheckedSoundness
+import LeanNative.Admission.Contract
 
 namespace LeanNative.Dataflow
 open IR IR.LNIR0 Semantics Extract Driver.BuildExe
@@ -155,5 +156,114 @@ theorem wireCheckedDataflowModule_unguarded_mutant_refuted :
       mutant ≠ (input.decls.zip out.decls).countP (fun (d, d') => d'.body != d.body) := by
   simp [wireCheckedDataflowModule, wireCheckedDataflowModule.go, tryCheckedDataflow,
     dataflowSig?, code_bne_self]
+
+/-- Collection includes precisely local impure names resolving to definitions. -/
+theorem dataflowCandidates_mem_iff (env : Lean.Environment) (pkg : String)
+    (sym : String) (src : Lean.Expr) :
+    (sym, src) ∈ dataflowCandidates env pkg ↔
+      ∃ n ∈ (Lean.Compiler.LCNF.impureExt.getState env).toList.map (·.2.name),
+        ∃ ci, env.find? n = some (.defnInfo ci) ∧
+          LCNFIngest.mangleDeclName pkg n = sym ∧ ci.value = src := by
+  unfold dataflowCandidates
+  rw [List.mem_filterMap]
+  apply exists_congr
+  intro n
+  apply and_congr_right
+  intro _
+  cases env.find? n with
+  | none => simp
+  | some info => cases info <;> simp
+
+/-- Even a refused hit has an actual source definition and the ingested symbol. -/
+theorem dataflowCandidates_lookup_sound (env : Lean.Environment) (pkg : String)
+    (d : Decl) (sym : String) (src : Lean.Expr)
+    (hit : (dataflowCandidates env pkg).find? (fun c => c.1 == d.name) = some (sym, src)) :
+    sym = d.name ∧
+      ∃ n ∈ (Lean.Compiler.LCNF.impureExt.getState env).toList.map (·.2.name),
+        ∃ ci, env.find? n = some (.defnInfo ci) ∧
+          LCNFIngest.mangleDeclName pkg n = d.name ∧ ci.value = src := by
+  have matchesName := List.find?_some hit
+  have eq : sym = d.name := eq_of_beq matchesName
+  subst sym
+  exact ⟨rfl, (dataflowCandidates_mem_iff ..).mp (List.mem_of_find?_eq_some hit)⟩
+
+/-- No recognized square/add plan means an exact declaration fallback. -/
+theorem tryCheckedDataflow_unsupported (d : Decl) (src : Lean.Expr)
+    (unsupported : ∀ probe seed, extractNormalized src 0 ≠
+      some (.fusedMapReduce probe seed .square .u64Add)) : tryCheckedDataflow d src = d := by
+  apply tryCheckedDataflow_fallback
+  cases ck : checkedCandidate d src with
+  | none => rfl
+  | some pair =>
+    simp only [checkedCandidate, bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at ck
+    obtain ⟨_, _, _, hp, _, hc, _⟩ := ck
+    obtain ⟨probe, seed, rfl, _⟩ := lowerCheckedSeqSound hc
+    exact (unsupported probe seed hp).elim
+
+/-- A miss or an unsupported first hit preserves this position even if other
+declarations rewrite. Later duplicate keys cannot override a refusal. -/
+theorem wireCheckedDataflowModule_preserve_position (d d' : Decl)
+    (pos : (d, d') ∈ m.decls.zip (wireCheckedDataflowModule m cs).1.decls)
+    (unsupported : ∀ src, cs.find? (fun c => c.1 == d.name) = some (d.name, src) →
+      ∀ probe seed, extractNormalized src 0 ≠ some (.fusedMapReduce probe seed .square .u64Add)) :
+    d' = d := by
+  rcases (wireCheckedDataflowModule_decl_sound m cs).2 d d' pos with same |
+    ⟨src, hit, eq, _⟩
+  · exact same
+  exact eq.trans (tryCheckedDataflow_unsupported d src (unsupported src hit))
+
+theorem wireCheckedDataflowModule_untargeted (d d' : Decl)
+    (pos : (d, d') ∈ m.decls.zip (wireCheckedDataflowModule m cs).1.decls)
+    (miss : ∀ src, (d.name, src) ∉ cs) : d' = d := by
+  apply wireCheckedDataflowModule_preserve_position m cs d d' pos
+  intro src hit
+  exact (miss src (List.mem_of_find?_eq_some hit)).elim
+
+/-- Unsupported hits count as fallbacks; misses incur neither charge. -/
+theorem wireCheckedDataflowModule_unsupported
+    (unsupported : ∀ d ∈ m.decls, ∀ src, cs.find? (fun c => c.1 == d.name) = some (d.name, src) →
+      ∀ probe seed, extractNormalized src 0 ≠ some (.fusedMapReduce probe seed .square .u64Add)) :
+    wireCheckedDataflowModule m cs = (m, ⟨0, m.decls.countP (fun d =>
+      (cs.find? (fun c => c.1 == d.name)).isSome)⟩) := by
+  obtain ⟨same, zero⟩ := wireCheckedDataflowModule_fallback_preserves m cs
+    (fun d hd src hit => tryCheckedDataflow_unsupported d src (unsupported d hd src hit))
+  have total : (wireCheckedDataflowModule m cs).2.rewritten +
+      (wireCheckedDataflowModule m cs).2.fallback = _ :=
+    (wireCheckedDataflowModule_stats_bound m cs).2.2
+  refine Prod.ext same ?_
+  cases h : (wireCheckedDataflowModule m cs).2
+  simp_all
+
+open Admission in
+/-- Pin changes refuse independently of verifier behavior. For emitted bodies
+the pre-dispatch claim is about their measured fingerprint, not injectivity. -/
+theorem admitCandidate_mutation_refused {P : LiveContext → Candidate → Prop}
+    (verify : Verifier P) (ctx : LiveContext) (c : Candidate)
+    (changed : c.manifest.plan ≠ ctx.expected.plan ∨ c.manifest.deps ≠ ctx.expected.deps ∨
+      c.manifest.ranges ≠ ctx.expected.ranges ∨ c.manifest.seed ≠ ctx.expected.seed ∨
+      c.manifest.bodyHash ≠ ctx.expected.bodyHash ∨ c.manifest.linkedHash ≠ ctx.expected.linkedHash ∨
+      digest ctx.hashFn "body" c.artifact.body ≠ ctx.expected.bodyHash ∨
+      c.artifact.linked.map (digest ctx.hashFn "linked") ≠ ctx.expected.linkedHash ∨
+      c.artifact.postWrite ≠ c.artifact.linked) :
+    ∃ reason, admitCandidate P verify ctx c = .error reason := by
+  cases admitCandidate P verify ctx c with
+  | error r => exact ⟨r, rfl⟩
+  | ok w =>
+    obtain ⟨body, linked, post, _⟩ := w.corresponds
+    rw [w.binding.2.1] at body linked
+    simp [w.binding.1, body, linked, post] at changed
+
+open Admission in
+/-- Dispatch compares exact bytes, even if a changed image has the same digest. -/
+theorem dispatchChecked_changed_bytes {P : LiveContext → Candidate → Prop}
+    {ctx : LiveContext} {c : Candidate} (w : AcceptedWitness P ctx c)
+    (bytes : ByteArray) (input : Input) (stock : Input → Output)
+    (changed : bytes ≠ c.artifact.executable) :
+    dispatchReject? w bytes input = some .artifactDigestMismatchAtDispatch ∧
+      dispatchChecked w bytes input stock = (stock input, ⟨1, 0⟩) := by
+  have reject : dispatchReject? w bytes input = some .artifactDigestMismatchAtDispatch := by
+    simp [dispatchReject?, changed]
+  exact ⟨reject, by unfold dispatchChecked; rw [reject]; rfl⟩
 
 end LeanNative.Dataflow

@@ -274,6 +274,14 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Dataflow.wireCheckedDataflowModule_fallback_preserves
   , ``LeanNative.Dataflow.wireCheckedDataflowModule_empty_cands
   , ``LeanNative.Dataflow.wireCheckedDataflowModule_unguarded_mutant_refuted
+  , ``LeanNative.Dataflow.dataflowCandidates_mem_iff
+  , ``LeanNative.Dataflow.dataflowCandidates_lookup_sound
+  , ``LeanNative.Dataflow.tryCheckedDataflow_unsupported
+  , ``LeanNative.Dataflow.wireCheckedDataflowModule_preserve_position
+  , ``LeanNative.Dataflow.wireCheckedDataflowModule_untargeted
+  , ``LeanNative.Dataflow.wireCheckedDataflowModule_unsupported
+  , ``LeanNative.Dataflow.admitCandidate_mutation_refused
+  , ``LeanNative.Dataflow.dispatchChecked_changed_bytes
   , ``LeanNative.AMDGPU.HsacoTV.llvm_vec_add_i32
   , ``LeanNative.AMDGPU.HsacoTV.hsaco_vec_add_gfx1036
   , ``LeanNative.AMDGPU.HsacoTV.hsaco_vec_add_gfx942

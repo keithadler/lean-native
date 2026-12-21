@@ -27,6 +27,9 @@ computed stock value:
   - body mutation: acc + x * x + 1 instead of acc + x * x;
   - seed mutation: the non-constant seed n instead of the constant 0.
 
+The demo also pins l_sumSquares bytes from the clean ELF, flips one
+code byte in a separate copy and requires rejection before execution.
+
 Default backend is hybrid: build-exe's default lnir mode is fail-closed when the
 entry stays on the stock runtime, and lake-llvm never records a dataflow rewrite.
 """
@@ -237,6 +240,62 @@ def elf_case(binary, label, expect_range):
     }, ok
 
 
+def symbol_span(table):
+    # objdump -h prints section size, VMA, LMA and file offset. Symbol values
+    # are virtual addresses, not offsets into the ELF file.
+    sections = re.findall(r"^\s*\d+\s+\.text\s+([0-9a-f]+)\s+([0-9a-f]+)\s+"
+                          r"[0-9a-f]+\s+([0-9a-f]+)\s", table, re.M)
+    symbols = re.findall(r"^([0-9a-f]+)\s+[^\n]*?\bF\s+\.text\s+([0-9a-f]+)"
+                         r"\s+(?:\.hidden\s+)?l_sumSquares$", table, re.M)
+    if len(sections) != 1 or len(symbols) != 1:
+        raise SystemExit("expected one .text section and one l_sumSquares function")
+    size, base, offset = (int(x, 16) for x in sections[0])
+    addr, length = (int(x, 16) for x in symbols[0])
+    if not length or addr < base or addr + length > base + size:
+        raise SystemExit("invalid l_sumSquares extent")
+    return offset + addr - base, length
+
+
+def symbol_bytes(binary, span):
+    start, length = span
+    with binary.open("rb") as stream:
+        stream.seek(start)
+        code = stream.read(length)
+    if len(code) != length:
+        raise SystemExit("truncated l_sumSquares")
+    return code
+
+
+def require_square_bytes(binary, span, expected):
+    if symbol_bytes(binary, span) != expected:
+        raise ValueError("l_sumSquares byte mismatch")
+
+
+def byte_mutation_case(binary, mutant, span, expected):
+    """Same-run artifact pin and deliberate 1-byte edit detection in the demo.
+
+    Does not invoke a production loader gate, is not an independent golden pin,
+    and does not execute the mutated copy.
+    """
+    shutil.copyfile(binary, mutant)
+    clean_match = symbol_bytes(mutant, span) == expected
+    if clean_match:
+        require_square_bytes(mutant, span, expected)
+    with mutant.open("r+b") as stream:
+        stream.seek(span[0])
+        stream.write(bytes([expected[0] ^ 1]))
+    try:
+        require_square_bytes(mutant, span, expected)
+    except ValueError as exc:
+        refused = str(exc) == "l_sumSquares byte mismatch"
+    else:
+        refused = False
+    ok = check("mutate-bytes", clean_match and refused,
+               "symbol=l_sumSquares clean_match=%s refused=%s" % (clean_match, refused))
+    return ok, {"symbol": "l_sumSquares", "offset": span[0], "size": span[1],
+                "clean_match": clean_match, "refused": refused}
+
+
 def mutation_case(driver, root, name, spec):
     src = root / ("Mutant%s.lean" % name.capitalize())
     src.write_text(spec["source"], encoding="utf-8")
@@ -282,8 +341,12 @@ def run_cases(driver):
         without_bin = root / "sum-squares-stock"
         cube_bin = root / "sum-cubes-fallback"
         with_receipt = build(driver, squares, with_bin, root / "with.json", True)
+        table = subprocess.check_output(["objdump", "-ht", str(with_bin)], text=True)
+        span = symbol_span(table)
+        expected_code = symbol_bytes(with_bin, span)
         without_receipt = build(driver, squares, without_bin, root / "without.json", False)
         cube_receipt = build(driver, cubes, cube_bin, root / "cube.json", True)
+        require_square_bytes(with_bin, span, expected_code)
         with_out = run_bin(with_bin, str(N))
         without_out = run_bin(without_bin, str(N))
         cube_out = run_bin(cube_bin, str(CUBE_N))
@@ -321,7 +384,10 @@ def run_cases(driver):
         without_elf, without_elf_ok = elf_case(without_bin, "stock", True)
         results += [with_elf_ok, without_elf_ok]
 
-        mutants = {}
+        byte_ok, byte_entry = byte_mutation_case(
+            with_bin, root / "sum-squares-mutant-bytes", span, expected_code)
+        results.append(byte_ok)
+        mutants = {"bytes": byte_entry}
         for name, spec in MUTATIONS.items():
             ok, entry = mutation_case(driver, root, name, spec)
             results.append(ok)
@@ -505,6 +571,20 @@ def self_test():
             problems.append("mutation_case() does not build the mutant with --enable-dataflow")
     if DIGEST in SUM_SQUARES or DIGEST in SUM_CUBES:
         problems.append("candidate source hard-codes the digest")
+    if N != 4194304 or DIGEST != str((N * (N - 1) * (2 * N - 1) // 6) & MASK):
+        problems.append("clean input or digest changed")
+    if not any(isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+               and node.func.id == "byte_mutation_case" for node in ast.walk(fns["run_cases"])):
+        problems.append("run_cases() does not exercise the binary mutation")
+    table = " 13 .text 0008 4010 4010 0004 2**4\n4012 g F .text 0003 l_sumSquares\n"
+    with tempfile.TemporaryDirectory(prefix="ir01-byte-test-") as tmp:
+        clean, mutant = Path(tmp) / "clean", Path(tmp) / "mutant"
+        clean.write_bytes(bytes(range(12)))
+        ok, entry = byte_mutation_case(clean, mutant, symbol_span(table), bytes([6, 7, 8]))
+        expected = bytearray(range(12))
+        expected[6] ^= 1
+        if not ok or entry["size"] != 3 or mutant.read_bytes() != expected:
+            problems.append("wrong symbol bytes mutated or accepted")
     report = root / "verification" / "evidence_report.py"
     probe = subprocess.run([sys.executable, str(report), "--self-test"], capture_output=True, text=True)
     if probe.returncode != 0:
