@@ -68,34 +68,46 @@ def isZero : LNIRType → Lit → Bool
   | .scalar t, .word s w => t == s && w == 0
   | _, _ => false
 
+/-- Shared bottom-up traversal. Each rule sees already rewritten children and
+only the facts in lexical scope outside its window. -/
+structure Rule where
+  alloc : Facts → VarId → Nat → List VarId → Slots → Code → Code := fun _ => Code.alloc
+  join : Facts → JoinPointId → List Param → Code → Code → Code := fun _ => Code.jp
+
 mutual
-def foldCode (ds : List Decl) (ts : Facts) : Code → Code
+def foldCode (ds : Rule) (ts : Facts) : Code → Code
   | .letLit d t l k => .letLit d t l (foldCode ds ((d,t,isZero t l)::ts) k)
   | .letOp d t op args k => .letOp d t op args (foldCode ds ((d,t,false)::ts) k)
-  | .alloc d tag os ss k => window ds ts d tag os ss (foldCode ds ((d,.obj,false)::ts) k)
+  | .alloc d tag os ss k => ds.alloc ts d tag os ss (foldCode ds ((d,.obj,false)::ts) k)
   | .reuse d slot tag os ss k => .reuse d slot tag os ss (foldCode ds ((d,.obj,false)::ts) k)
   | .rcInc x n k => .rcInc x n (foldCode ds ts k)
   | .rcDec x n k => .rcDec x n (foldCode ds ts k)
   | .call d t f args k => .call d t f args (foldCode ds ((d,t,false)::ts) k)
   | .cases x as df => .cases x (foldAlts ds ts as) (foldOpt ds ts df)
-  | .jp i ps b k => .jp i ps (foldCode ds (extend ts (CopyForward.params [] ps)) b) (foldCode ds ts k)
+  | .jp i ps b k => ds.join ts i ps (foldCode ds (extend ts (CopyForward.params [] ps)) b) (foldCode ds ts k)
   | .guard c f r => .guard c (foldCode ds ts f) (foldCode ds ts r)
   | .ret x => .ret x
   | .jmp i args => .jmp i args
   | .unreachable => .unreachable
-def foldAlts (ds : List Decl) (ts : Facts) : List (Alt Code) → List (Alt Code)
+def foldAlts (ds : Rule) (ts : Facts) : List (Alt Code) → List (Alt Code)
   | [] => []
   | .litAlt l b :: as => .litAlt l (foldCode ds ts b) :: foldAlts ds ts as
   | .ctorAlt t os ss b :: as =>
     .ctorAlt t os ss (foldCode ds (extend ts (CopyForward.fields [] os ss)) b) :: foldAlts ds ts as
-def foldOpt (ds : List Decl) (ts : Facts) : Option Code → Option Code
+def foldOpt (ds : Rule) (ts : Facts) : Option Code → Option Code
   | none => none
   | some b => some (foldCode ds ts b)
 end
 
-def runDecl (ds : List Decl) (d : Decl) : Decl :=
-  { d with body := foldCode ds (extend [] (CopyForward.params [] d.params)) d.body }
+def applyDecl (rules : Decl → Rule) (d : Decl) : Decl :=
+  { d with body := foldCode (rules d) (extend [] (CopyForward.params [] d.params)) d.body }
 
-def runModule (m : Module) : Module := { m with decls := m.decls.map (runDecl m.decls) }
+def applyModule (rules : Decl → Rule) (m : Module) : Module :=
+  { m with decls := m.decls.map (applyDecl rules) }
+
+def initRule (ds : List Decl) : Decl → Rule := fun _ => { alloc := window ds }
+
+def runDecl (ds : List Decl) := applyDecl (initRule ds)
+def runModule (m : Module) := applyModule (initRule m.decls) m
 
 end LeanNative.Transform.FoldScalarInit

@@ -16,7 +16,7 @@ unit cases live in `Wave3GateTests` and `Wave2BTests` and are not repeated here.
      allocation, RC and boxing site, so a value-preserving boxing change is caught even though
      the printed line is unchanged;
    - optimized sites have upper bounds, with exact allocation, decrement and constructor-write
-     counts for the Cell loop and the reachable module;
+     counts for the Flag and Cell loops and the reachable module;
    - the ingested module must contain the opportunities the workload exists for: an allocation
      next to an `isShared` test with in-place writes in `bumpTree`, closures, closure calls and
      boxes.
@@ -329,15 +329,16 @@ def withinBudget (c budget : Counts) : Bool :=
 
 /-- Upper bound on the optimized sites reachable from the stage entry points. -/
 def reachableBudget : Counts :=
-  { alloc := 28, inc := 26, dec := 60, inplace := 31, box := 15, closure := 2, apply := 3 }
+  { alloc := 26, inc := 26, dec := 59, inplace := 27, box := 15, closure := 2, apply := 3 }
 
+def flagBudget : Counts := { alloc := 0, dec := 2, inplace := 0, box := 0 }
 def cellBudget : Counts := { alloc := 0, dec := 2, inplace := 0, box := 0 }
 
-/-- Inlining moves the `mkFlag` constructors into the loop. The pair stage loses all boxes in
-    the second unboxing round. Folding both scalar setters exposes the Cell allocation and its
-    matching decrement to the first unboxing round. -/
+/-- Passing scalars to the Flag join removes both constructors, four setters and one drop.
+    The pair stage loses all boxes after copy forwarding. Folding both scalar setters exposes
+    the Cell allocation and its matching decrement to unboxing. -/
 def declBudgets : List (String × Counts) := [
-  ("l_stageFlag", { alloc := 2, dec := 3 }),
+  ("l_stageFlag", flagBudget),
   ("l_stagePair", { alloc := 0, dec := 2, box := 0 }),
   ("l_stageCell", cellBudget),
   ("l_bumpTree", { alloc := 1, inc := 2, dec := 1 })]
@@ -389,6 +390,7 @@ def checkSites (mods : LNIR0.Module × LNIR0.Module) : IO Unit := do
       fail s!"optimized {name} allocation/decrement/write counts changed: {repr actual}"
   let optReachable := moduleCounts (reachable mods.2 stageRoots)
   checkFold "reachable" optReachable reachableBudget
+  checkFold "l_stageFlag" (← declCounts mods "l_stageFlag").2 flagBudget
   checkFold "l_stageCell" (← declCounts mods "l_stageCell").2 cellBudget
   unless withinBudget optReachable reachableBudget do
     fail s!"optimized reachable sites exceed the budget: {repr optReachable}"

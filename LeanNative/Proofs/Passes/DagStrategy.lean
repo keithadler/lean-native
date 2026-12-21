@@ -251,7 +251,8 @@ theorem stratWit_stage2_accepts :
       some nestedMaskStage2Code := by
   rw [← optimizeModuleCore_eq]; rfl
 
-set_option maxHeartbeats 400000 in
+-- The extra scalar join traversal is reduced in each of the three projections.
+set_option maxHeartbeats 600000 in
 /-- Full composed output: `f` and `main` are inlined and Perceus-fused into `reuse`, and
     `nestedMask` lands at `x &&& 15` (Stage 3 rejected). -/
 theorem stratWit_composed_bodies :

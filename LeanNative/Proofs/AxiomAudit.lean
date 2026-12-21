@@ -1445,8 +1445,25 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.findStack
   , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.fold_sim
   , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.foldScalarInit_passSound
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.findApply
+  , ``LeanNative.Proofs.Passes.FoldScalarInitProofs.apply_refines
+  , ``LeanNative.Proofs.Passes.JoinInitProofs.isJump_eq
+  , ``LeanNative.Proofs.Passes.JoinInitProofs.step_sim
+  , ``LeanNative.Proofs.Passes.JoinInitProofs.sources_sim
+  , ``LeanNative.Proofs.Passes.ScalarJoinArgsProofs.Agree.bind
+  , ``LeanNative.Proofs.Passes.ScalarJoinArgsProofs.Agree.args
+  , ``LeanNative.Proofs.Passes.ScalarJoinArgsProofs.Agree.one
+  , ``LeanNative.Proofs.Passes.ScalarJoinArgsProofs.linear_sim
+  , ``LeanNative.Proofs.Passes.ScalarJoinArgsProofs.jump_sim
+  , ``LeanNative.Proofs.Passes.ScalarJoinArgsProofs.arms_sim
+  , ``LeanNative.Proofs.Passes.ScalarJoinArgsProofs.edge_sim
+  , ``LeanNative.Proofs.Passes.ScalarJoinArgsProofs.edges_sim
+  , ``LeanNative.Proofs.Passes.ScalarJoinArgsProofs.factor_sim
+  , ``LeanNative.Proofs.Passes.ScalarJoinArgsProofs.factor_passSound
+  , ``LeanNative.Proofs.Passes.ScalarJoinArgsProofs.scalarJoinArgs_passSound
   , ``LeanNative.Proofs.Passes.PipelineRefines.model'_setter
   , ``LeanNative.Proofs.Passes.PipelineRefines.init_firing
+  , ``LeanNative.Proofs.Passes.PipelineRefines.join_firing
   , ``LeanNative.Proofs.Passes.CopyForwardProofs.forward_sim
   , ``LeanNative.Proofs.Passes.CopyForwardProofs.copyForward_passSound
   , ``LeanNative.Proofs.Passes.CopyForwardProofs.forward_chain

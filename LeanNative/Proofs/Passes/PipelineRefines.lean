@@ -1,4 +1,4 @@
-import LeanNative.Proofs.Passes.FoldScalarInitProofs
+import LeanNative.Proofs.Passes.ScalarJoinArgsProofs
 import LeanNative.Proofs.Passes.UnboxPass
 import LeanNative.Proofs.Passes.CopyForwardProofs
 import LeanNative.Proofs.Passes.WordPeepholePass
@@ -6,9 +6,10 @@ import LeanNative.Proofs.Passes.PerceusUniqPass
 import LeanNative.Proofs.Passes.NatCountdownSpecProofs
 
 /-!
-# End-to-end refinement of the nine-stage default pipeline
+# End-to-end refinement of the ten-stage default pipeline
 
-`optimizeModule` runs `InlineCases`, two copy/unbox rounds with fresh initialization folding in the first, `PerceusReuse`, `WordPeephole`
+`optimizeModule` runs `InlineCases`, two copy/unbox rounds with fresh initialization folding
+and scalar join factoring in the first, `PerceusReuse`, `WordPeephole`
 and guarded countdown specialization. The last stage requires the runtime contract and
 a bound accumulator when enabled. The no-match corollary needs neither.
 `ModRefines.optimizeModuleCore_refines_of_passes` needs all passes to be `PassSound` for one
@@ -65,15 +66,15 @@ theorem unboxAdm_wpAdm {fn : String} {ps : List Param} {roots : List Addr} {env 
   ⟨hA.2.2.2.1, hA.2.2.2.2⟩
 
 def copyUnbox (m : Module) := UnboxScalarTuple.runModule (CopyForward.runModule m)
-def firstRound (m : Module) :=
-  UnboxScalarTuple.runModule (FoldScalarInit.runModule (CopyForward.runModule m))
+def initializers (m : Module) := ScalarJoinArgs.factorModule (FoldScalarInit.runModule m)
+def firstRound (m : Module) := UnboxScalarTuple.runModule (initializers (CopyForward.runModule m))
 def twoRounds (m : Module) := copyUnbox (firstRound m)
 
 /-- Oracles without a setter contract can still use the pipeline when the
-    exact input to the initializer stage is unchanged by that stage. -/
+    exact input to the two initializer stages is unchanged by their composition. -/
 def InitOK (ext : ExtOracle) (m : Module) : Prop :=
   ScalarSetter.SetterSpec ext ∨
-    FoldScalarInit.runModule (CopyForward.runModule m) = CopyForward.runModule m
+    initializers (CopyForward.runModule m) = CopyForward.runModule m
 
 theorem twoRounds_refines {ext : ExtOracle}
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
@@ -83,9 +84,10 @@ theorem twoRounds_refines {ext : ExtOracle}
     (CopyForwardProofs.copyForward_passSound ext _ n trivial).2.trans
       (UnboxSim.unbox_passSound hX hN _ trivial).2
   have fold : ModRefines ext UnboxSim.unboxAdm (CopyForward.runModule m)
-      (FoldScalarInit.runModule (CopyForward.runModule m)) := by
+      (initializers (CopyForward.runModule m)) := by
     rcases hSet with law | off
-    · exact (FoldScalarInitProofs.foldScalarInit_passSound law _ _ trivial).2
+    · exact (FoldScalarInitProofs.foldScalarInit_passSound law _ _ trivial).2.trans
+        (ScalarJoinArgsProofs.factor_passSound law _ _ trivial).2
     · rw [off]; exact ModRefines.refl _ _ _
   have first : ModRefines ext UnboxSim.unboxAdm m (firstRound m) :=
     (CopyForwardProofs.copyForward_passSound ext _ m trivial).2.trans
@@ -118,7 +120,7 @@ private theorem before_refines {ext : ExtOracle} {AdmI : DeclAdmitted} {m : Modu
       (PerceusReuse.runModule (twoRounds (InlineCases.runModule m))) trivial).2)
   exact (h1.trans h2).trans (h3.trans h4)
 
-/-- All nine stages refine the input under the shim laws and both entry admissions. -/
+/-- All ten stages refine the input under the shim laws and both entry admissions. -/
 theorem optimizeModule_refines {ext : ExtOracle} {AdmI : DeclAdmitted} {m : Module}
     (hX : ∀ n₀ m, ExtRename n₀ (progOf ext m)) (hN : ∀ m, ExtNorm (progOf ext m))
     (hSet : ScalarSetter.SetterSpec ext)
@@ -276,6 +278,37 @@ theorem init_firing :
     (optimizeModule initModule).1.decls.map (·.body) =
       [.letLit 1 (.scalar .i32) (.word .i32 0) <|
        .letLit 3 (.scalar .i32) (.word .i32 0) <| .letLit 4 .unit .unit (.ret 0)] := by
+  refine ⟨optimizeModule_refines_of_inlineId ScalarSetter.model_extRename ScalarSetter.model_extNorm
+    ScalarSetter.model_spec rfl ?_ rfl, ?_⟩
+  · decide
+  · rw [← optimizeModuleCore_eq]; rfl
+
+/-- A literal dispatch with one direct tuple and one reverse-order initializer. -/
+def joinModule : Module :=
+  { moduleName := "join", decls := [{
+    name := "choose", params := [{ id := 0, ty := .scalar .i8 },
+      { id := 1, ty := .scalar .i64 }, { id := 2, ty := .scalar .i32 }],
+    retTy := .scalar .i32, body :=
+      .jp 1 [{ id := 3, ty := .obj }]
+        (.letOp 4 (.scalar .i32) (.projScalar 8 .i32) [3] <| .rcDec 3 1 (.ret 4)) <|
+      .cases 0 [
+        .litAlt (.word .i8 0) (.alloc 5 0 [] [(1,.i64),(2,.i32)] (.jmp 1 [5])),
+        .litAlt (.word .i8 1) <|
+          .letLit 6 (.scalar .i64) (.word .i64 0) <|
+          .letLit 7 (.scalar .i32) (.word .i32 0) <|
+          .alloc 8 0 [] [(6,.i64),(7,.i32)] <|
+          .letLit 9 (.scalar .i32) (.word .i32 8) <|
+          .call 10 .unit "lean_native_rt_ctor_set_uint32" [8,9,2] <|
+          .letLit 11 (.scalar .i32) (.word .i32 0) <|
+          .call 12 .unit "lean_native_rt_ctor_set_uint64" [8,11,1] (.jmp 1 [8])] none }] }
+
+theorem join_firing :
+    ModRefines ScalarSetter.model UnboxSim.unboxAdm joinModule (optimizeModule joinModule).1 ∧
+    (optimizeModule joinModule).1.decls.map (·.body) =
+      [.jp 1 [{ id := 19, ty := .scalar .i64 }, { id := 20, ty := .scalar .i32 }] (.ret 20) <|
+        .cases 0 [.litAlt (.word .i8 0) (.jmp 1 [1,2]),
+          .litAlt (.word .i8 1) <| .letLit 6 (.scalar .i64) (.word .i64 0) <|
+            .letLit 7 (.scalar .i32) (.word .i32 0) (.jmp 1 [1,2])] none] := by
   refine ⟨optimizeModule_refines_of_inlineId ScalarSetter.model_extRename ScalarSetter.model_extNorm
     ScalarSetter.model_spec rfl ?_ rfl, ?_⟩
   · decide

@@ -1,6 +1,7 @@
 import LeanNative
 import LeanNative.Transform.InlineCases
 import LeanNative.Transform.FoldScalarInit
+import LeanNative.Transform.ScalarJoinArgs
 import LeanNative.Transform.UnboxScalarTuple
 import LeanNative.Transform.PerceusReuse
 import LeanNative.Transform.WordPeephole
@@ -12,7 +13,8 @@ import LeanNative.Driver.Optimize
 # Wave 2B Executable Regression Suite (`LeanNative.Tests.Wave2BTests`)
 
 Exercises at compile time via `#guard`:
-1. Default passes including `InlineCases`, `CopyForward`, `FoldScalarInit`, `UnboxScalarTuple`,
+1. Default passes including `InlineCases`, `CopyForward`, `FoldScalarInit`, `ScalarJoinArgs`,
+   `UnboxScalarTuple`,
    `PerceusReuse` and `WordPeephole`,
    including adversarial regression pins for `.reuse` alias invalidation, self-shadowing bindings,
    `.isShared` borrow-cancellation exclusion, and type-checked `.obj`-only `.reuse` fusion.
@@ -318,6 +320,102 @@ private def unchanged (k : Code) (v : BitVec 64 := 0) : Bool :=
 
 end ScalarInit
 
+namespace ScalarJoin
+
+private def reads (k : Code) : Code :=
+  .letOp 11 (.scalar .i32) (.projScalar 8 .i32) [10] <|
+    .letOp 12 (.scalar .i64) (.projScalar 0 .i64) [10] k
+
+private def finish : Code := .call 13 (.scalar .i64) "combine" [11,12] (.ret 13)
+private def consume := reads (.rcDec 10 1 finish)
+
+private def branches (left right : Code) : Code :=
+  .letLit 3 (.scalar .i64) (.word .i64 1) <|
+    .cases 0 [
+      .litAlt (.word .i8 0) (.letOp 4 (.scalar .i64) (.add .i64) [1,3] left),
+      .litAlt (.word .i8 1) (.letLit 5 (.scalar .i32) (.word .i32 2) right)] none
+
+private def leftAlloc : Code := .alloc 6 0 [] [(4,.i64),(2,.i32)] (.jmp 9 [6])
+private def rightAlloc : Code := .alloc 7 0 [] [(1,.i64),(5,.i32)] (.jmp 9 [7])
+private def entry := branches leftAlloc rightAlloc
+
+private def fixture (k : Code) (body : Code := consume) (borrow : Bool := false) : Module :=
+  { moduleName := "Join", decls := [{
+      name := "choose", retTy := .scalar .i64
+      params := [{ id := 0, ty := .scalar .i8 }, { id := 1, ty := .scalar .i64 },
+                 { id := 2, ty := .scalar .i32 }]
+      body := .jp 9 [{ id := 10, ty := .obj, borrow := borrow }] body k }] }
+
+-- The intermediate join rebuilds one object. Unboxing must then forward both
+-- projections in byte-offset order, leaving neither a constructor nor a drop.
+private def scalarized (m : Module) (k : Code) : Bool :=
+  let x := m.decls.head!.maxVar + 1 + 2 * 10
+  let y := x + 1
+  let joinWith := fun (body : Code) => Code.jp 9
+    [{ id := x, ty := .scalar .i64 }, { id := y, ty := .scalar .i32 }] body k
+  (ScalarJoinArgs.factorModule m).decls.head!.body.exactEq
+    (joinWith (.alloc 10 0 [] [(x,.i64),(y,.i32)] consume)) &&
+  (ScalarJoinArgs.runModule m).decls.head!.body.exactEq
+    (joinWith (.letOp 11 (.scalar .i32) .copy [y] <| .letOp 12 (.scalar .i64) .copy [x] finish))
+
+#guard scalarized (fixture entry) (branches (.jmp 9 [4,2]) (.jmp 9 [1,5]))
+
+-- Like Flag, the last field is written first. The offset and setter results
+-- disappear, but the arm-local literal bindings preceding the allocation stay.
+private def zeros (k : Code) : Code :=
+  .letLit 14 (.scalar .i64) (.word .i64 0) <| .letLit 15 (.scalar .i32) (.word .i32 0) k
+
+private def setters (reordered : Bool) (off : BitVec 64 := 8) (src : VarId := 5)
+    (lowOff : BitVec 64 := 0) : Code :=
+  let high := fun (k : Code) => Code.letLit 16 (.scalar .i32) (.word .i32 off) <|
+    .call 17 .unit "lean_native_rt_ctor_set_uint32" [7,16,src] k
+  let low := fun (k : Code) => Code.letLit 18 (.scalar .i32) (.word .i32 lowOff) <|
+    .call 19 .unit "lean_native_rt_ctor_set_uint64" [7,18,1] k
+  zeros <| .alloc 7 0 [] [(14,.i64),(15,.i32)] <|
+    if reordered then low (high (.jmp 9 [7])) else high (low (.jmp 9 [7]))
+
+-- Jump arguments follow the layout, not the order of writes.
+#guard [false, true].all fun reordered =>
+  scalarized (fixture (branches leftAlloc (setters reordered)))
+    (branches (.jmp 9 [4,2]) (zeros (.jmp 9 [1,5])))
+
+private def unchanged (m : Module) : Bool :=
+  (ScalarJoinArgs.factorModule m).decls == m.decls && (ScalarJoinArgs.runModule m).decls == m.decls
+
+private def rejectRight (right : Code) : Bool := unchanged (fixture (branches leftAlloc right))
+
+-- One unsupported predecessor must veto the whole rewrite, including the good arm.
+#guard
+  let m := fixture (branches leftAlloc (.jmp 9 [8]))
+  let d := m.decls.head!
+  unchanged { m with decls := [{ d with params := d.params ++ [{ id := 8, ty := .obj }] }] }
+#guard rejectRight (.alloc 7 1 [] [(1,.i64),(5,.i32)] (.jmp 9 [7]))
+#guard rejectRight (.alloc 7 0 [] [(5,.i32),(1,.i64)] (.jmp 9 [7]))
+#guard rejectRight (.alloc 7 0 [] [(5,.i64),(5,.i32)] (.jmp 9 [7])) -- wrong source type
+#guard rejectRight (.alloc 7 0 [] [(4,.i64),(5,.i32)] (.jmp 9 [7])) -- other arm's local
+#guard rejectRight (.alloc 7 0 [] [(1,.i64),(5,.i32)] (.jmp 9 [7,7]))
+#guard rejectRight (.alloc 7 0 [] [(1,.i64),(5,.i32)] (.jmp 8 [7]))
+#guard rejectRight (setters false 0 (lowOff := 8)) -- swapped field offsets
+#guard rejectRight (setters true 0) -- both writes target offset zero
+#guard rejectRight (setters false 4)
+#guard rejectRight (setters false 8 1)
+#guard rejectRight (.alloc 6 0 [] [(1,.i64),(5,.i32)] (.jmp 9 [6])) -- duplicate binder
+#guard unchanged (fixture entry consume true)
+#guard unchanged (fixture entry (reads (.rcDec 10 1 (.ret 4)))) -- not in the captured environment
+#guard rejectRight (.alloc 7 0 [] [(1,.i64),(5,.i32)] <|
+  .letOp 20 .obj .copy [7] (.jmp 9 [20]))
+#guard rejectRight (zeros <| .alloc 7 0 [] [(14,.i64),(15,.i32)] <|
+  .letLit 16 (.scalar .i32) (.word .i32 8) <|
+  .call 17 .unit "lean_native_rt_ctor_set_uint32" [7,16,5] (.jmp 9 [7]))
+#guard unchanged (fixture entry (.letOp 20 (.scalar .i32) (.projScalar 4 .i32) [10] consume))
+#guard unchanged (fixture entry (reads finish))
+#guard unchanged (fixture entry (reads (.rcDec 10 2 finish)))
+#guard unchanged (fixture entry (.letOp 20 .obj .copy [10] <| reads <| .rcDec 10 1 <|
+  .call 21 .unit "escape" [20] finish))
+#guard unchanged (fixture entry (reads (.rcDec 10 1 (.call 20 .unit "escape" [10] finish))))
+
+end ScalarJoin
+
 -- The first unbox exposes aliases of the two boxes. Only the second round
 -- can forward their payloads and delete all three allocations.
 private def nestedPair : Decl := {
@@ -342,7 +440,7 @@ private def nestedPair : Decl := {
 #guard
   let (mOpt, receipts) := Transform.optimizeModule sampleMod
   receipts.map (·.passName) == (["inline-cases", "copy-forward", "fold-scalar-init",
-    "unbox-scalar-tuple", "copy-forward", "unbox-scalar-tuple", "perceus-reuse", "word-peephole",
+    "scalar-join-args", "unbox-scalar-tuple", "copy-forward", "unbox-scalar-tuple", "perceus-reuse", "word-peephole",
     "nat-countdown-spec"].flatMap fun n => [n,n]) &&
   match mOpt.findDecl? "caller_box_cases" with
   | some d =>

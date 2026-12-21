@@ -84,7 +84,7 @@ def program():
     return data
 
 
-TREE = '5fad2c7b8051c7a27d19bc37c6c0feed1e8f1b9cb91387f1573deb551d7ec043'
+TREE = '7a0e5bea715b5f56a3c7ead28ba187f87d73ac81a77cc6b382338db960d9fd4b'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
@@ -254,7 +254,7 @@ EDGES = [
      'lcnf_pipeline_emit_llvm_sim_fn, inc64_lcnf_emitted_end_to_end', 'frontend', 'critical',
      'Connect ingest_sound_final to production-ingested SipRound declarations and widen the conforming fragment.'),
     ('opt', ['ingest'], PIPE, 'optimizeModuleCore', 'LNIR0 / OmniEval', 'optimized LNIR0 / OmniEval',
-     'ExtRename, ExtNorm, InitOK (setter law or unchanged stage), ExtOwnSig, ExternDet, pipeOwnOK, pipeOwnAdm and ObsClosed',
+     'ExtRename, ExtNorm, InitOK (setter law or unchanged initializer composition), ExtOwnSig, ExternDet, pipeOwnOK, pipeOwnAdm and ObsClosed',
      'Pure-kernel optimizeModule_modRefinesOn_own instantiated on sipRoundRawModule', 'kernel', 'high',
      'Generalize automatic pipeOwnAdm discharge beyond scalar and 2-cell boxed entries.'),
     ('cone', ['opt'], DRIVER, 'closeNativeCone', 'optimized LNIR0 / OmniEval', 'selected LNIR0',
@@ -627,11 +627,12 @@ def report(artifact_receipt: dict | None = None):
             *(nodes[p]['trust_dependencies'] for p in node['upstream'])))
 
     pipeline = (ROOT / 'LeanNative/Transform/Pipeline.lean').read_text(encoding='utf-8')
-    passes = re.findall(r'name := "([^"]+)", runModule := (\w+\.runModule)', pipeline)
+    passes = re.findall(r'name := "([^"]+)", runModule := (\w+\.(?:runModule|factorModule))', pipeline)
     if passes != [
         ('inline-cases', 'InlineCases.runModule'),
         ('copy-forward', 'CopyForward.runModule'),
         ('fold-scalar-init', 'FoldScalarInit.runModule'),
+        ('scalar-join-args', 'ScalarJoinArgs.factorModule'),
         ('unbox-scalar-tuple', 'UnboxScalarTuple.runModule'),
         ('copy-forward', 'CopyForward.runModule'),
         ('unbox-scalar-tuple', 'UnboxScalarTuple.runModule'),
