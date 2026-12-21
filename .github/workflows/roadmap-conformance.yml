@@ -31,7 +31,7 @@ permissions:
 
 concurrency:
   group: lean-native-conformance-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   TURBO_LEAN_REMOTE_CACHE: ""
