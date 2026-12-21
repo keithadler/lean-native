@@ -1,0 +1,60 @@
+{
+  "schema": "lean-native.workload.v1",
+  "id": "WL-NUM-HOTPOLY-STEADY",
+  "name": "Steady-state hot-cone numeric loop (hotStep/hotCone, startup split)",
+  "domain": "numeric",
+  "status": "active",
+  "description": "Second identity for the canonical hot cone. `hotStep`, `hotCone`, and `runLoop` match `benchmarks/HotPolyBenchmark.lean` (2,000,000 iterations, digest 10211761356198449153). `main` adds a clock-dependent `bump` of 0 before `runLoop`, so `lean -c` cannot hoist the loop out of the timed window. The fixture prints `<work_units> <error_count> <digest> <steady_ns> 0`. The harness sets `startup_ns = max(0, wall_ns - steady_ns)` and gates on steady-state nanoseconds only. Whole-process wall time and that startup are reported separately and never substituted. Each of the N >= 11 rounds runs one A/A pair and one alternating A/B pair. Reference and candidate are both `-O2` with `--lto=off` (`lake-llvm` vs `hybrid`). This record does not replace `WL-NUM-HOTPOLY` and does not authorize a `BENCH-*` receipt until a measured run is committed.",
+  "inputs": {
+    "source": "benchmarks/HotPolySteadyStateBenchmark.lean",
+    "generator": "deterministic constant seed acc=1, k=0x9E3779B97F4A7C15, iters=2000000; main adds clock-dependent bump 0 before runLoop; harness startup_ns = max(0, wall_ns - steady_ns)",
+    "pinned": false
+  },
+  "protocol": {
+    "warmup_runs": 1,
+    "aa_runs": 11,
+    "ab_runs": 11,
+    "interleaved": true,
+    "min_runs_per_gate": 11,
+    "timeout_seconds": 900
+  },
+  "correctness": {
+    "work_units": 2000000,
+    "digest": 10211761356198449153,
+    "error_count_must_be_zero": true,
+    "reference_kernel": "matched -O2 --lto=off lake-llvm reference vs hybrid candidate; gate on steady-state ns (benchmarks/hotpoly_v2_bench.py), legacy Optimize.lean benchmarkGate untouched"
+  },
+  "hardware_targets": [
+    "x86_64"
+  ],
+  "expected_metrics": [
+    "wall_time_ns",
+    "work_units",
+    "digest"
+  ],
+  "workload_frequency_hypothesis": {
+    "score_1_5": 4,
+    "rationale": "Steady-state split of the canonical optimize fixture so startup (about half of the legacy whole-process sample) cannot decide the gate. Synthetic, not drawn from downstream code. Does not retire WL-NUM-HOTPOLY."
+  },
+  "owner_paths": {
+    "allowed": [
+      "benchmarks/HotPolySteadyStateBenchmark.lean",
+      "benchmarks/hotpoly_v2_bench.py",
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/HotPolyBenchmark.lean",
+      "benchmarks/lab/**",
+      "LeanNative/**",
+      ".github/**",
+      "scripts/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "lake build lean-native",
+      "python3 -B benchmarks/hotpoly_v2_bench.py --self-test",
+      "python3 -B benchmarks/hotpoly_v2_bench.py --runs 11"
+    ]
+  }
+}
