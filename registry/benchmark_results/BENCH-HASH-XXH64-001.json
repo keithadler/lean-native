@@ -47,7 +47,7 @@
     "passed": true
   },
   "evidence": {
-    "source": "benchmarks/Wave3Dogfood/receipts.json",
+    "source": "3eeedc9161bb54eb406da90c01e60b649696ec79:benchmarks/Wave3Dogfood/receipts.json",
     "receipt": "BENCH-HASH-XXH64-001",
     "base_commit": "95f5ca9608d0d9904e58d7c761e6820519228bcc"
   },

@@ -12,7 +12,7 @@
     "base_commit": "95f5ca9608d0d9904e58d7c761e6820519228bcc",
     "pr": "https://github.com/Th0rgal/lean-native/pull/43",
     "evidence": [
-      "benchmarks/Wave3Dogfood/receipts.json",
+      "3eeedc9161bb54eb406da90c01e60b649696ec79:benchmarks/Wave3Dogfood/receipts.json",
       "benchmarks/Wave3Dogfood/JsonTape.lean"
     ],
     "kernel": "LeanSys.Codec.JsonTape.indexJsonObject parameterized over the quoted-string scanner (indexJsonObjectWith) + scanQuotedString",

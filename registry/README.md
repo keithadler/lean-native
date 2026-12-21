@@ -63,9 +63,11 @@ python3 registry/validate_registry.py --check-index
 ## Evidence policy
 
 - A record is only `measured: true` when a committed receipt exists. The three Wave 3 dogfood
-  receipts come from `benchmarks/Wave3Dogfood/receipts.json` at base commit
-  `95f5ca9608d0d9904e58d7c761e6820519228bcc` (Intel i7-7700, Lean 4.36.0, clang 23.1.1, Linux
-  6.8.0-147); they were **not re-run** while authoring this registry.
+  receipts come from
+  `3eeedc9161bb54eb406da90c01e60b649696ec79:benchmarks/Wave3Dogfood/receipts.json`
+  (base commit `95f5ca9608d0d9904e58d7c761e6820519228bcc`, Intel i7-7700, Lean 4.36.0, clang 23.1.1,
+  Linux 6.8.0-147); they were **not re-run** while authoring this registry. The live
+  `benchmarks/Wave3Dogfood/receipts.json` is a later measurement and does not contain those numbers.
 - Default LNIR0 pass records (`OPT-PASS-*`) and the landing/guard records carry proofs but no
   isolated timing measurement; that gap is stated in each record and in the linked tasks.
 - Coverage numbers (`axiom_audit_pure_theorem_count: 1974`, `source_inventory_sha256`, the
