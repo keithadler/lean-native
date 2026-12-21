@@ -41,6 +41,28 @@ Every theorem counted toward `lean-native` verification must satisfy:
 
 ---
 
+### Stage C1: closed UInt64 square/add jobs
+
+`Driver.ParallelPool.emitModule` is an explicit staging API for hybrid
+`build-exe --enable-dataflow`. It consumes `lowerChecked` multicore descriptors
+after schedule legality and hardware checks. `bounds_spec` derives ordered
+coverage from `chunkCoverage` and requires pairwise non-overlap. Only a closed
+square/add plan is constructed; any capture, including mutable heap or a borrowed
+slice, excludes dispatch. Adjacent ranges share one scalar cut. The seed is
+added once outside the zero-based reduction (`chunkFold`, `foldSeed`). These
+are single-threaded L2 obligations. Source generation and execution of those
+cuts by C have differential evidence only (L1), with no C-to-Lean refinement.
+
+The POSIX OS, `sysconf`, pthread create/join and C11 memory model are trusted.
+A CAS leases at most 16 slots including slot zero on the caller. Workers release
+their results into disjoint slots; the caller joins, acquires and combines in
+index order. No Lean pointers cross the boundary. Rejected schedules omit the
+call; busy or nested teams, insufficient online CPUs, partial creation (after
+joining the started subset), and missing publication return zero. The same
+thread replays the sequential LNIR0 loop on zero, including a true modular zero.
+`ParallelPoolTests` checks both the raw publication protocol and linked results.
+Automatic selection in the default driver and GPU dispatch are separate work.
+
 ## 3. Target Hardware Assurance Matrix (`G3`)
 
 For every target backend, `observatory/collect_observatory.py` *(active `M1` Observatory track in `ROADMAP.md` Section 1)* and `registry/coverage/` track **eight distinct assurance dimensions**: simulator pass or instruction-subset membership is never conflated with verified hardware execution:

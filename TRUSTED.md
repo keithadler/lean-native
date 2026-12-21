@@ -24,9 +24,9 @@ host CPU hardware.
 
 ## Native C runtime shim
 
-### `lean.h` ABI forwarding shim
+### `lean.h` ABI forwarding shim and Stage C1 scalar pool
 
-`runtime/lean_native_rt.c`, 380 lines
+`runtime/lean_native_rt.c`, 443 lines
 
 - **Does:** Exports 165 non-inline C symbols (`lean_native_rt_*`) in 1-to-1 bijection with
   `LeanNative/Backend/RuntimeAbi.lean` forwarding `static inline` helpers from Lean 4's `<lean/lean.h>`
@@ -62,6 +62,22 @@ host CPU hardware.
     delegate to `libleanshared`; linked allocation and recursive `lean_del_object` remain trusted.
 - **Not tested:** Concurrent multi-threaded `m_rc < 0` (`MT`) atomic reference-count transitions
   inside `OmniEval`, which models single-threaded positive reference counts (`rc ≥ 1`).
+
+**Scalar pool (same runtime file).**
+
+`ln_pool_sumsq` is a separate hybrid project entry, outside the 165 lean.h
+forwarders. Trust its 17 UInt64 arguments (n, W and 15 padded interior cuts),
+its unsigned square/add loop and ordered slot reduction at L1 only. Trust POSIX
+`pthread_create`/`pthread_join`, the OS online CPU count and scheduler, and C11
+atomics: one CAS reserves the team including the caller, each worker publishes
+its own result with release, and the caller acquires after joining. A failed
+join aborts because stack ownership cannot safely be recovered. An unavailable
+team, including nested entry, returns zero for inline sequential replay.
+
+Workers receive only C stack slots, never `lean_object*`, shared mutable heap
+objects or borrowed `ByteArray` slices. Future buffer support requires parent
+`lean_inc_ref` before dispatch, strictly read-only `const` views, no worker RC
+and parent `lean_dec_ref` only after all joins. No shared RC proof is assumed.
 
 ## Compiler CLI driver
 

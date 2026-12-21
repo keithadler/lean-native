@@ -27,6 +27,7 @@ import LeanNative.Tests.WaveNext3PerceusSpecLock
 import LeanNative.Tests.WaveNext5SPIRVTilesDSLSpecLock
 import LeanNative.Tests.Wave4DagOptTests
 import LeanNative.Tests.G10DataflowAutoParSpecLock
+import LeanNative.Tests.ParallelPoolTests
 import LeanNative.Tests.PPFusionTests
 import LeanNative.Tests.G10ProgressiveAutoParSpecLock
 import LeanNative.Tests.WordPeepholeExtTests

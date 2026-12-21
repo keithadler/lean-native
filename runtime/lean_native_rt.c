@@ -1,5 +1,9 @@
 /* lean_native_rt.c: Closed 1-to-1 C-ABI shim library for LeanNative (synced with RuntimeAbi.lean). */
 #include <lean/lean.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 /* `libleanshared` exports with no `lean.h` prototype (signatures as `EmitC` declares them). */
 LEAN_EXPORT lean_object* lean_byte_array_copy_slice(lean_object*, lean_object*, lean_object*, lean_object*, lean_object*, uint8_t);
@@ -375,6 +379,65 @@ LEAN_EXPORT uint8_t lean_native_rt_uint8_shift_left(uint8_t a0, uint8_t a1) { re
 LEAN_EXPORT uint8_t lean_native_rt_uint8_shift_right(uint8_t a0, uint8_t a1) { return lean_uint8_shift_right(a0, a1); }
 LEAN_EXPORT uint16_t lean_native_rt_uint8_to_uint16(uint8_t a0) { return lean_uint8_to_uint16(a0); }
 LEAN_EXPORT uint32_t lean_native_rt_uint8_to_uint32(uint8_t a0) { return lean_uint8_to_uint32(a0); }
+
+/* Hybrid scalar entry, separate from the lean.h shim table. Adjacent chunks
+   share one endpoint; the compiler supplies every cut, including the final n.
+   Zero requests inline sequential replay by the caller (also safe on a real
+   zero sum). No callbacks, Lean objects or worker-side allocation. */
+enum { LN_POOL_CAP = 16 };
+static atomic_uint ln_pool_active;
+typedef struct {
+    uint64_t lo, hi, result;
+    atomic_uint ready;
+} ln_pool_slot;
+
+static void *ln_pool_worker(void *arg) {
+    ln_pool_slot *slot = arg;
+    uint64_t sum = 0;
+    for (uint64_t i = slot->lo; i < slot->hi; ++i) sum += i * i;
+    slot->result = sum;
+    atomic_store_explicit(&slot->ready, 1, memory_order_release);
+    return NULL;
+}
+
+uint64_t ln_pool_sumsq(uint64_t n, uint64_t w,
+    uint64_t b1, uint64_t b2, uint64_t b3, uint64_t b4, uint64_t b5,
+    uint64_t b6, uint64_t b7, uint64_t b8, uint64_t b9, uint64_t b10,
+    uint64_t b11, uint64_t b12, uint64_t b13, uint64_t b14, uint64_t b15) {
+    if (w < 2 || w > LN_POOL_CAP) return 0;
+    long hw = sysconf(_SC_NPROCESSORS_ONLN);
+    if (hw < (long)w) return 0;
+    uint64_t edges[LN_POOL_CAP + 1] = {0, b1, b2, b3, b4, b5, b6, b7, b8,
+        b9, b10, b11, b12, b13, b14, b15, n};
+    edges[w] = n;
+    ln_pool_slot slots[LN_POOL_CAP];
+    for (unsigned i = 0; i < w; ++i) {
+        if (edges[i] >= edges[i + 1]) return 0;
+        slots[i].lo = edges[i];
+        slots[i].hi = edges[i + 1];
+        atomic_init(&slots[i].ready, 0);
+    }
+
+    unsigned idle = 0;
+    if (!atomic_compare_exchange_strong(&ln_pool_active, &idle, (unsigned)w)) return 0;
+    pthread_t threads[LN_POOL_CAP];
+    unsigned started = 1;
+    for (; started < w; ++started)
+        if (pthread_create(&threads[started], NULL, ln_pool_worker, &slots[started])) break;
+    if (started == w) ln_pool_worker(&slots[0]);
+    /* Never unwind a stack slot still owned by a worker, even on partial spawn. */
+    for (unsigned i = 1; i < started; ++i)
+        if (pthread_join(threads[i], NULL)) abort();
+    atomic_store_explicit(&ln_pool_active, 0, memory_order_release);
+    if (started != w) return 0;
+
+    uint64_t sum = 0;
+    for (unsigned i = 0; i < w; ++i) {
+        if (!atomic_load_explicit(&slots[i].ready, memory_order_acquire)) return 0;
+        sum += slots[i].result;
+    }
+    return sum;
+}
 #ifdef __cplusplus
 }
 #endif

@@ -895,7 +895,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "fd9cad08f9100712923762f9c9f4588df02fcfa9b41b58f4a51e32ea5299c2ca",
+  "continuity_tree_sha256": "94a48f2efeb8ca8466ecd3305fb79e0f55d97ed0d61ff4b3445cc2b1abecca77",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1863,7 +1863,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "8cfc7cb3231563948d1a539ef76400fa3ae24b06ea05a4e734be7b1e00605ea0",
+  "evidence_tree_sha256": "34bbbf15274078b14025bbf17d8267498c98c4c1e44c13904f6d5b60b2134cf3",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2044,7 +2044,7 @@
       }
     ]
   },
-  "git_revision": "b651c770432e9195c7c03ff454825417e6b9975a",
+  "git_revision": "eeb3f7c9fa82c3d9012e6d54057474e2821851ac",
   "hardware_targets": {
     "auto_bumped_cells": [
       "amdgpu.compiles",
@@ -3011,7 +3011,7 @@
     },
     "trusted_file_entries": [
       {
-        "lines": 380,
+        "lines": 443,
         "path": "runtime/lean_native_rt.c"
       },
       {
@@ -3041,7 +3041,7 @@
       "Compiler CLI driver"
     ],
     "trusted_subsections": [
-      "`lean.h` ABI forwarding shim",
+      "`lean.h` ABI forwarding shim and Stage C1 scalar pool",
       "Initializer execution for frontend elaboration",
       "Nullary constant reads and project FFI calls",
       "Fail-closed extern ingestion regression",
