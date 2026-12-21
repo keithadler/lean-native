@@ -84,6 +84,15 @@ lean_lib «LeanNativeRoadmap» where
   roots := #[`LeanNative.Roadmap]
   globs := #[.one `LeanNative.Roadmap, .submodules `LeanNative.Roadmap]
   leanOptions := #[⟨`warningAsError, true⟩, ⟨`autoImplicit, false⟩]
+
+/-- Opt-in Lane A compositional entry-to-return proofs over the Joined61 model
+    (`lake build LeanNativeEntryToReturn`). Not a default target and imported by no `LeanNative`
+    module, so the Tier-0 `LeanNative` library and the `lean-native` executable link none of it. -/
+lean_lib «LeanNativeEntryToReturn» where
+  roots := #[`LeanNative.EntryToReturn]
+  globs := #[.one `LeanNative.EntryToReturn, .submodules `LeanNative.EntryToReturn]
+  leanOptions := #[⟨`warningAsError, true⟩, ⟨`autoImplicit, false⟩]
+
 /-- The recorded dogfood receipt, tracked so that editing it rebuilds `Wave3Dogfood.ReceiptGate`'s
     `#verify_wave3_receipt` checks. -/
 input_file wave3DogfoodReceipts where
