@@ -38,6 +38,7 @@
       "Dataflow.chunkFold": 1,
       "Dataflow.chunkedSound": 1,
       "Dataflow.chunkedUserSound": 1,
+      "Dataflow.code_bne_self": 1,
       "Dataflow.droppedKTile_refuted": 1,
       "Dataflow.foldHom": 1,
       "Dataflow.foldSeed": 1,
@@ -60,6 +61,12 @@
       "Dataflow.tryCheckedDataflow_fallback": 1,
       "Dataflow.tryCheckedDataflow_sound": 1,
       "Dataflow.twoPhaseSound": 1,
+      "Dataflow.wireCheckedDataflowModule_decl_sound": 1,
+      "Dataflow.wireCheckedDataflowModule_decls_length": 1,
+      "Dataflow.wireCheckedDataflowModule_empty_cands": 1,
+      "Dataflow.wireCheckedDataflowModule_fallback_preserves": 1,
+      "Dataflow.wireCheckedDataflowModule_stats_bound": 1,
+      "Dataflow.wireCheckedDataflowModule_unguarded_mutant_refuted": 1,
       "Dataflow.xorLaw": 1,
       "GPU.DSL": 2,
       "GPU.Tile": 46,
@@ -867,8 +874,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2366,
-    "pure_kernel_theorem_unique": 2366,
+    "pure_kernel_theorem_entries": 2373,
+    "pure_kernel_theorem_unique": 2373,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -888,7 +895,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "66d856b4fb68586e4f0ca8d1b3f416e78d6ee1d00330e6c5831871451541db40",
+  "continuity_tree_sha256": "3dfb0fbcdfe6d35c569b329d11023cd9f73565d53f51307c1cc940a9baa1d7e5",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1856,7 +1863,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "533ac0a112302acecfc5da517ddb62dcb9a86ee03e07603e0c365ed1cc3a6763",
+  "evidence_tree_sha256": "8be3b2d7616c16a07d15d7a2c39604cd1d83902eafdb15547f806a630f899556",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2037,7 +2044,7 @@
       }
     ]
   },
-  "git_revision": "7ffcb33c348599c01ca0547afbde410dcbd7e247",
+  "git_revision": "7fdcce7643f8ba7a1474b2b519fe866b82ec5ceb",
   "hardware_targets": {
     "auto_bumped_cells": [
       "amdgpu.compiles",
