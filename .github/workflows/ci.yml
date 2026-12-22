@@ -257,8 +257,10 @@ jobs:
             export CCACHE_MAXSIZE=1G
             "$CCACHE_BIN" -z || true
           fi
-          # Cap turbo-lean parallel job memory against CommitLimit/MemAvailable on 4 GiB auto-scaled microVMs,
-          # never raising BUDGET_MB above the runner's actual CommitLimit/MemAvailable envelope.
+          # Cap turbo-lean parallel job memory against CommitLimit/MemAvailable.
+          # A single heavy proof module already peaks near 6.4 GiB RSS, so 10-13 GiB
+          # runners must stay single-job even when CommitLimit is at or above 9000 MiB.
+          # Never raise BUDGET_MB above the runner's actual CommitLimit/MemAvailable envelope.
           COMMIT_MB=$(awk '/^CommitLimit:/ {v=int($2/1024)} END {print v+0}' /proc/meminfo)
           AVAIL_MB=$(awk '/^MemAvailable:/ {v=int($2/1024)} END {print v+0}' /proc/meminfo)
           ENV_MB=$(( COMMIT_MB < AVAIL_MB ? COMMIT_MB : AVAIL_MB ))
@@ -266,12 +268,19 @@ jobs:
             echo "::error::Runner memory envelope (${ENV_MB} MiB) is below the 1000 MiB minimum required for Lean compilation"
             exit 1
           fi
-          BUDGET_MB=$(( ENV_MB * 80 / 100 ))
-          THREADS=2; EXTRA_ENV=()
-          if [ "$COMMIT_MB" -gt 0 ] && [ "$COMMIT_MB" -lt 9000 ]; then
+          LOW_MEM_ENV=(TURBO_LEAN_JOBS=1 TURBO_LEAN_LOW_MEMORY=1 TURBO_LEAN_MAX_ZYGOTE_PROCESSES=0 LEAN_STACK_SIZE_KB=16384 MIMALLOC_ARENA_RESERVE=16MiB RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=1)
+          if [ "$ENV_MB" -ge 14000 ]; then
+            BUDGET_MB=$(( ENV_MB * 80 / 100 ))
+            THREADS=2
+            EXTRA_ENV=()
+          elif { [ "$COMMIT_MB" -gt 0 ] && [ "$COMMIT_MB" -lt 9000 ]; } || [ "$ENV_MB" -lt 9000 ]; then
             BUDGET_MB=$(( ENV_MB * 65 / 100 ))
             THREADS=1
-            EXTRA_ENV=(TURBO_LEAN_JOBS=1 TURBO_LEAN_LOW_MEMORY=1 TURBO_LEAN_MAX_ZYGOTE_PROCESSES=0 LEAN_STACK_SIZE_KB=16384 MIMALLOC_ARENA_RESERVE=16MiB RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=1)
+            EXTRA_ENV=("${LOW_MEM_ENV[@]}")
+          elif [ "$ENV_MB" -lt 14000 ]; then
+            BUDGET_MB=$(( ENV_MB * 75 / 100 ))
+            THREADS=1
+            EXTRA_ENV=("${LOW_MEM_ENV[@]}")
           fi
           echo "turbo-lean memory governor: ENV_MB=${ENV_MB} BUDGET_MB=${BUDGET_MB} LEAN_NUM_THREADS=${THREADS} EXTRA_ENV=${EXTRA_ENV[*]:-none}"
           env "${EXTRA_ENV[@]}" LEAN_NUM_THREADS="$THREADS" \
