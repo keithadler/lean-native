@@ -1,4 +1,5 @@
 import LeanNative.Proofs.Lowering.ObjPipe
+import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
 
 /-!
 # Track B (object lowering 28/n): non-vacuity of `pipeline_lower_sim_fn_obj_mem`
@@ -26,10 +27,70 @@ def swzB : Decl := { name := "l___private_JsonTape_0__Wave3Dogfood_Json_swarZero
 
 def swzMod : Module := { moduleName := "JsonTape.swz", decls := [swzD, swzB] }
 
+/-- `swzB` after the default pipeline: the callee is inlined. -/
+private def swzOptB : Decl := { swzB with body :=
+  (.letOp 1 (.scalar .i64) (.projScalar 0 .i64) [0] (.rcDec 0 1
+  (.letLit 6 (.scalar .i64) (.word .i64 0x0101010101010101#64)
+  (.letOp 7 (.scalar .i64) (.sub .i64) [1, 6] (.letOp 8 (.scalar .i64) (.not .i64) [1]
+  (.letOp 9 (.scalar .i64) (.band .i64) [7, 8]
+  (.letLit 10 (.scalar .i64) (.word .i64 0x8080808080808080#64)
+  (.letOp 11 (.scalar .i64) (.band .i64) [9, 10] (.alloc 3 0 [] [(11, .i64)] (.ret 3)))))))))) }
+
+private def swzOpt : Module := { swzMod with decls := [swzD, swzOptB] }
+
+/-- The LLVM module of the optimized wrapper. -/
+private def swzLL : LLVMModule :=
+  { dataLayout := "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+    triple := "x86_64-unknown-linux-gnu"
+    globals := []
+    externs :=
+      [ { name := "lean_native_rt_ctor_get_uint64", retTy := .int .i64, paramTys := [.ptr 0, .int .i32] }
+      , { name := "lean_native_rt_dec", retTy := .void, paramTys := [.ptr 0] }
+      , { name := "lean_native_rt_alloc_ctor", retTy := .ptr 0, paramTys := [.int .i32, .int .i32, .int .i32] }
+      , { name := "lean_native_rt_ctor_set_uint64", retTy := .void, paramTys := [.ptr 0, .int .i32, .int .i64] } ]
+    fns := [ { name := swzB.name, retTy := .ptr 0, params := [{ name := "v0_0", ty := .ptr 0 }], blocks := [
+      { label := "entry"
+        body :=
+          [ .call (some "v1_1") (.int .i64) "lean_native_rt_ctor_get_uint64"
+              [(.ptr 0, .reg "v0_0"), (.int .i32, .constInt .i32 0#32)]
+          , .call none .void "lean_native_rt_dec" [(.ptr 0, .reg "v0_0")]
+          , .sub "v7_2" .none .i64 (.reg "v1_1") (.constInt .i64 0x0101010101010101#64)
+          , .xor "v8_3" .i64 (.reg "v1_1") (.constInt .i64 0xffffffffffffffff#64)
+          , .and_ "v9_4" .i64 (.reg "v7_2") (.reg "v8_3")
+          , .and_ "v11_5" .i64 (.reg "v9_4") (.constInt .i64 0x8080808080808080#64)
+          , .call (some "v3_6") (.ptr 0) "lean_native_rt_alloc_ctor"
+              [(.int .i32, .constInt .i32 0#32), (.int .i32, .constInt .i32 0#32), (.int .i32, .constInt .i32 8#32)]
+          , .call none .void "lean_native_rt_ctor_set_uint64"
+              [(.ptr 0, .reg "v3_6"), (.int .i32, .constInt .i32 0#32), (.int .i64, .reg "v11_5")] ]
+        term := .ret (some (.ptr 0, .reg "v3_6")) } ] } ] }
+
+private theorem swzLL_wellFormed : WellFormed swzLL := by
+  simp only [WellFormed, swzLL, WellFormedExtern, KnownExtAttrs, WellFormedFn, WellFormedParam, WellFormedBlock,
+    WellFormedInstr, WellFormedTerm, WellFormedOp, WellFormedRawOp, KnownCallExtAttrs, List.forall_mem_cons,
+    and_true, true_and]
+  repeat' apply And.intro
+  all_goals first
+    | (unfold ValidIdent; decide +kernel)
+    | (unfold ValidHeaderStr; decide +kernel)
+    | decide +kernel
+    | simp
+
+/-- Stated for variables so that checking it never runs the printer or the parser. -/
+private theorem lowerModuleChecked_of_wellFormed {m : Module} {ll : LLVMModule} (ha : assembleModule m = some ll)
+    (hw : WellFormed ll) : lowerModuleChecked m = some ll := by
+  simp [lowerModuleChecked, ha, verifyModuleRoundtrip, ppModule_roundtrip ll hw]
+
+set_option maxRecDepth 65536 in
+private theorem swz_lowerModuleChecked : lowerModuleChecked (subOf swzOpt [swzB.name]) = some swzLL :=
+  lowerModuleChecked_of_wellFormed (by rfl) swzLL_wellFormed
+
 set_option maxRecDepth 65536 in
 theorem swz_pipeLowerFnObjOK :
     pipeLowerFnObjOK (fun _ _ => ([], false)) swzMod [swzD.name, swzB.name] swzB.name = true := by
-  unfold pipeLowerFnObjOK; rw [← optimizeModuleCore_eq]; decide +kernel
+  have hopt : (optimizeModule swzMod).1 = swzOpt := by rw [← optimizeModuleCore_eq]; rfl
+  have hclose : closeOver swzB.name swzOpt = [swzB.name] := by decide +kernel
+  simp only [pipeLowerFnObjOK, hopt, hclose, swz_lowerModuleChecked]
+  decide +kernel
 
 /-- `allocBudget` is small on the fragment, so the room hypothesis is checkable without knowing the
     optimized body. -/
