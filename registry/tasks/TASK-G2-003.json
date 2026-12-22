@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G2-003",
   "title": "WordPeephole associative and sub-cancellation rewrites",
-  "status": "done",
+  "status": "open",
   "goal": "Extend `WordPeephole` with two-step `WordFact` cancellation and reassociation rules (`(x + c1) - c1 -> x`, `(x + c1) + c2 -> x + (c1 + c2)`, `(x &&& m1) &&& m2 -> x &&& (m1 &&& m2)` across all `ScalarTy` widths), each proved as a simulation step in the normalized-oracle model.",
   "contract": {
     "statement": "`wordPeephole_passSound` extends to the new rules: for every `ExtOracle` with `ExtNorm`, `ModRefines` on the pass output; every new rule preserves the word fact invariant and is covered by the step simulation; `wordPeephole_not_passSound_unnormalized` still refutes the unnormalized oracle.",
@@ -53,7 +53,7 @@
       "lake env lean LeanNative/Proofs/Passes/WordPeepholePass.lean"
     ]
   },
-  "independent_consumer_check": "a consumer replays WL-NUM-HOTPOLY and WL-HASH-XXH64 differential runs and checks the new rules fire on HotPoly (no change in digest/errCount) and the A/B gate on WL-HASH-XXH64",
+  "independent_consumer_check": "a consumer replays WL-NUM-HOTPOLY and WL-HASH-XXH64 differential runs and checks the new rules fire on HotPoly (no change in digest/errCount) and the A/B gate on WL-HASH-XXH64. Recheck of #347: reopened because committed evidence does not meet the benchmark protocol (N >= 11 interleaved A/B pairs plus 11 A/A pairs on the listed workloads). The committed WL-NUM-HOTPOLY records under benchmarks/lab/results/ were measured at 15c3f5c, before the new rules landed in #296. The post-#296 HotPoly compile-time and RSS measurement cited for closure (#342) used five executable runs per variant, with no A/A record supplied, and the N = 11 HotPoly runtime gates reported there have no committed raw record. benchmarks/Wave3Dogfood/receipts.json measures stock-compiler @[csimp] replacements (OPT-CSIMP-DOGFOOD), not the WordPeephole pass, so no committed record measures the extended pass on any listed workload.",
   "acceptance": {
     "criteria": [
       "passSound re-proved with the new rules and registered in AxiomAudit by a separate minimal PR",

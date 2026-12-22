@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G5-008",
   "title": "Execution-weighted hot-cone coverage reporting",
-  "status": "done",
+  "status": "open",
   "goal": "Compute and report coverage as an execution-weighted hot-cone metric rather than a static theorem count: for each workload, list declaration identities, the denominator of hot cones, whether each passed an executable check, a kernel-checked theorem with discharged premises, an external assumption, or is an open obligation, with whole-module closure and hot-path weights reported separately.",
   "contract": {
     "statement": "For every listed workload a report pins source revision, workload and declaration identities; never adds stage percentages to estimate composition; distinguishes passed executable check, kernel-checked theorem, external assumption and open obligation per hot cone.",
@@ -55,7 +55,7 @@
       "python3 registry/validate_registry.py"
     ]
   },
-  "independent_consumer_check": "a consumer cross-checks the report's theorem identities against AxiomAudit and the continuity report's proof_gap_ledger, and verifies hot-cone weights sum to 1 per workload",
+  "independent_consumer_check": "a consumer cross-checks the report's theorem identities against AxiomAudit and the continuity report's proof_gap_ledger, and verifies hot-cone weights sum to 1 per workload. Recheck of #338: reopened because the WL-CRYPTO-SIPROUND record benchmarks/lab/results/WL-CRYPTO-SIPROUND.backend-hybrid.json has ab_gain_permille = 0 and gate_passed = false, while the benchmark protocol requires ab_gain_permille > 0; #338 did not mention this. The failed gate is that of the measured SIPROUND optimization, not a defect in the reporting code, and verification/continuity/hot_cone_coverage.py itself lists it as an open obligation (the runSipLoop cone). The other cited receipts were reported to meet the run counts. Whether this gain gate should apply to a reporting task is an open protocol question for a separate review.",
   "acceptance": {
     "criteria": [
       "report schema committed with revision/UUID-free identities",
