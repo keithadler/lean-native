@@ -164,9 +164,10 @@ def run (n : Nat) : List UInt64 :=
    hash (·.toUInt64) (alternating small words words),
    hash Float.toBits (floats small (words.map (1 / ·.toFloat)) (words.map (·.toFloat))), hb msg]
 
-end RewritePrograms
+/-- `scripts/check_rewrites.py` makes this the `main` of the program it builds. -/
+def entry (args : List String) : IO Unit := do
+  if let ["divisors", n] := args then return ← IO.println (divisorCount n.toNat!.toUInt64)
+  if let ["best32", n] := args then return ← IO.println (best32 (mixed n.toNat!))
+  for n in args.filterMap String.toNat? do IO.println s!"{n} {run n}"
 
-def main (args : List String) : IO Unit := do
-  if let ["divisors", n] := args then return ← IO.println (RewritePrograms.divisorCount n.toNat!.toUInt64)
-  if let ["best32", n] := args then return ← IO.println (RewritePrograms.best32 (RewritePrograms.mixed n.toNat!))
-  for n in args.filterMap String.toNat? do IO.println s!"{n} {RewritePrograms.run n}"
+end RewritePrograms

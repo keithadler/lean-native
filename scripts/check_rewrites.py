@@ -41,7 +41,8 @@ def best32(n):
     return best
 
 def build(out, *flags, env=None):
-    p = subprocess.run([EXE, "build-exe", SRC, "-o", out, "--backend=hybrid", "--lto=thin", *flags], cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})})
+    src = Path(f"{out}.lean"); src.write_text(SRC.read_text() + "\ndef main := RewritePrograms.entry\n")
+    p = subprocess.run([EXE, "build-exe", src, "-o", out, "--backend=hybrid", "--lto=thin", *flags], cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})})
     if p.returncode: sys.exit(f"build failed:\n{p.stdout[-2000:]}{p.stderr[-3000:]}")
     return set(re.findall(r"rewrite RewritePrograms\.(\w+):", p.stderr + p.stdout))
 
