@@ -1,6 +1,7 @@
 import Lean
 import LeanNative.Rewrite.Side
 import LeanNative.Rewrite.KeystreamRule
+import LeanNative.Rewrite.MaxSubarrayRule
 
 /-!
 # Automatic algorithm rewrites
@@ -16,15 +17,6 @@ Nothing here is trusted: the kernel checks `original = optimized` for every rewr
 
 namespace LeanNative.Rewrite.Engine
 open Lean Meta
-
-/-- Prove `goal` with the tactic `tac`, or fail. -/
-def prove (goal : Expr) (tac : MetaM Syntax) : MetaM Expr := do
-  let mvar ← mkFreshExprSyntheticOpaqueMVar goal
-  let (rest, _) ← Elab.runTactic mvar.mvarId! (← tac)
-  unless rest.isEmpty do throwError "side condition not proved: {goal}"
-  let pf ← instantiateMVars mvar
-  if pf.hasSorry || pf.hasExprMVar then throwError "side condition not proved: {goal}"
-  return pf
 
 /-- `fun i _ a => body` as `fun i a => body`, if the bound proof is unused. -/
 def dropIndexProof? (f : Expr) : MetaM (Option Expr) :=
@@ -49,7 +41,7 @@ def divisorFold : Rule where
     let some (_, _, rhs) := (← inferType pf).eq? | return none
     return some { expr := rhs, proof? := pf }
 
-def rules : List Rule := [divisorFold, keystream]
+def rules : List Rule := [divisorFold, keystream, maxSubarray]
 
 initialize registerTraceClass `lean_native.rewrite
 

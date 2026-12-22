@@ -882,7 +882,7 @@ def extractModuleInitSym (stockC : String) : String :=
 /-- The generated C of the rewrite library modules, next to the `.olean` files they were imported from. -/
 def rewriteLibraryC : IO (Array String) := do
   let mut out := #[]
-  for m in #["DivisorFold", "Word", "Keystream", "Side"] do
+  for m in #["DivisorFold", "Word", "Keystream", "MaxSubarray", "Side"] do
     let mut found := none
     for d in ← oleanSearchDirs do
       for root in [d, d / ".." / ".." / "ir"] do
