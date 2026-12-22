@@ -7,8 +7,7 @@ LeanNative/Roadmap/IR06Adler32.lean, then a fixed chunked driver is appended.
 The binary therefore executes IR-06's `join` / `summarize` / `finalize`, not
 `adler32Client`. The contract client is connected only by the kernel-checked
 bridge in LeanNative/Admission/Adler32Bridge.lean. This demo does not execute
-that client, does not claim multicore Adler-32, and does not claim
-`row4_gate_holds` or a fully proved closure.
+that client and does not claim `row4_gate_holds` or a fully proved closure.
 
 Checks, against Python zlib.adler32:
   1. hybrid build with --enable-dataflow: at module level the pass records
@@ -21,7 +20,11 @@ Checks, against Python zlib.adler32:
      --enable-dataflow. Each records the same module-level observation
      (dataflow_rewritten == 0, dataflow_fallback >= 1) and lists
      l_adler32Chunked in compiled_decls, and each is detected exactly on the
-     vectors where that mutation changes the digest.
+     vectors where that mutation changes the digest;
+  6. unless --sequential-only, relink the dataflow objects with a Linux pthread
+     driver. Distinct kernel TIDs attest to worker participation, not speedup
+     or simultaneous scheduling on different physical cores. The standalone
+     self-test uses a C model when the project driver is unavailable.
 """
 import argparse, ast, io, json, os, re, shutil, subprocess, sys, tempfile, zlib
 from contextlib import redirect_stderr, redirect_stdout
@@ -207,7 +210,7 @@ def bind_sources(clean):
     return bound
 
 
-def find_driver(explicit):
+def find_driver(explicit, optional=False):
     if explicit:
         path = Path(explicit)
         if not path.is_file():
@@ -215,6 +218,8 @@ def find_driver(explicit):
         return path
     path = repo_root() / ".lake" / "build" / "bin" / "lean-native"
     if not path.is_file():
+        if optional:
+            return None
         sys.exit("lean-native binary not found at %s (pass --driver)" % path)
     return path
 
@@ -230,14 +235,17 @@ def load_receipt(path):
     return data
 
 
-def build(driver, src, out_bin, receipt, enable):
+def build(driver, src, out_bin, receipt, enable, keep=None):
     argv = [
         str(driver), "build-exe", str(src), "-o", str(out_bin),
         "--backend=hybrid", "--lto=off", "--backend-receipt", str(receipt),
     ]
     if enable:
         argv.append("--enable-dataflow")
-    proc = subprocess.run(argv, capture_output=True, text=True)
+    env = os.environ.copy()
+    if keep is not None:
+        env.update(LEAN_NATIVE_KEEP_WORK_DIR=str(keep), LEAN_NATIVE_CACHE_DISABLE="1")
+    proc = subprocess.run(argv, capture_output=True, text=True, env=env)
     if proc.returncode != 0 or not out_bin.is_file() or not receipt.is_file():
         detail = (proc.stderr or proc.stdout or "").strip()
         raise SystemExit("build-exe failed (%s): %s" % (proc.returncode, detail[-2000:]))
@@ -433,7 +441,196 @@ def mutation_case(driver, root, name, spec):
     }
 
 
-def run_cases(driver):
+PTHREAD_DRIVER = r"""
+#define _GNU_SOURCE
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+enum { CAP = 65536, MAX_CHUNKS = (CAP + NMAX - 1) / NMAX, WORKERS = 4 };
+typedef struct { uint32_t len, a, b; } Summary;
+static uint8_t input[CAP + 1];
+static Summary chunks[MAX_CHUNKS];
+static long tids[MAX_CHUNKS];
+static size_t length, count, workers;
+static pthread_barrier_t start;
+
+#ifdef LINKED
+#include <lean/lean.h>
+extern void lean_initialize_thread(void), lean_finalize_thread(void);
+extern lean_object *l_summarize(lean_object *);
+extern lean_object *l_join(lean_object *, lean_object *);
+extern uint32_t l_finalize(lean_object *);
+
+// Only small Nat values cross threads, never thread-local Lean allocations.
+static Summary summarize(const uint8_t *p, size_t n) {
+    lean_object *xs = lean_box(0);
+    while (n) {
+        lean_object *cell = lean_alloc_ctor(1, 2, 0);
+        lean_ctor_set(cell, 0, lean_box(p[--n]));
+        lean_ctor_set(cell, 1, xs);
+        xs = cell;
+    }
+    lean_object *s = l_summarize(xs);  // borrows xs
+    Summary out = {lean_unbox(lean_ctor_get(s, 0)), lean_unbox(lean_ctor_get(s, 1)),
+                   lean_unbox(lean_ctor_get(s, 2))};
+    lean_dec(s);
+    lean_dec(xs);
+    return out;
+}
+
+static lean_object *box_summary(Summary s) {
+    lean_object *obj = lean_alloc_ctor(0, 3, 0);
+    lean_ctor_set(obj, 0, lean_box(s.len));
+    lean_ctor_set(obj, 1, lean_box(s.a));
+    lean_ctor_set(obj, 2, lean_box(s.b));
+    return obj;
+}
+
+static uint32_t digest(void) {
+    lean_object *acc = box_summary((Summary){0});
+    for (size_t i = 0; i < count; ++i) {
+        lean_object *next = l_join(acc, box_summary(chunks[i])); // consumes rhs
+        lean_dec(acc);
+        acc = next;
+    }
+    uint32_t result = l_finalize(acc);
+    lean_dec(acc);
+    return result;
+}
+#else
+// Standalone self-test model of IR06's zero-based summary and ordered join.
+static Summary summarize(const uint8_t *p, size_t n) {
+    Summary s = {n, 0, 0};
+    for (size_t i = 0; i < n; ++i) {
+        s.a = (s.a + p[i]) % MOD;
+        s.b = (s.b + s.a) % MOD;
+    }
+    return s;
+}
+
+static uint32_t digest(void) {
+    Summary x = {0};
+    for (size_t i = 0; i < count; ++i) {
+        Summary y = chunks[i];
+        x.b = (x.b + y.b + y.len * x.a) % MOD;
+        x.a = (x.a + y.a) % MOD;
+        x.len += y.len;
+    }
+    return ((x.b + x.len) % MOD << 16) | ((1 + x.a) % MOD);
+}
+#endif
+
+static void *worker(void *arg) {
+#ifdef LINKED
+    lean_initialize_thread();
+#endif
+    pthread_barrier_wait(&start);
+    for (size_t i = *(size_t *)arg; i < count; i += workers) {
+        size_t offset = i * NMAX, n = length - offset;
+        tids[i] = syscall(SYS_gettid);
+        chunks[i] = summarize(input + offset, n < NMAX ? n : NMAX);
+    }
+#ifdef LINKED
+    lean_finalize_thread();
+#endif
+    return NULL;
+}
+
+static int run(void) {
+    length = fread(input, 1, sizeof input, stdin);
+    if (ferror(stdin) || length > CAP) return 1;
+    count = (length + NMAX - 1) / NMAX;
+    workers = count < WORKERS ? count : WORKERS;
+    if (workers) {
+        pthread_t threads[WORKERS];
+        size_t indices[WORKERS];
+        if (pthread_barrier_init(&start, NULL, workers)) return 2;
+        for (size_t i = 0; i < workers; ++i) {
+            indices[i] = i;
+            if (pthread_create(&threads[i], NULL, worker, &indices[i])) _exit(3);
+        }
+        for (size_t i = 0; i < workers; ++i)
+            if (pthread_join(threads[i], NULL)) _exit(4);
+        pthread_barrier_destroy(&start);
+    }
+    for (size_t i = 0; i < count; ++i)
+        printf("%ld %u %u %u\n", tids[i], chunks[i].len, chunks[i].a, chunks[i].b);
+    uint32_t ordered = digest();
+    if (count > 1) {
+        Summary first = chunks[0];
+        chunks[0] = chunks[count - 1];
+        chunks[count - 1] = first;
+    }
+    printf("%u %u\n", ordered, digest());
+    return 0;
+}
+
+#ifdef LINKED
+// Keep stock.o's main and module initialization; replace just the CLI callback.
+lean_object *__wrap_lean_run_main(lean_object *(*fn)(int, char **), int argc, char **argv) {
+    return lean_io_result_mk_ok(lean_box_uint32(run()));
+}
+#else
+int main(void) { return run(); }
+#endif
+"""
+
+
+def pthread_binary(root, objects):
+    src, binary = root / "pthread.c", root / "pthread-adler32"
+    src.write_text(PTHREAD_DRIVER, encoding="utf-8")
+    cc = shutil.which("clang") or shutil.which("cc")
+    if not cc:
+        raise SystemExit("a C compiler is required for the pthread demo")
+    argv = [cc, "-O2", "-pthread", f"-DNMAX={NMAX}", f"-DMOD={MOD}", str(src), "-o", str(binary)]
+    if objects is not None:
+        native = objects / "lnir.o"
+        symbols = subprocess.check_output(["nm", "--defined-only", str(native)], text=True)
+        for symbol in ("l_summarize", "l_join", "l_finalize"):
+            if not re.search(rf" T {symbol}$", symbols, re.M):
+                raise SystemExit(f"missing native {symbol} in {native}")
+        prefix = Path(subprocess.check_output(["lean", "--print-prefix"], text=True).strip())
+        lib = prefix / "lib" / "lean"
+        argv += ["-DLINKED", f"-I{prefix}/include", str(native), str(objects / "stock.o"),
+                 "-Wl,--wrap=lean_run_main", f"-L{lib}", f"-Wl,-rpath,{lib}", "-lleanshared", "-lm", "-ldl"]
+    subprocess.run(argv, check=True)
+    return binary
+
+
+def pthread_case(root, objects):
+    mode = "lean-native-linked" if objects is not None else "standalone-C (no Lean compiler)"
+    binary = pthread_binary(root, objects)
+    rows = []
+    rejected = False
+    for name, bs in vectors() + [("mix65536", bytes(range(256)) * 256)]:
+        lines = subprocess.check_output([str(binary)], input=bs, timeout=120).splitlines()
+        got, swapped = map(int, lines.pop().split())
+        chunks = [list(map(int, line.split())) for line in lines]
+        tids = [tid for tid, length, a, b in chunks]
+        distinct_worker_tids = len(set(tids))
+        parts = [bs[i:i + NMAX] for i in range(0, len(bs), NMAX)]
+        oracle = zlib_digest(bs)
+        ok = (got == oracle and len(chunks) == len(parts) and all(t > 0 for t in tids)
+              and all(tuple(row[1:]) == summarize(part, MOD) for row, part in zip(chunks, parts))
+              and (len(bs) <= NMAX or distinct_worker_tids >= 2))
+        check("pthread-" + name, ok, f"length={len(bs)} distinct_worker_tids={distinct_worker_tids} "
+              f"digest={got} zlib={oracle}")
+        rows.append(dict(name=name, length=len(bs), digest=got, zlib=oracle, worker_tids=tids,
+                         distinct_worker_tids=distinct_worker_tids, passed=ok))
+        if name == "mix11111":
+            reordered = parts[-1] + b"".join(parts[1:-1]) + parts[0]
+            rejected = check("swapped-chunks", len(parts[0]) != len(parts[-1])
+                             and swapped == zlib_digest(reordered) and swapped != oracle,
+                             f"swapped={swapped} expected={oracle} rejected={swapped != oracle}")
+    passed = rejected and all(row["passed"] for row in rows)
+    check("multicore", passed, f"mode={mode}")
+    return {"mode": mode, "vectors": rows, "swapped_rejected": rejected, "passed": passed}
+
+
+def run_cases(driver, multicore=True):
     results = []
     with tempfile.TemporaryDirectory(prefix="ir06-adler32-") as tmp:
         root = Path(tmp)
@@ -445,7 +642,8 @@ def run_cases(driver):
             raise SystemExit("refusing to run: digest is hard-coded in the candidate")
         with_bin = root / "adler32-dataflow"
         without_bin = root / "adler32-stock"
-        with_receipt = build(driver, src, with_bin, root / "with.json", True)
+        objects = root / "objects" if multicore else None
+        with_receipt = build(driver, src, with_bin, root / "with.json", True, objects)
         table = subprocess.check_output(["objdump", "-ht", str(with_bin)], text=True)
         span = symbol_span(table, "l_adler32Chunked")
         expected_code = symbol_bytes(with_bin, span)
@@ -491,13 +689,17 @@ def run_cases(driver):
             ok, entry = mutation_case(driver, root, name, spec)
             results.append(ok)
             mutants[name] = entry
+        pthread = pthread_case(root, objects) if multicore else None
+        if pthread:
+            results.append(pthread["passed"])
         payload = {
             "backend": with_receipt.get("backend"),
             "lto_mode": with_receipt.get("lto_mode"),
             "driver": str(driver),
             "oracle": "zlib.adler32",
             "contract_client_executed": False,
-            "multicore": False,
+            "multicore": multicore and pthread["passed"],
+            "pthread": pthread,
             "cases": {
                 "dataflow": {
                     "enable_dataflow": with_receipt.get("enable_dataflow"),
@@ -549,7 +751,7 @@ def literal_text(node):
     return None
 
 
-def self_test():
+def self_test(driver=None, multicore=True):
     root = repo_root()
     script = Path(__file__).resolve()
     tree = ast.parse(script.read_text(encoding="utf-8"), filename=str(script))
@@ -729,7 +931,22 @@ def self_test():
         problems.append("evidence_report.py --self-test failed: %s" % (probe.stderr or probe.stdout).strip())
     if problems:
         raise SystemExit("self-test failed: " + "; ".join(problems))
-    print("demo_ir06_adler32 self-test OK")
+    pthread = None
+    if multicore:
+        with tempfile.TemporaryDirectory(prefix="ir06-pthread-test-") as tmp:
+            work = Path(tmp)
+            objects = None
+            if driver is not None:
+                src = work / "Adler32.lean"
+                src.write_text(clean, encoding="utf-8")
+                objects = work / "objects"
+                build(driver, src, work / "adler32", work / "with.json", True, objects)
+            pthread = pthread_case(work, objects)
+            if not pthread["passed"]:
+                raise SystemExit("self-test failed: pthread checks")
+    if JSON_STDOUT:
+        dump_payload({"passed": True, "multicore": pthread is not None, "pthread": pthread})
+    print("demo_ir06_adler32 self-test OK", file=sys.stderr if JSON_STDOUT else sys.stdout)
 
 
 def main(argv=None):
@@ -737,18 +954,21 @@ def main(argv=None):
     ap.add_argument("--lean-native", "--driver", dest="lean_native",
                     help="path to the lean-native driver (default .lake/build/bin/lean-native)")
     ap.add_argument("--json", action="store_true", help="print the case receipt as JSON")
-    ap.add_argument("--self-test", action="store_true", help="check the demo wiring without compiling")
+    ap.add_argument("--self-test", action="store_true", help="check wiring and pthreads (standalone C if no project driver)")
+    modes = ap.add_mutually_exclusive_group()
+    modes.add_argument("--multicore", action="store_true", default=True, help="run pthread checks (default)")
+    modes.add_argument("--sequential-only", dest="multicore", action="store_false", help="skip pthread checks")
     args = ap.parse_args(argv)
     global JSON_STDOUT
     JSON_STDOUT = bool(args.json)
     if args.self_test:
-        self_test()
+        self_test(find_driver(args.lean_native, optional=True), args.multicore)
         return 0
     if shutil.which("clang") is None:
         sys.exit("clang is required to link the build-exe binaries")
     if shutil.which("objdump") is None:
         sys.exit("objdump is required for the ELF symbol verification")
-    payload = run_cases(find_driver(args.lean_native))
+    payload = run_cases(find_driver(args.lean_native), args.multicore)
     if args.json:
         dump_payload(payload)
     return 0 if payload["passed"] else 1
