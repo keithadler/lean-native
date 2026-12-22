@@ -123,7 +123,7 @@ exercised.
 ### Nullary constant reads and project FFI calls
 
 `LeanNative/IR/LCNFIngest.lean`, 823 lines\
-`LeanNative/Driver/BuildExe.lean`, 1011 lines
+`LeanNative/Driver/BuildExe.lean`, 1116 lines
 
 - **Does:** A call to a nullary non-extern constant becomes a call to `__lnir_const_<sym>`, and
   `BuildExe.constReadWrappers` appends `LEAN_EXPORT <cType> __lnir_const_<sym>(void) { return <expr>; }`
@@ -139,6 +139,42 @@ exercised.
     dropped, as in the call `EmitC` emits.
 - **Not tested:** Executing project FFI calls (`lean-sys`, `lean-ui`): `build-exe` does not link
   project C libraries, so those calls are exercised only by the coverage census.
+
+### Generated kernels of the automatic algorithm rewrites
+
+`LeanNative/Rewrite/Kernel.lean`, 34 lines\
+`LeanNative/Rewrite/Emit.lean`, 84 lines\
+`LeanNative/Rewrite/Sym.lean`, 222 lines\
+`LeanNative/Rewrite/KeystreamRule.lean`, 180 lines\
+`LeanNative/Rewrite/ContractRule.lean`, 95 lines\
+`runtime/ln_kernel.h`, 89 lines\
+`runtime/ln_max_subarray.h`, 87 lines\
+`runtime/ln_contract.h`, 99 lines\
+`runtime/ln_gpu.h`, 52 lines\
+`runtime/ln_contract.cu`, 36 lines
+
+- **Does:** With `--enable-dataflow`, `build-exe` replaces a definition by a faster one when the
+  kernel accepts `original = optimized`. Divisor folds become ordinary Lean code. The other three
+  rules end in a kernel: a Lean definition (`Keystream.xorBytes`, `MaxSubarray.best`,
+  `Contract.contract`) marked `@[extern]`, whose compiled code is the C printed or included here,
+  built for the host CPU with SIMD and a thread pool. `Contract.contract` also has a CUDA version,
+  built by `nvcc` when `build-exe` finds it.
+- **Trusted:**
+  - Each C or CUDA kernel computes its Lean definition. The definitions are proved equal to the
+    user's program, and the way the C splits the work is justified by `Keystream.wordsLanes_eq`,
+    `MaxSubarray.seg_cat`/`join_seg` and `Contract.entry_split`, but no theorem relates the C text
+    to them. `MaxSubarray` kernels use 32-bit lanes after checking that every element of the block
+    is below 2^19 in magnitude, and 64-bit sums otherwise.
+  - The kernels read boxed scalars straight from `lean_array_object`, write in place only when the
+    message is exclusive, and publish work through C11 atomics and POSIX threads.
+  - For GPU kernels: `nvcc`, the NVIDIA driver and `libcuda.so.1` (opened with `dlopen`), the GPU,
+    and its coherent access to host memory. The GPU is used only when the driver reports that it
+    uses the host page tables; any driver error falls back to the CPU kernel.
+  - `partial` functions in the rule files only search for a rewrite. A wrong result is rejected by
+    the kernel and the program is compiled as written.
+- **Not tested:** x86-64 hosts, GPUs other than the GB10, several GPUs, and arrays near the 2^30
+  and 2^31 size limits. `scripts/check_rewrites.py` compares optimized and ordinary binaries on 23
+  sizes and checks that three broken kernels are caught.
 
 ### Fail-closed extern ingestion regression
 

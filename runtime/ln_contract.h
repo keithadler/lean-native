@@ -75,7 +75,11 @@ static lean_object *ln_contract(b_lean_obj_arg a, b_lean_obj_arg b, u64 I, u64 J
     if (!nc) return out;
     struct ln_con s = {lean_array_cptr(a), lean_array_cptr(b), lean_array_cptr(out), 0, 0, I, J, K, ra, ca, rb, cb, 0, 0};
 #ifdef LN_HAVE_CUDA
-    if (K && (double)I * J * K >= 1e8 && ln_con_gpu(&s)) return out;
+    bool must = ln_gpu_is("require");
+    if (K && ((double)I * J * K >= 1e8 || must)) {
+        if (ln_con_gpu(&s)) return out;
+        if (must) lean_internal_panic("LEAN_NATIVE_GPU=require: the GPU kernel failed");
+    }
 #endif
     s.c = calloc(nc, 4); s.pb = malloc((J + LN_NR) * LN_KC * 4);
     if (!s.c || !s.pb) lean_internal_panic_out_of_memory();

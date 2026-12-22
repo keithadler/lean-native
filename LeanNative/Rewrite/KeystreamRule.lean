@@ -29,7 +29,7 @@ partial def findRounds (e : Expr) (fuel : Nat := 8) : MetaM (Expr × Option Expr
   let mut found := #[]
   for t in collect e do
     if (← Sym.vecWidth? (← whnfR t.getAppArgs[0]!)).isSome then
-      if (← getNatValue? (← instantiateMVars (← whnf t.getAppArgs[1]!))).isSome then found := found.push t
+      if ((← getNatValue? (← instantiateMVars (← whnf t.getAppArgs[1]!))).getD 0) > 0 then found := found.push t
   if let some t := found[0]? then return (e, some t)
   let e' ← unfoldUser e
   if fuel == 0 || e' == e then return (e, none)
@@ -37,6 +37,22 @@ partial def findRounds (e : Expr) (fuel : Nat := 8) : MetaM (Expr × Option Expr
 where
   collect (e : Expr) : Array Expr :=
     (e.find? fun t => t.isAppOfArity ``Nat.fold 4 && !t.hasLooseBVars).toArray
+
+/-- Proofs of simple facts, such as `0 < 2` or the length of a literal vector, may mention whatever
+was in scope. Prove them afresh. -/
+def cleanProofs (e : Expr) : MetaM Expr :=
+  Meta.transform e (post := fun t => do
+    if !t.hasFVar || t.isFVar || !(← isProof t) then return .done t
+    let ty ← Core.betaReduce (← instantiateMVars (← inferType t))
+    if ty.hasFVar then
+      let some (_, l, r) := ty.eq? | return .done t
+      if ← isDefEq l r then return .done (← mkEqRefl r) else return .done t
+    try return .done (← mkDecideProof ty) catch _ => return .done t)
+
+/-- `e` without its proofs, to see what its value depends on. -/
+def eraseProofs (e : Expr) : MetaM Expr :=
+  Meta.transform e (pre := fun t => do
+    if t.hasFVar && !t.isFVar && (← isProof t) then return .done (mkConst ``True.intro) else return .continue)
 
 /-- `h` for a hypothesis of a rewrite theorem, checked by the kernel right away. -/
 def kernelProof (goal pf : Expr) : MetaM Expr := mkAuxTheorem goal pf
@@ -88,7 +104,8 @@ def keystream : Rule where
     let #[i, h, out'] := ys | return none
     let_expr ByteArray.push o byte := body | return none
     unless o == out' do return none
-    let (byte, loop?) ← findRounds byte
+    let (byte, _) ← findRounds byte
+    let (byte, loop?) ← findRounds (← cleanProofs byte)
     -- split into: initial state, round function, bytes of a finished state
     let (w, rounds, init, step) ← match loop? with
       | none => pure (0, 0, ← mkAppOptM ``Vector.emptyWithCapacity #[word, mkNatLit 0], none)
@@ -107,8 +124,10 @@ def keystream : Rule where
       | none => pure s
       | some g =>
         let r ← lambdaBoundedTelescope g 3 fun zs r => do
-          if zs.size != 3 || r.containsFVar zs[0]!.fvarId! || r.containsFVar zs[1]!.fvarId! then
+          if zs.size != 3 || (← eraseProofs r).containsFVar zs[0]!.fvarId! then
             throwError "the round function depends on the round number"
+          let first ← mkDecideProof (← mkLt (mkNatLit 0) (mkNatLit rounds))
+          let r := r.replaceFVars #[zs[0]!, zs[1]!] #[mkNatLit 0, first]
           mkLambdaFVars #[zs[2]!] r
         pure (r.beta #[s])
     let bad := #[xs[1]!, out, out', i, h].map (·.fvarId!)

@@ -368,6 +368,9 @@ jobs:
             echo "[timing] $demo: $(($(date +%s) - t0))s"
           done
 
+      - name: Compare rewritten and ordinary binaries
+        run: python3 -B scripts/check_rewrites.py --mutate
+
       - name: Save native C object cache (main push)
         if: success() && !github.event.repository.fork && github.repository == 'lfglabs-dev/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

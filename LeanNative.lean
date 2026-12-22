@@ -5,6 +5,7 @@ import LeanNative.Dataflow.Lower
 import LeanNative.Dataflow.Progressive
 import LeanNative.Dataflow.TiledMatmul
 import LeanNative.Dataflow.GPUBridge
+import LeanNative.Rewrite.Engine
 import LeanNative.IR.LCNFIngest
 import LeanNative.Transform.CopyForward
 import LeanNative.Transform.Pipeline

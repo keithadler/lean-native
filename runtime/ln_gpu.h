@@ -1,7 +1,8 @@
 // Runs generated CUDA kernels through the driver library, loaded at run time: programs start and
 // work without a GPU. Device code is the fatbin embedded by build-exe when it finds nvcc.
 // Kernels read and write Lean's heap directly, which needs a GPU that uses the host page tables.
-// LEAN_NATIVE_GPU=off disables it. Any failure returns false and the CPU code runs instead.
+// Any failure returns false and the CPU code runs instead. LEAN_NATIVE_GPU=off disables the GPU;
+// LEAN_NATIVE_GPU=require uses it for every size and stops the program if it fails (for tests).
 #pragma once
 #include "ln_kernel.h"
 #include <dlfcn.h>
@@ -16,10 +17,11 @@ static struct {
     int (*fn)(ln_cufn *, ln_cumod, const char *);
     int (*launch)(ln_cufn, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, void *, void **, void **);
 } ln_gpu = {.m = PTHREAD_MUTEX_INITIALIZER};
+static bool ln_gpu_is(const char *mode) { const char *e = getenv("LEAN_NATIVE_GPU"); return e && !strcmp(e, mode); }
 static bool ln_gpu_open(void) {
     if (ln_gpu.state) return ln_gpu.state > 0;
     ln_gpu.state = -1;
-    const char *e = getenv("LEAN_NATIVE_GPU"); if (e && !strcmp(e, "off")) return false;
+    if (ln_gpu_is("off")) return false;
     void *l = dlopen("libcuda.so.1", RTLD_NOW); if (!l) return false;
     int (*init)(unsigned) = dlsym(l, "cuInit"), (*get)(int *, int) = dlsym(l, "cuDeviceGet"), (*attr)(int *, int, int) = dlsym(l, "cuDeviceGetAttribute");
     int (*retain)(ln_cuctx *, int) = dlsym(l, "cuDevicePrimaryCtxRetain"), (*load)(ln_cumod *, const void *) = dlsym(l, "cuModuleLoadData");
