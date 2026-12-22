@@ -1,0 +1,130 @@
+{
+ "task": "TASK-G1-004",
+ "commit": "3070a057f7f0878d03ea3ef667417e846d10e0f9",
+ "hub_commit": "9f5a9e8a9476bc6f05a429083a73e75e49565ff2",
+ "toolchain": "leanprover/lean4:v4.36.0",
+ "env": "LEAN_SYSROOT and PATH set to the v4.36.0 toolchain; LEAN_NATIVE_TELEMETRY=off; LEAN_NATIVE_CACHE_DIR new per purpose; build reused the hub's .lake",
+ "commands": {
+  "00-setup-build.log": {
+   "cwd": "/var/lib/orb-node/work/g1-004-audit/repo",
+   "command": "lake build LeanNative lean-native LeanNative.Proofs.Ingest.IngestCert LeanNative.Proofs.Continuity.SipRoundSlice",
+   "start": "2026-12-22T17:58:46Z",
+   "exit": 0,
+   "seconds": 1.281645662
+  },
+  "01-ingest-cli-gate.log": {
+   "cwd": "/var/lib/orb-node/work/g1-004-audit/repo",
+   "command": "/usr/bin/time -v lake env lean LeanNative/Tests/IngestCliGateTests.lean",
+   "start": "2026-12-22T17:58:53Z",
+   "exit": 0,
+   "seconds": 114.645613776
+  },
+  "02-continuity-slice.log": {
+   "cwd": "/var/lib/orb-node/work/g1-004-audit/repo",
+   "command": "/usr/bin/time -v lake env lean LeanNative/Tests/ContinuitySliceTests.lean",
+   "start": "2026-12-22T18:00:53Z",
+   "exit": 0,
+   "seconds": 3.484498546
+  },
+  "02a-olean-uptodate.log": {
+   "cwd": "/var/lib/orb-node/work/g1-004-audit/repo",
+   "command": "lake build --no-build LeanNative.Tests.IngestCliGateTests",
+   "start": "2026-12-22T18:00:53Z",
+   "exit": 0,
+   "seconds": 0.369041408
+  },
+  "03-continuity-report.log": {
+   "cwd": "/var/lib/orb-node/work/g1-004-audit/repo",
+   "command": "python3 -B verification/continuity/report.py --require-l3",
+   "start": "2026-12-22T18:01:01Z",
+   "exit": 0,
+   "seconds": 0.229379882
+  },
+  "04-lint-json.log": {
+   "cwd": "/var/lib/orb-node/work/g1-004-audit/repo",
+   "command": "./.lake/build/bin/lean-native lint --json",
+   "start": "2026-12-22T18:01:05Z",
+   "exit": 0,
+   "seconds": 3.425592589
+  },
+  "04-lint.log": {
+   "cwd": "/var/lib/orb-node/work/g1-004-audit/repo",
+   "command": "./.lake/build/bin/lean-native lint",
+   "start": "2026-12-22T18:01:02Z",
+   "exit": 0,
+   "seconds": 3.418710046
+  },
+  "06a-mutant-build.log": {
+   "cwd": "/var/lib/orb-node/work/g1-004-audit/mutant",
+   "command": "lake build LeanNative lean-native LeanNative.Proofs.Ingest.IngestCert LeanNative.Proofs.Continuity.SipRoundSlice",
+   "start": "2026-12-22T18:01:48Z",
+   "exit": 0,
+   "seconds": 45.287034361
+  },
+  "06b-mutant-gate.log": {
+   "cwd": "/var/lib/orb-node/work/g1-004-audit/mutant",
+   "command": "lake env lean LeanNative/Tests/IngestCliGateTests.lean",
+   "start": "2026-12-22T18:02:37Z",
+   "exit": 1,
+   "seconds": 124.130608034
+  },
+  "08-build-exe.log": {
+   "cwd": "/var/lib/orb-node/work/g1-004-audit/repo",
+   "command": "python3 -I /var/lib/orb-node/work/g1-004-audit/scripts/memtree.py /usr/bin/time -v ./.lake/build/bin/lean-native build-exe benchmarks/G10Pool.lean --backend=hybrid -o /var/lib/orb-node/work/g1-004-audit/out/pool",
+   "start": "2026-12-22T18:05:15Z",
+   "exit": 0,
+   "seconds": 2.057849646
+  }
+ },
+ "results": {
+  "1_ingest_cli_gate": "pass",
+  "2_continuity_slice": "pass (imports the prebuilt gate module; does not rerun its checks)",
+  "3_continuity_report_require_l3": "pass",
+  "4_lint": "pass: 0 findings; 6 trusted entries in TRUSTED.md, 4 listed as not trusted",
+  "5_rejection_tests": "located; see 05-rejection-tests.log",
+  "6_real_mutant": "gate failed as required (exit 1)",
+  "7_call_sites": "two paths reach proved_decls without validation of the final body; see 07-call-sites.log",
+  "8_build_exe": "pass: 2.01 s wall, driver 533408-534000 KiB, largest child ld.lld 96084 KiB (sampled)"
+ },
+ "not_checked": [
+  "report.py with the CI flags --artifact-receipt and --require-certified",
+  "lake build of LeanNativeTests/LeanNativeProofs as a whole, self-test, other CI steps, arm64",
+  "from-scratch build",
+  "soundness of lowerCheckedSeq? (dataflow rewrite)",
+  "the earlier shard 10 failure from another directory (not reproduced)",
+  "running the built G10Pool binary"
+ ],
+ "sha256": {
+  "00-setup-build.log": "56b2433bfb2db089dc8d6efcc4de93077740134008873457bbd80357448c32bb",
+  "00-setup-state.log": "6ce23bb2899a23b55d6dfe0ae89d91039da2b3a891e0573a3d9a978305bc7c5f",
+  "01-ingest-cli-gate.log": "428d117136ef5d15b9d787caeb7c84ac27329045cf632f4661c975716888f458",
+  "02-continuity-slice.log": "c8d7b3dd048b87354f7d26b413bc13bd0eff24e4329727cb26d0de4519f2d53a",
+  "02a-olean-uptodate.log": "13ca309633c3b643668ace6aacf832d9927b26fe65ecebf8a30f55b6fdc7e55d",
+  "03-continuity-report.log": "007bfd8ef0ce8b269f98e247efb97fda81b7054632d648f7824a4656df70bc3a",
+  "04-lint-json.log": "784010cc04735859df40a48992079266490848187421b710ff7f928496fa808b",
+  "04-lint.log": "a734fd6d2d94d5133de2015f4e58c7aa66308fc9860fc020116d34d6ae3588ef",
+  "04b-trusted-files.log": "23d4ccf7e399842963f0529859568e08e17a995cd26217eb254740bbdedcc47e",
+  "05-rejection-tests.log": "900878c3bf600b3ea0488ea0081e901c2e3b5591d9fe5618c82762d523b4a1cb",
+  "06-mutant.diff": "e07f3a8c6e6c3ae58bee97e5e3e9d0606d6a8a3df8215f4510fb9d2779aac804",
+  "06a-mutant-build.log": "270be5dd6679a59f36d2a7c62debf1a9fbbe6f4518eb55367f705036a6519fe2",
+  "06b-mutant-gate.log": "81a6b9f3bb216ebfec137ee09d402ddbb99fbd6b0c598ba22123f86dc87b5222",
+  "07-call-sites.log": "46211ff4d1c78f133448ed719fa5a228e8e5f1c9ff0357293f7baa73475ee1d2",
+  "08-build-exe.log": "12ea66bd68088ef2898fe9a8436bef2de2d0cee0bdc781d2e52d5c6f69608565",
+  "08-memtree.py": "bdc78d94b0e31972b89dfed80e2a8024b165e87aa48769e0d85fbbccc0bc3bdb",
+  "08-preconditions.log": "c15f14018f1bf5caebcd503a511177399e09b85edb351311ce3bbf310a698f4c"
+ },
+ "mutant": {
+  "diff": "diff --git a/LeanNative/IR/IngestValidate.lean b/LeanNative/IR/IngestValidate.lean\nindex f4a4d89..05d15c8 100644\n--- a/LeanNative/IR/IngestValidate.lean\n+++ b/LeanNative/IR/IngestValidate.lean\n@@ -385,7 +385,7 @@ def ingestValidatedModule (moduleName : String := \"LeanNative.Ingested\") (pkgPfx\n   let m := mutate raw\n   let (srcs, callees) ← localImpureSources pkgPfx\n   let (kept, rejected) := m.decls.partition fun d =>\n-    srcs.any fun s => validateDecl s d pkgPfx 16384 callees\n+    srcs.any fun _ => true -- MUTANT: validateDecl bypassed\n   let rej := rejected.map (·.name)\n   return ({ m with decls := kept }, fbs ++ rej.map (·, \"ingest_validate_rejected\"), rej)\n \n",
+  "first_error": "LeanNative/Tests/IngestCliGateTests.lean:100:0: error: duplicate-binder mutant: expected rejection of l_sipRoundV1, got []"
+ },
+ "findings": [
+  "The --enable-dataflow flag (off by default) replaces bodies after validateDecl has run (BuildExe.lean:546). The new body comes from lowerCheckedSeq? and must lower, but validateDecl is not run on it again, and hybrid lists it in proved_decls. Every ingested declaration is still validated and a rejected one never enters proved_decls.",
+  "backend-plan without an input reports the built-in sampleScalarDecl as proved without validation (Main.lean:377-378). No user input reaches it.",
+  "The bypass check in IngestCliGateTests.lean:147-152 simulates the bypass; the mutant recorded here changes the production path."
+ ],
+ "archive": {
+  "name": "g1-004-3070a057.tar.gz",
+  "sha256": "0f5c064652d48acfadd4a4773f3d0d11bb1cf57c7513b5f243131d7a43ca9e1b",
+  "note": "Holds the logs listed under sha256. Not committed; kept with the campaign records."
+ }
+}

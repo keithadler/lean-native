@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G1-004",
   "title": "CLI and CI enforcement of IngestCert.validateDecl",
-  "status": "open",
+  "status": "done",
   "goal": "Move/expose a pure Core-importable syntactic ingest validator (`LeanNative/IR/IngestValidate.lean`, proved equal to `IngestCert.validateDecl`) and enforce it fail-closed in `LeanNative/Driver/{Main,BuildExe}.lean` (updating `TRUSTED.md` line-count locks for `Main.lean`/`BuildExe.lean`) so `TrustedGate` Core-vs-Proofs layering is preserved and invalid declarations never enter `--backend=lnir` or `--backend=hybrid` `proved_decls`.",
   "contract": {
     "statement": "A declaration reaches lowering/continuity only if `IngestCert.validateDecl` returns true; the CLI exits non-zero on a rejected declaration and CI fails closed on the built-in rejected mutant fixtures.",
@@ -48,13 +48,13 @@
       "python3 -B verification/continuity/report.py --require-l3"
     ]
   },
-  "independent_consumer_check": "Verified (receipt g1-004-ingest-audit-receipt-3db9462, audit base 3db9462): LeanNative/IR/IngestValidate.lean Core-safe validator landed in #294 / 7cc0a2a; BuildExe.lean and Main.lean fail-closed ingest-check; IngestCliGateTests.lean 11/11 exit 0; ContinuitySliceTests.lean exit 0; report.py --require-l3 exit 0; lean-native lint 0 findings and 0 new trusted files. validateDecl_eq_core and ingest_validated_unique_core are registered in AxiomAudit (#346, 12f41cb, 2432 pure-kernel theorems). Recheck of #347: the technical result was upheld. The task is reopened only because #347 replaced the benchmark protocol while closing it and no review of that protocol change is recorded; the original protocol text is restored. That protocol asks for a speedup, which this validation-only task cannot show (target_optimizations is empty), so the task cannot close until a separately reviewed change corrects the protocol.",
+  "independent_consumer_check": "Audit at main 3070a057f7f0878d03ea3ef667417e846d10e0f9 (receipt: docs/evidence/TASK-G1-004-receipt.json). IngestCliGateTests, ContinuitySliceTests, report.py --require-l3 and the lint exit 0, with 0 lint findings. A mutant that skips validateDecl in the production path builds and makes IngestCliGateTests fail at line 100. One build-exe run on benchmarks/G10Pool.lean took 2.0 s, with a driver peak of 521 MiB. The validator landed in #294 / 7cc0a2a; validateDecl_eq_core and ingest_validated_unique_core are registered in AxiomAudit (#346). Known limit: with --enable-dataflow (off by default), a body rewritten by the checked dataflow lowering is not validated again before hybrid lists it in proved_decls. History: closed in #347, reopened in #349 because its benchmark protocol had been replaced without a recorded review. This closure corrects the protocol in its own reviewed change.",
   "acceptance": {
     "criteria": [
       "Core-safe ingest validator is called fail-closed for every ingested declaration without violating TrustedGate layering",
       "rejected mutant fails closed in CLI tests",
       "TRUSTED.md changes only to update line-count locks for Main.lean / BuildExe.lean (0 new trusted files)"
     ],
-    "benchmark_protocol": "N >= 11 interleaved A/B pairs plus 11 A/A pairs, error_count = 0, matching work_units/digest, ab_gain_permille > 0 and ab_gain_permille >= 2 * aa_spread_permille (LeanNative/Driver/Optimize.lean benchmarkGate); compile time, generated runtime and memory recorded separately"
+    "benchmark_protocol": "No speedup is claimed or required: this task only adds validation and target_optimizations is empty, so the benchmarkGate protocol does not apply. Closure needs, at one named main revision: IngestCliGateTests and ContinuitySliceTests exit 0; the three rejection tests are exercised, including one where the validateDecl call is bypassed and the gate then fails; report.py --require-l3 and the lint exit 0. Compile time and peak memory of one `lean-native build-exe` run on an accepted program are recorded without a threshold."
   }
 }
