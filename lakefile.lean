@@ -19,6 +19,7 @@ lean_lib «LeanNative» where
     .one `LeanNative,
     .one `LeanNative.Spec,
     .submodules `LeanNative.Dataflow,
+    .submodules `LeanNative.Rewrite,
     .submodules `LeanNative.IR,
     .submodules `LeanNative.Transform,
     .submodules `LeanNative.Backend,

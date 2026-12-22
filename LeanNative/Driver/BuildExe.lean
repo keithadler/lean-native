@@ -18,6 +18,7 @@ import LeanNative.Driver.BackendMode
 import LeanNative.Driver.ArtifactCache
 import LeanNative.Dataflow.Extract
 import LeanNative.Dataflow.Lower
+import LeanNative.Rewrite.Engine
 
 /-!
 # Native & Hybrid Object-Linking Executable Builder (`LeanNative.Driver.BuildExe`)
@@ -347,9 +348,45 @@ def withImportedOlean {α : Type} (modName : Lean.Name)
     act pkgPfx pkg? modData.imports
   ).toIO ctx { env := env }
 
+/-- Elaborate `src` command by command, running the automatic algorithm rewrites
+    (`Rewrite.Engine.optimizeDecl`) on every definition before the next command is compiled, so
+    later definitions call the optimized code. The rewrite theorems are added to the imports. -/
+def runFrontendWithRewrites (src filePath : String) (opts : Lean.Options) (modName : Lean.Name) :
+    IO (Option Lean.Environment) := do
+  let opts := Lean.Elab.async.set opts false
+  let inputCtx := Lean.Parser.mkInputContext src filePath
+  let (stx, parserState, messages) ← Lean.Parser.parseHeader inputCtx
+  let header : Lean.Elab.HeaderSyntax := stx
+  if header.isModule then
+    throw <| IO.userError "[lean-native] rewrites do not support `module` files yet"
+  let imports := header.imports.push { module := `LeanNative.Rewrite.Side }
+  let (env, messages) ← Lean.Elab.processHeaderCore header.startPos imports false opts messages inputCtx
+    (mainModule := modName)
+  if messages.hasErrors then
+    for m in messages.toList do IO.eprint (← m.toString)
+    return none
+  let mut st : Lean.Elab.Frontend.State :=
+    { commandState := Lean.Elab.Command.mkState env messages opts, parserState, cmdPos := parserState.pos }
+  let mut done := false
+  while !done do
+    let before := st.commandState.env
+    let (d, st') ← (Lean.Elab.Frontend.processCommand.run { inputCtx }).run st
+    done := d; st := st'
+    -- one user definition per command, or several from a `mutual` block or `deriving` clause
+    let added := (Lean.Compiler.LCNF.impureExt.getState st.commandState.env).toList.filterMap fun (n, _) =>
+      if (before.find? n).isNone && !n.isInternal then some n else none
+    for n in added do
+      let ctx : Lean.Core.Context := { fileName := filePath, fileMap := src.toFileMap, options := opts }
+      let (used, core) ← (LeanNative.Rewrite.Engine.optimizeDecl n).run'.toIO ctx { env := st.commandState.env }
+      st := { st with commandState := { st.commandState with env := core.env } }
+      for r in used do IO.eprintln s!"[lean-native] rewrite {n}: {r}"
+  for m in st.commandState.messages.toList do IO.eprint (← m.toString)
+  if st.commandState.messages.hasErrors then return none
+  return some st.commandState.env
+
 /-- Elaborate `filePath` and execute `act` inside `CoreM`. -/
 def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `Main)
-    (act : Lean.CoreM α) : IO α := do
+    (act : Lean.CoreM α) (rewrites : Bool := false) : IO α := do
   let sysroot ← resolveLeanSysroot
   let extra ← oleanSearchDirs
   Lean.initSearchPath sysroot extra
@@ -357,7 +394,8 @@ def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `
   unsafe Lean.enableInitializersExecution
   let src ← IO.FS.readFile filePath
   let opts : Lean.Options := {}
-  let some env ← Lean.Elab.runFrontend src opts filePath modName
+  let some env ← if rewrites then runFrontendWithRewrites src filePath opts modName
+      else Lean.Elab.runFrontend src opts filePath modName
     | throw <| IO.userError s!"[lean-native] elaboration failed for {filePath}"
   let ctx : Lean.Core.Context := { fileName := filePath, fileMap := src.toFileMap, options := opts }
   Prod.fst <$> act.toIO ctx { env := env }
@@ -696,7 +734,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         enableDataflow cands
       return (closedMod, recp, cOut))
     fun effectiveSrcPath =>
-      withElaboratedFile effectiveSrcPath `Main do
+      withElaboratedFile effectiveSrcPath `Main (rewrites := enableDataflow && mode != .lakeLlvm) do
         if mode == .lnir then
           let env ← Lean.getEnv
           if env.header.imports.any (fun imp => imp.module != `Init) then
@@ -833,6 +871,20 @@ def extractModuleInitSym (stockC : String) : String :=
     | some sym => if sym.startsWith "initialize_" then some sym else none
     | none => none
   hits.getLastD "initialize_Main"
+
+/-- The generated C of the rewrite library modules, next to the `.olean` files they were imported from. -/
+def rewriteLibraryC : IO (Array String) := do
+  let mut out := #[]
+  for m in #["DivisorFold", "Side"] do
+    let mut found := none
+    for d in ← oleanSearchDirs do
+      for root in [d, d / ".." / ".." / "ir"] do
+        let c := root / "LeanNative" / "Rewrite" / s!"{m}.c"
+        if found.isNone && (← c.pathExists) then found := some c.toString
+    let some c := found
+      | throw <| IO.userError s!"[lean-native] generated C of LeanNative.Rewrite.{m} not found"
+    out := out.push c
+  return out
 
 /-- Compile and link an already-classified `(nativeMod, receipt, stockC)` bundle to a native binary at `outBin`. -/
 def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendReceipt)
@@ -989,6 +1041,12 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
       linkInputs :=
         if receipt.mode == .lnir then #[mainObj, lnirObj] ++ rtExtraLinkObjs
         else (if stockHasMain then #[] else #[mainObj]) ++ #[lnirObj] ++ rtExtraLinkObjs ++ #[stockObj]
+
+    if (stockC.splitOn "LeanNative_Rewrite_Side").length > 1 then
+      for c in ← rewriteLibraryC, i in [0:1000] do
+        let o := (workDir / s!"rewrite{i}.o").toString
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[c, "-o", o])
+        linkInputs := linkInputs.push o
 
     let linkArgs : Array String :=
       #[optFlag] ++ ltoFlags ++ linkInputs ++
