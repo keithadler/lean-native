@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G5-008",
   "title": "Execution-weighted hot-cone coverage reporting",
-  "status": "open",
+  "status": "done",
   "goal": "Compute and report coverage as an execution-weighted hot-cone metric rather than a static theorem count: for each workload, list declaration identities, the denominator of hot cones, whether each passed an executable check, a kernel-checked theorem with discharged premises, an external assumption, or is an open obligation, with whole-module closure and hot-path weights reported separately.",
   "contract": {
     "statement": "For every listed workload a report pins source revision, workload and declaration identities; never adds stage percentages to estimate composition; distinguishes passed executable check, kernel-checked theorem, external assumption and open obligation per hot cone.",

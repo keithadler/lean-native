@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G10-006",
   "title": "Checked linear recurrences and two-dimensional wavefront schedules",
-  "status": "open",
+  "status": "done",
   "goal": "Validate untrusted recurrence proposals for pure recursive definitions. Keep sequential evaluation available on rejection.",
   "contract": {
     "statement": "For an order L > 0 linear recurrence over a semiring, prove that accepted companion-matrix powering computes the sequential term, including the initial window. For 2D dynamic programs check an integer unimodular skew and strict progress of every dependence along a separating time coordinate. Prove that accepted wavefronts respect the source dependencies.",
