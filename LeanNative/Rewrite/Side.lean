@@ -1,6 +1,7 @@
 import LeanNative.Rewrite.DivisorFold
 import LeanNative.Rewrite.Keystream
 import LeanNative.Rewrite.MaxSubarray
+import LeanNative.Rewrite.Contract
 
 /-!
 # Side-condition tactics for the algorithm rewrites

@@ -882,7 +882,7 @@ def extractModuleInitSym (stockC : String) : String :=
 /-- The generated C of the rewrite library modules, next to the `.olean` files they were imported from. -/
 def rewriteLibraryC : IO (Array String) := do
   let mut out := #[]
-  for m in #["DivisorFold", "Word", "Keystream", "MaxSubarray", "Side"] do
+  for m in #["DivisorFold", "Word", "Keystream", "MaxSubarray", "Contract", "Side"] do
     let mut found := none
     for d in ← oleanSearchDirs do
       for root in [d, d / ".." / ".." / "ir"] do
@@ -892,6 +892,20 @@ def rewriteLibraryC : IO (Array String) := do
       | throw <| IO.userError s!"[lean-native] generated C of LeanNative.Rewrite.{m} not found"
     out := out.push c
   return out
+
+/-- The CUDA compiler: `LEAN_NATIVE_NVCC` (`off` for none), else the usual install path or `PATH`,
+when this machine also has an NVIDIA driver. -/
+def findNvcc : IO (Option String) := do
+  match ← IO.getEnv "LEAN_NATIVE_NVCC" with
+  | some "off" => return none
+  | some p => return some p
+  | none =>
+    if !(← System.FilePath.pathExists "/proc/driver/nvidia/version") then return none
+    let dirs := "/usr/local/cuda/bin" :: ((← IO.getEnv "PATH").getD "").splitOn ":"
+    for d in dirs do
+      let p := System.FilePath.mk d / "nvcc"
+      if ← p.pathExists then return some p.toString
+    return none
 
 /-- Compile and link an already-classified `(nativeMod, receipt, stockC)` bundle to a native binary at `outBin`. -/
 def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendReceipt)
@@ -1065,7 +1079,20 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
       let some rtDir := (← resolveRuntimeCPath).parent | throw <| IO.userError "[lean-native] runtime directory not found"
       IO.FS.writeFile c ("#include \"ln_kernel.h\"\n" ++ k)
       let cpu := match arch with | .x86_64 => "-march=native" | _ => "-mcpu=native"
-      let _ ← runCheckedCmd clangBin (#["-c", optFlag, cpu, "-I", rtDir.toString, "-I", includeDir] ++ bundledIncFlags ++ #[c, "-o", o])
+      let mut defs := #[]
+      if (k.splitOn "\"ln_contract.h\"").length > 1 then
+        if let some nvcc ← findNvcc then
+          -- device code for this machine's GPU, embedded in the program and loaded at run time
+          let fat := (workDir / "contract.fatbin").toString
+          let _ ← runCheckedCmd nvcc #["-O3", "-arch=native", "-fatbin", (rtDir / "ln_contract.cu").toString, "-o", fat]
+          let blob := (workDir / "fatbin.s").toString
+          IO.FS.writeFile blob s!".section .rodata\n.balign 64\n.globl ln_fatbin\nln_fatbin:\n.incbin \"{fat}\"\n.section .note.GNU-stack,\"\",%progbits\n"
+          let blobObj := (workDir / "fatbin.o").toString
+          let _ ← runCheckedCmd clangBin #["-c", blob, "-o", blobObj]
+          linkInputs := linkInputs.push blobObj
+          defs := #["-DLN_HAVE_CUDA"]
+          IO.eprintln s!"[lean-native] GPU kernels built with {nvcc}"
+      let _ ← runCheckedCmd clangBin (#["-c", optFlag, cpu, "-I", rtDir.toString, "-I", includeDir] ++ defs ++ bundledIncFlags ++ #[c, "-o", o])
       linkInputs := linkInputs.push o
 
     let linkArgs : Array String :=

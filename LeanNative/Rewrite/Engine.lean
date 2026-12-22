@@ -2,6 +2,7 @@ import Lean
 import LeanNative.Rewrite.Side
 import LeanNative.Rewrite.KeystreamRule
 import LeanNative.Rewrite.MaxSubarrayRule
+import LeanNative.Rewrite.ContractRule
 
 /-!
 # Automatic algorithm rewrites
@@ -41,7 +42,7 @@ def divisorFold : Rule where
     let some (_, _, rhs) := (← inferType pf).eq? | return none
     return some { expr := rhs, proof? := pf }
 
-def rules : List Rule := [divisorFold, keystream, maxSubarray]
+def rules : List Rule := [divisorFold, keystream, maxSubarray, contraction]
 
 initialize registerTraceClass `lean_native.rewrite
 
