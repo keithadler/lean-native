@@ -1,5 +1,6 @@
 import Lean
 import LeanNative.Rewrite.Side
+import LeanNative.Rewrite.KeystreamRule
 
 /-!
 # Automatic algorithm rewrites
@@ -15,11 +16,6 @@ Nothing here is trusted: the kernel checks `original = optimized` for every rewr
 
 namespace LeanNative.Rewrite.Engine
 open Lean Meta
-
-/-- A rewrite takes a term and returns an equal, faster one with its proof. -/
-structure Rule where
-  name : String
-  apply : Expr → MetaM (Option Simp.Result)
 
 /-- Prove `goal` with the tactic `tac`, or fail. -/
 def prove (goal : Expr) (tac : MetaM Syntax) : MetaM Expr := do
@@ -53,7 +49,7 @@ def divisorFold : Rule where
     let some (_, _, rhs) := (← inferType pf).eq? | return none
     return some { expr := rhs, proof? := pf }
 
-def rules : List Rule := [divisorFold]
+def rules : List Rule := [divisorFold, keystream]
 
 initialize registerTraceClass `lean_native.rewrite
 
@@ -63,7 +59,7 @@ def tryRules (log : IO.Ref (Array String)) (e : Expr) : MetaM (Option Simp.Resul
   for r in rules do
     let s ← saveState
     try
-      if let some res ← r.apply e then
+      if let some res ← withDefault (r.apply e) then
         log.modify (·.push r.name)
         return some res
       s.restore
@@ -85,7 +81,9 @@ def rewriteExpr (e : Expr) : MetaM (Simp.Result × Array String) := do
   return (r, ← log.get)
 
 /-- Rewrite `declName` if possible. Returns the names of the applied rules. -/
-def optimizeDecl (declName : Name) : MetaM (Array String) := do
+def optimizeDecl (declName : Name) : MetaM (Array String) :=
+  -- a rule is refused when the kernel rejects its proof, so wait for the kernel
+  withOptions (Elab.async.set · false) do
   let some (.defnInfo d) := (← getEnv).find? declName | return #[]
   if d.safety != .safe then return #[]
   let (r, used) ← rewriteExpr d.value

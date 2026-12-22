@@ -1,4 +1,5 @@
 import LeanNative.Rewrite.DivisorFold
+import LeanNative.Rewrite.Keystream
 
 /-!
 # Side-condition tactics for the algorithm rewrites

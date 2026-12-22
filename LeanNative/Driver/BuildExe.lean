@@ -716,6 +716,9 @@ def withIngestInput {α : Type} (filePath : String) (fromOlean? : Option Lean.Na
       throw <| IO.userError s!"[lean-native] prebuilt .olean for '{targetMod}' not found (and source '{effectiveSrcPath}' is absent)"
   onSource effectiveSrcPath
 
+/-- Separates the stock C of the module from the C of its generated kernels (`Rewrite.Emit`). -/
+def kernelMarker : String := "\n// ---- lean-native generated kernels ----\n"
+
 /-- Inspect and classify a `.lean` source file or pre-elaborated `--from-olean <Mod>` module under `mode`,
     falling back to `withElaboratedFile` when a candidate `.olean` is absent, stale, or fails before
     validation starts (`withIngestInput`). Both routes run `ingestValidatedForMode`; `strict` makes
@@ -741,6 +744,10 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
             Lean.throwError "[lean-native] --backend=lnir standalone driver supports only Init imports"
         -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
         let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
+        let kernels := LeanNative.Rewrite.Engine.kernelExt.getState (← Lean.getEnv)
+        if mode == .lnir && !kernels.isEmpty then
+          Lean.throwError "[lean-native] --backend=lnir does not support generated kernels"
+        let cOut := if kernels.isEmpty then cOut else cOut ++ kernelMarker ++ String.join kernels.toList
         let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
         let env ← Lean.getEnv
         let cands := if enableDataflow then dataflowCandidates env "" else []
@@ -875,7 +882,7 @@ def extractModuleInitSym (stockC : String) : String :=
 /-- The generated C of the rewrite library modules, next to the `.olean` files they were imported from. -/
 def rewriteLibraryC : IO (Array String) := do
   let mut out := #[]
-  for m in #["DivisorFold", "Side"] do
+  for m in #["DivisorFold", "Word", "Keystream", "Side"] do
     let mut found := none
     for d in ← oleanSearchDirs do
       for root in [d, d / ".." / ".." / "ir"] do
@@ -898,6 +905,9 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
   let clangBin ← resolveClangBin sysroot
   let includeDir := (sysroot / "include").toString
   let clangBuiltinInc := sysroot / "include" / "clang"
+  let (stockC, kernelC) := match stockC.splitOn kernelMarker with
+    | [c, k] => (c, some k)
+    | _ => (stockC, none)
   let bundledIncFlags : Array String :=
     if clangBin == (sysroot / "bin" / "clang").toString && (← clangBuiltinInc.pathExists) then
       #["-isystem", clangBuiltinInc.toString]
@@ -1047,6 +1057,16 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         let o := (workDir / s!"rewrite{i}.o").toString
         let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[c, "-o", o])
         linkInputs := linkInputs.push o
+
+    if let some k := kernelC then
+      -- compiled for this machine's CPU, unlike the rest of the program
+      let c := s!"{outBin}.kernels.c"
+      let o := (workDir / "kernels.o").toString
+      let some rtDir := (← resolveRuntimeCPath).parent | throw <| IO.userError "[lean-native] runtime directory not found"
+      IO.FS.writeFile c ("#include \"ln_kernel.h\"\n" ++ k)
+      let cpu := match arch with | .x86_64 => "-march=native" | _ => "-mcpu=native"
+      let _ ← runCheckedCmd clangBin (#["-c", optFlag, cpu, "-I", rtDir.toString, "-I", includeDir] ++ bundledIncFlags ++ #[c, "-o", o])
+      linkInputs := linkInputs.push o
 
     let linkArgs : Array String :=
       #[optFlag] ++ ltoFlags ++ linkInputs ++
