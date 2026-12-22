@@ -54,12 +54,12 @@ def maxSubarray : Rule where
     let g := mkIdent g
     let thm := mkApp thm (← prove (← hyp thm) `(tactic| max_step $g))
     let thm := mkApp thm (← prove (← hyp thm) `(tactic| max_stop $g))
+    let small (n : Expr) : MetaM Expr := do mkAppM ``LT.lt #[n, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 30]]
     let kernel ← withLocalDeclD `a (markBorrowed (mkApp (mkConst ``Array [0]) β)) fun a => withLocalDeclD `init int64 fun init => do
-      let .forallE _ small _ _ ← whnfCore (← inferType (← mkAppM ``MaxSubarray.best #[mkConst conv, a, init])) | throwError "unexpected kernel shape"
-      withLocalDeclD `small small fun h => do
-        addKernel (← mkLambdaFVars #[a, init, h] (← mkAppM ``MaxSubarray.best #[mkConst conv, a, init, h]))
+      withLocalDeclD `small (← small (mkApp2 (mkConst ``Array.size [0]) β a)) fun h => do
+        addKernel (← mkLambdaFVars #[a, init, h] (← mkAppM ``MaxSubarray.best #[mkConst conv, a, init]))
           fun sym => s!"#include \"ln_max_subarray.h\"\nLN_MAX_SUBARRAY({sym}, {cty})\n"
-    let small ← mkAppM ``LT.lt #[n, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 30]]
+    let small ← small n
     let fast ← withLocalDeclD `h small fun h => mkLambdaFVars #[h] (mkApp3 kernel a init h)
     let slow ← withLocalDeclD `h (mkNot small) fun h => mkLambdaFVars #[h] e
     let rhs ← mkAppOptM ``dite #[int64, small, none, fast, slow]

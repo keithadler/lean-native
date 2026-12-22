@@ -81,9 +81,10 @@ def contraction : Rule where
     let arr := markBorrowed (← mkAppM ``Array #[uint32])
     let decls := (#["I", "J", "K", "ra", "ca", "rb", "cb"].map fun n => (Name.mkSimple n, nat)) ++ #[(`a, arr), (`b, arr)]
     let kernel ← withLocalDeclsDND decls fun xs => do
-      let .forallE _ fits _ _ ← whnfCore (← inferType (mkAppN (mkConst ``Contract.contract) xs)) | throwError "unexpected kernel shape"
+      let size := mkApp2 (mkConst ``Array.size [0]) uint32
+      let fits ← mkEq (mkApp3 (mkConst ``Contract.Shape.fits) (mkAppN (mkConst ``Contract.Shape.mk) xs[0:7]) (size xs[7]!) (size xs[8]!)) (mkConst ``true)
       withLocalDeclD `h fits fun h => do
-        addKernel (← mkLambdaFVars (xs.push h) (mkAppN (mkConst ``Contract.contract) (xs.push h)))
+        addKernel (← mkLambdaFVars (xs.push h) (mkAppN (mkConst ``Contract.contract) xs))
           fun sym => s!"#include \"ln_contract.h\"\nLN_CONTRACT({sym})\n"
     let call := mkAppN kernel (nats ++ #[a, b])
     let .forallE _ fits _ _ ← whnfCore (← inferType call) | throwError "unexpected kernel shape"

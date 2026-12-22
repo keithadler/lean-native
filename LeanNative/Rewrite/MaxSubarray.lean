@@ -41,14 +41,12 @@ theorem seg_succ (x : Nat → Int) (k m : Nat) : seg x k (m + 1) =
 
 theorem seg_zero (x : Nat → Int) (k : Nat) : seg x k 0 = ⟨0, x k, 0, x k⟩ := rfl
 
-theorem suf_nonneg (x : Nat → Int) (k m : Nat) : 0 ≤ (seg x k m).suf := by
-  cases m with
-  | zero => exact Int.le_refl _
-  | succ m => rw [seg_succ]; exact Int.le_max_left _ _
-
 theorem seg_cat (x : Nat → Int) (k m m' : Nat) (hm : 0 < m') :
     seg x k (m + m') = cat (seg x k m) (seg x (k + m) m') := by
-  have h0 := suf_nonneg x k m
+  have h0 : 0 ≤ (seg x k m).suf := by
+    cases m with
+    | zero => exact Int.le_refl _
+    | succ m => rw [seg_succ]; exact Int.le_max_left _ _
   induction m' with
   | zero => omega
   | succ n ih =>
@@ -61,14 +59,12 @@ theorem seg_cat (x : Nat → Int) (k m m' : Nat) (hm : 0 < m') :
       simp only [cat, Nat.add_assoc, Seg.mk.injEq]
       refine ⟨?_, ?_, ?_, ?_⟩ <;> omega
 
-theorem scan_nonneg (x : Nat → Int) (n : Nat) (init : Int) : 0 ≤ (scan x n init).1 := by
-  cases n with
-  | zero => simp [scan]
-  | succ n => rw [scan, Nat.fold_succ]; exact Int.le_max_left _ _
-
 theorem join_seg (x : Nat → Int) (init : Int) (k m : Nat) (hm : 0 < m) :
     join (scan x k init) (seg x k m) = scan x (k + m) init := by
-  have h0 := scan_nonneg x k init
+  have h0 : 0 ≤ (scan x k init).1 := by
+    cases k with
+    | zero => simp [scan]
+    | succ n => rw [scan, Nat.fold_succ]; exact Int.le_max_left _ _
   induction m with
   | zero => omega
   | succ m ih =>
@@ -139,8 +135,8 @@ theorem scan_isBest (x : Nat → Int) (n : Nat) (init : Int) :
 /-- Element `k` as an integer. -/
 def elem {α : Type} (a : Array α) (f : α → Int64) (k : Nat) : Int := if h : k < a.size then (f a[k]).toInt else 0
 
-/-- Reference meaning of the generated code. -/
-def best {α : Type} (f : α → Int64) (a : Array α) (init : Int64) (_ : a.size < 2 ^ 30) : Int64 :=
+/-- Reference meaning of the generated code, which may only be called when `a.size < 2 ^ 30`. -/
+def best {α : Type} (f : α → Int64) (a : Array α) (init : Int64) : Int64 :=
   Int64.ofInt (scan (elem a f) a.size init.toInt).2
 
 theorem pre_bound (x : Nat → Int) (hx : ∀ k, -2 ^ 32 ≤ x k ∧ x k ≤ 2 ^ 32) (i j : Nat) (h : i ≤ j) :
@@ -157,7 +153,7 @@ theorem max_subarray_rewrite {α : Type} (a : Array α) (f : α → Int64)
     (hf : ∀ x, -2 ^ 32 ≤ (f x).toInt ∧ (f x).toInt ≤ 2 ^ 32) (g : Nat → Int64 → Int64 → Int64)
     (hstep : ∀ j s b, (h : j < a.size) → g j s b = g (j + 1) (s + f a[j]) (if b < s + f a[j] then s + f a[j] else b))
     (hstop : ∀ j s b, ¬ j < a.size → g j s b = b) (init : Int64) (hn : a.size < 2 ^ 30) :
-    a.size.fold (fun i _ b => g i 0 b) init = best f a init hn := by
+    a.size.fold (fun i _ b => g i 0 b) init = best f a init := by
   have hx : ∀ k, -2 ^ 32 ≤ elem a f k ∧ elem a f k ≤ 2 ^ 32 := by
     intro k; unfold elem; split
     · exact hf _
@@ -226,9 +222,9 @@ theorem max_subarray_guarded {α : Type} (a : Array α) (f : α → Int64)
     (hstep : ∀ j s b, (h : j < a.size) → g j s b = g (j + 1) (s + f a[j]) (if b < s + f a[j] then s + f a[j] else b))
     (hstop : ∀ j s b, ¬ j < a.size → g j s b = b) (init : Int64) :
     a.size.fold (fun i _ b => g i 0 b) init
-      = if h : a.size < 2 ^ 30 then best f a init h else a.size.fold (fun i _ b => g i 0 b) init := by
+      = if _h : a.size < 2 ^ 30 then best f a init else a.size.fold (fun i _ b => g i 0 b) init := by
   split
-  · exact max_subarray_rewrite a f hf g hstep hstop init _
+  · rename_i hn; exact max_subarray_rewrite a f hf g hstep hstop init hn
   · rfl
 
 /-! ## Side conditions -/

@@ -146,7 +146,7 @@ exercised.
 `LeanNative/Rewrite/Emit.lean`, 84 lines\
 `LeanNative/Rewrite/Sym.lean`, 222 lines\
 `LeanNative/Rewrite/KeystreamRule.lean`, 180 lines\
-`LeanNative/Rewrite/ContractRule.lean`, 95 lines\
+`LeanNative/Rewrite/ContractRule.lean`, 96 lines\
 `runtime/ln_kernel.h`, 106 lines\
 `runtime/ln_divisors.h`, 48 lines\
 `runtime/ln_max_subarray.h`, 97 lines\

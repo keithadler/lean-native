@@ -39,16 +39,15 @@ def Shape.fits (s : Shape) (sa sb : Nat) : Bool :=
   s.I * s.J < 2 ^ 31 && s.I < 2 ^ 31 && s.J < 2 ^ 31 && s.K < 2 ^ 31 &&
   s.ra < 2 ^ 31 && s.ca < 2 ^ 31 && s.rb < 2 ^ 31 && s.cb < 2 ^ 31 && sa < 2 ^ 31 && sb < 2 ^ 31
 
-/-- Reference meaning of the generated code. -/
-def contract (I J K ra ca rb cb : Nat) (a b : Array UInt32)
-    (_ : (Shape.mk I J K ra ca rb cb).fits a.size b.size = true) : Array UInt32 :=
+/-- Reference meaning of the generated code, which may only be called when the shape fits. -/
+def contract (I J K ra ca rb cb : Nat) (a b : Array UInt32) : Array UInt32 :=
   I.fold (fun i _ out => J.fold (fun j _ out => out.push (entry ⟨I, J, K, ra, ca, rb, cb⟩ a b i j 0 K)) out) #[]
 
 theorem contract_rewrite (I J K ra ca rb cb : Nat) (a b init : Array UInt32) (hi : init = #[])
     (f : Nat → Nat → Nat → UInt32 → UInt32)
     (hstep : ∀ i j k acc, f i j k acc = acc + a[i * ra + k * ca]! * b[k * rb + j * cb]!) :
     I.fold (fun i _ out => J.fold (fun j _ out => out.push (K.fold (fun k _ acc => f i j k acc) 0)) out) init
-      = if h : (Shape.mk I J K ra ca rb cb).fits a.size b.size = true then contract I J K ra ca rb cb a b h
+      = if _h : (Shape.mk I J K ra ca rb cb).fits a.size b.size = true then contract I J K ra ca rb cb a b
         else I.fold (fun i _ out => J.fold (fun j _ out => out.push (K.fold (fun k _ acc => f i j k acc) 0)) out) init := by
   split
   · subst hi
