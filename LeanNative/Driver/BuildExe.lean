@@ -1092,7 +1092,7 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
           linkInputs := linkInputs.push blobObj
           defs := #["-DLN_HAVE_CUDA"]
           IO.eprintln s!"[lean-native] GPU kernels built with {nvcc}"
-      let _ ← runCheckedCmd clangBin (#["-c", optFlag, cpu, "-I", rtDir.toString, "-I", includeDir] ++ defs ++ bundledIncFlags ++ #[c, "-o", o])
+      let _ ← runCheckedCmd clangBin (#["-c", optFlag, cpu, "-fwrapv", "-I", rtDir.toString, "-I", includeDir] ++ defs ++ bundledIncFlags ++ #[c, "-o", o])
       linkInputs := linkInputs.push o
 
     let linkArgs : Array String :=

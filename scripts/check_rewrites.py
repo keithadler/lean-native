@@ -11,10 +11,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EXE = ROOT / ".lake/build/bin/lean-native"
 SRC = ROOT / "LeanNative/Tests/RewritePrograms.lean"
-WANT = {"divisorCount", "divisorCubesXor", "salsa8", "pad8", "peak", "bestRun", "gram", "cross"}
+WANT = {"divisorCount", "divisorCubesXor", "salsa8", "pad8", "peak", "bestRun", "best32", "gram", "cross"}
 SIZES = [0, 1, 2, 7, 8, 31, 39, 63, 64, 65, 127, 128, 129, 200, 255, 1023, 1024, 1025, 1031, 2079, 4100, 8191, 8230]
 MUTANTS = [("ln_kernel.h", "ab1 = __builtin_shufflevector(a, b, 1, 5, 3, 7)", "ab1 = __builtin_shufflevector(a, b, 1, 5, 7, 3)"),
            ("ln_divisors.h", "k < d + 16 &&", "k < d + 15 &&"),
+           ("ln_max_subarray.h", "return ln_in_range(range);", "return true;"),
            ("ln_max_subarray.h", "a.suf + b.pre)", "a.suf + b.sum)"),
            ("ln_contract.h", "s->k0 * s->ca;", "s->k0;")]
 
@@ -29,6 +30,15 @@ def divisor_count(n):
         count *= e + 1; p += 1 + (p > 2)
         if p > 3_000_000: return None  # give up: caller skips
     return count * (1 + (n > 1))
+
+def best32(n):
+    """Kadane over the same input as RewritePrograms.mixed."""
+    M = 2**64 - 1; best = here = 0
+    for i in range(1, n + 1):
+        x = ((i ^ (i >> 30)) * 0xbf58476d1ce4e5b9) & M; x = ((x ^ (x >> 27)) * 0x94d049bb133111eb) & M; x ^= x >> 31
+        v = ((x + 2**31) % 2**32 - 2**31) if x % 5000 == 0 else x % 2001 - 1000
+        here = max(0, here + v); best = max(best, here)
+    return best
 
 def build(out, *flags, env=None):
     p = subprocess.run([EXE, "build-exe", SRC, "-o", out, "--backend=hybrid", "--lto=thin", *flags], cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})})
@@ -60,6 +70,12 @@ def main():
             got = subprocess.run([d / "fast", "divisors", str(n)], capture_output=True, text=True).stdout.strip()
             if got != str(c): sys.exit(f"divisorCount {n}: {got}, expected {c}")
         print(f"ok {len(big)} divisor counts around 2^53")
+        for n in (65535, 65537, 200_003):
+            want32 = str(best32(n))
+            for t in ("1", "4"):
+                got = subprocess.run([d / "fast", "best32", str(n)], capture_output=True, text=True, env={**os.environ, "LEAN_NUM_THREADS": t}).stdout.strip()
+                if got != want32: sys.exit(f"best32 {n}, {t} threads: {got}, expected {want32}")
+        print("ok maximum subarray of up to 200003 elements")
         def survives(i):
             f, old, new = MUTANTS[i]; rt = d / f"runtime{i}"; shutil.copytree(ROOT / "runtime", rt)
             s = (rt / f).read_text()

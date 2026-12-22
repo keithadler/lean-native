@@ -17,8 +17,8 @@ with axioms `propext`, `Classical.choice`, `Quot.sound` only. The work splits us
 `Contract.entry_split` (blocks). Size and overflow conditions are tested at run time, and the
 original code runs when they fail.
 
-**Mutant-refuted.** `LeanNative/Tests/RewriteTests.lean` accepts 8 programs and refuses 7 lookalikes.
-`scripts/check_rewrites.py --mutate` breaks four kernels and requires a wrong answer.
+**Mutant-refuted.** `LeanNative/Tests/RewriteTests.lean` accepts 9 programs and refuses 7 lookalikes.
+`scripts/check_rewrites.py --mutate` breaks five kernels and requires a wrong answer.
 
 **Unchecked.** That the C and CUDA kernels compute their Lean definitions, the compilers, the driver
 and the hardware: see `TRUSTED.md`.

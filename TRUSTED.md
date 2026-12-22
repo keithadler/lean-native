@@ -149,7 +149,7 @@ exercised.
 `LeanNative/Rewrite/ContractRule.lean`, 95 lines\
 `runtime/ln_kernel.h`, 106 lines\
 `runtime/ln_divisors.h`, 48 lines\
-`runtime/ln_max_subarray.h`, 87 lines\
+`runtime/ln_max_subarray.h`, 97 lines\
 `runtime/ln_contract.h`, 99 lines\
 `runtime/ln_gpu.h`, 52 lines\
 `runtime/ln_contract.cu`, 36 lines
@@ -165,8 +165,8 @@ exercised.
     user's program, and the way the C splits the work is justified by `Keystream.wordsLanes_eq`,
     `MaxSubarray.seg_cat`/`join_seg` and `Contract.entry_split`, but no theorem relates the C text
     to them. The divisor kernel tests divisibility with double
-    division below 2^53, by the argument in `runtime/ln_divisors.h`. `MaxSubarray` kernels use 32-bit lanes after checking that every element of the block
-    is below 2^19 in magnitude, and 64-bit sums otherwise.
+    division below 2^53, by the argument in `runtime/ln_divisors.h`. `MaxSubarray` kernels use 32-bit lanes for
+    blocks whose elements are all below 2^19 in magnitude, and 64-bit sums otherwise.
   - The kernels read boxed scalars straight from `lean_array_object`, write in place only when the
     message is exclusive, and publish work through C11 atomics and POSIX threads.
   - For GPU kernels: `nvcc`, the NVIDIA driver and `libcuda.so.1` (opened with `dlopen`), the GPU,
@@ -176,7 +176,7 @@ exercised.
     the kernel and the program is compiled as written.
 - **Not tested:** x86-64 hosts, GPUs other than the GB10, several GPUs, and arrays near the 2^30
   and 2^31 size limits. `scripts/check_rewrites.py` compares optimized and ordinary binaries on 23
-  sizes and checks that four broken kernels are caught.
+  sizes and checks that five broken kernels are caught.
 
 ### Fail-closed extern ingestion regression
 

@@ -8,6 +8,13 @@ must accept and lookalikes it must refuse because the fast algorithm would give 
 
 namespace RewritePrograms
 
+def mix (x : UInt64) : UInt64 :=
+  let x := (x ^^^ (x >>> 30)) * 0xbf58476d1ce4e5b9
+  let x := (x ^^^ (x >>> 27)) * 0x94d049bb133111eb
+  x ^^^ (x >>> 31)
+
+def gen {α : Type} (n : Nat) (f : UInt64 → α) : Array α := n.fold (fun i _ a => a.push (f (mix (i + 1).toUInt64))) #[]
+
 /-! ## Folds over divisors -/
 
 def divisorCount (n : UInt64) : Nat :=
@@ -82,6 +89,17 @@ def go8 (a : Array Int8) (j : Nat) (s best : Int64) : Int64 :=
 
 def bestRun (a : Array Int8) : Int64 := a.size.fold (fun i _ best => go8 a i 0 best) (-1000)
 
+def go32 (a : Array Int32) (s : Int64) (j : Nat) (best : Int64) : Int64 :=
+  if h : j < a.size then
+    let s := s + a[j].toInt64
+    go32 a s (j + 1) (if s < best then best else s)
+  else best
+
+def best32 (a : Array Int32) : Int64 := a.size.fold (fun i _ best => go32 a 0 i best) 0
+
+/-- Mostly small values, with full-range ones here and there. -/
+def mixed (n : Nat) : Array Int32 := gen n fun x => if x % 5000 == 0 then x.toUInt32.toInt32 else (x % 2001).toUInt32.toInt32 - 1000
+
 /-- Refuse: sums of `Int64` can wrap around, and then one pass gives another answer. -/
 def go64 (a : Array Int64) (j : Nat) (s best : Int64) : Int64 :=
   if h : j < a.size then go64 a (j + 1) (s + a[j]) (if s + a[j] > best then s + a[j] else best) else best
@@ -119,12 +137,6 @@ def alternating (n : Nat) (a b : Array UInt32) : Array UInt32 :=
 
 /-! ## Inputs and results -/
 
-def mix (x : UInt64) : UInt64 :=
-  let x := (x ^^^ (x >>> 30)) * 0xbf58476d1ce4e5b9
-  let x := (x ^^^ (x >>> 27)) * 0x94d049bb133111eb
-  x ^^^ (x >>> 31)
-
-def gen {α : Type} (n : Nat) (f : UInt64 → α) : Array α := n.fold (fun i _ a => a.push (f (mix (i + 1).toUInt64))) #[]
 def bytes (n : Nat) : ByteArray := ⟨gen n (·.toUInt8)⟩
 def hash {α : Type} (f : α → UInt64) (a : Array α) : UInt64 := a.foldl (fun h x => mix (h ^^^ f x) + 1) a.size.toUInt64
 
@@ -142,6 +154,7 @@ def run (n : Nat) : List UInt64 :=
    hb (salsa8 k 1 2 msg), hb (salsa8 k 3 4 (bytes (n + 64))), hb (pad8 5 77 msg), hb (chained 5 77 msg),
    (peak (gen n fun x => x.toInt64.toInt16) (-40)).toUInt64, (bestRun (gen n fun x => x.toInt64.toInt8)).toUInt64,
    (bestRun (gen n fun x => -(x % 9).toInt64.toInt8 - 1)).toUInt64,
+   (best32 (gen n fun x => x.toUInt32.toInt32)).toUInt64, (best32 (mixed n)).toUInt64,
    (wrapping (gen n (·.toInt64))).toUInt64, (late (gen n fun x => x.toInt64.toInt32)).toUInt64,
    hash (·.toUInt64) (gram small (small + 3) small words (words.map (· + 1))),
    hash (·.toUInt64) (cross small small (small + 3) words (words.map (· * 3))),
@@ -155,4 +168,5 @@ end RewritePrograms
 
 def main (args : List String) : IO Unit := do
   if let ["divisors", n] := args then return ← IO.println (RewritePrograms.divisorCount n.toNat!.toUInt64)
+  if let ["best32", n] := args then return ← IO.println (RewritePrograms.best32 (RewritePrograms.mixed n.toNat!))
   for n in args.filterMap String.toNat? do IO.println s!"{n} {RewritePrograms.run n}"
