@@ -5,6 +5,7 @@ import LeanNative.Proofs.Dataflow.ScheduleSoundness
 import LeanNative.Proofs.Dataflow.WireSoundness
 import LeanNative.Proofs.Dataflow.TiledMatmulSoundness
 import LeanNative.Proofs.Dataflow.GPUBridgeSoundness
+import LeanNative.Proofs.Dataflow.GpuProofs
 import LeanNative.Proofs.AxiomCone
 import LeanNative.Proofs.Continuity.ExprToLCNFContinuity
 import LeanNative.Proofs.RV32Leaf
@@ -257,6 +258,12 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Dataflow.droppedKTile_refuted
   , ``LeanNative.Dataflow.gridWellFormed
   , ``LeanNative.Dataflow.lowerGPUSound
+  , ``LeanNative.Dataflow.lowerGPUCheckedSound
+  , ``LeanNative.Dataflow.autoVectorSound
+  , ``LeanNative.Dataflow.gpuScheduleSound
+  , ``LeanNative.Dataflow.gpuCheckedSound
+  , ``LeanNative.Dataflow.emitGpuRejected
+  , ``LeanNative.Dataflow.emitGpuSound
   , ``LeanNative.Dataflow.sumOfSquaresSound
   , ``LeanNative.Dataflow.squareBodyParamSound
   , ``LeanNative.Dataflow.Extract.zetaNorm_sound
@@ -1963,6 +1970,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.InlOwn.optimizeModule_modRefinesOn_own
   , ``LeanNative.Proofs.Lowering.LowerSim.lower_sim_call_closed
   , ``LeanNative.Proofs.Ingest.ingest_validated_unique
+  , ``LeanNative.Proofs.Ingest.validateDecl_eq_core
+  , ``LeanNative.Proofs.Ingest.ingest_validated_unique_core
   , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
   , ``LeanNative.RV32Permissions.lift_mapped
   , ``LeanNative.RV32Permissions.mapped_append

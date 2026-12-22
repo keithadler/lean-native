@@ -31,6 +31,7 @@
       "Dataflow.affineMonoidLaw": 1,
       "Dataflow.affineNonComm": 1,
       "Dataflow.affineReversedMutant_refuted": 1,
+      "Dataflow.autoVectorSound": 1,
       "Dataflow.balancedSound": 1,
       "Dataflow.bandLaw": 1,
       "Dataflow.borLaw": 1,
@@ -45,15 +46,20 @@
       "Dataflow.dataflowCandidates_mem_iff": 1,
       "Dataflow.dispatchChecked_changed_bytes": 1,
       "Dataflow.droppedKTile_refuted": 1,
+      "Dataflow.emitGpuRejected": 1,
+      "Dataflow.emitGpuSound": 1,
       "Dataflow.evalChecked_sound": 1,
       "Dataflow.evalFastOps_bound": 1,
       "Dataflow.foldHom": 1,
       "Dataflow.foldSeed": 1,
+      "Dataflow.gpuCheckedSound": 1,
+      "Dataflow.gpuScheduleSound": 1,
       "Dataflow.gridWellFormed": 1,
       "Dataflow.indexSafe": 1,
       "Dataflow.legalSound": 1,
       "Dataflow.lowerCheckedSeqSound": 1,
       "Dataflow.lowerCheckedSound": 1,
+      "Dataflow.lowerGPUCheckedSound": 1,
       "Dataflow.lowerGPUSound": 1,
       "Dataflow.mappedCoverage": 1,
       "Dataflow.matmulTiled_eq_ref": 1,
@@ -129,7 +135,7 @@
       "GPU.vecAdd_crossBackend_agrees": 1,
       "Proofs.Continuity": 254,
       "Proofs.Equivalence": 6,
-      "Proofs.Ingest": 167,
+      "Proofs.Ingest": 169,
       "Proofs.Lowering": 58,
       "Proofs.Passes": 727,
       "Proofs.SimdLowering": 11,
@@ -888,8 +894,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2424,
-    "pure_kernel_theorem_unique": 2424,
+    "pure_kernel_theorem_entries": 2432,
+    "pure_kernel_theorem_unique": 2432,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -909,7 +915,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "07cb82d77ccbf3f1fab65b4260cbfff022cf174dc0916d9c81204bed439845ef",
+  "continuity_tree_sha256": "a65a7f73e884e5e04836ac7c492912017843dc9e52c343648f32c807a89d8853",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1877,7 +1883,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "6e6db64ae2a2ad4dc8d4b56148abe35de5d42eb97a3473723cd1f5ac38535d37",
+  "evidence_tree_sha256": "65f2123844ff76422244878961b731f6a11b21db5c76a17f4d8901dd4a3c9269",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2058,7 +2064,7 @@
       }
     ]
   },
-  "git_revision": "b3ecdf41c40a287a734196e095228378267b2f55",
+  "git_revision": "7e44f588a56d561e97d3390ce80eb95fd0f101f0",
   "hardware_targets": {
     "auto_bumped_cells": [
       "amdgpu.compiles",
