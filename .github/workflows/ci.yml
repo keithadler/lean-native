@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: verify-${{ github.workflow }}-${{ github.event_name == 'schedule' && format('schedule-{0}-{1}', github.ref, github.run_id) || (github.event.pull_request.number || github.ref) }}
-  cancel-in-progress: ${{ github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   TURBO_LEAN_REMOTE_CACHE: ""
@@ -102,6 +102,8 @@ jobs:
             && command -v ld.lld-18 >/dev/null 2>&1 \
             && command -v llvm-readobj-18 >/dev/null 2>&1 \
             && command -v llvm-objdump-18 >/dev/null 2>&1 \
+            && command -v objdump >/dev/null 2>&1 \
+            && command -v nm >/dev/null 2>&1 \
             && command -v jq >/dev/null 2>&1 \
             && command -v python3 >/dev/null 2>&1; then
             echo "clang, ccache, llvm-as-18, jq, and python3 already present; skipping apt-get"
@@ -356,6 +358,15 @@ jobs:
           set -euo pipefail
           python3 scripts/check_runtime_abi_sync.py --self-test
           python3 scripts/check_runtime_abi_sync.py
+
+      - name: Run IR-01, IR-06 and IR-11 build-exe demonstrations
+        run: |
+          set -euo pipefail
+          for demo in demo_ir01_sum_squares demo_ir06_adler32 demo_ir11_max_segment_sum; do
+            t0=$(date +%s)
+            python3 -B "verification/$demo.py"
+            echo "[timing] $demo: $(($(date +%s) - t0))s"
+          done
 
       - name: Save native C object cache (main push)
         if: success() && !github.event.repository.fork && github.repository == 'lfglabs-dev/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-ccache.outputs.cache-hit != 'true'
@@ -806,6 +817,8 @@ jobs:
           TURBO_LEAN_TELEMETRY: "off"
           TURBO_LEAN_NO_AUTO_PULL: "1"
           LEAN_NUM_THREADS: "2"
+          # Parallel builds exhausted a 15 GiB limit on a cold cache; one job fit.
+          TURBO_LEAN_JOBS: "1"
         run: |
           set -euo pipefail
           export TURBO_LEAN_HOME="${RUNNER_TEMP}/turbo-lean-home"
