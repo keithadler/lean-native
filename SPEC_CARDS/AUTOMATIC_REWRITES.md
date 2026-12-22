@@ -6,7 +6,7 @@ annotation, hint or program name is involved.
 
 | Rule | Theorem | Accepts | Refuses |
 | :--- | :--- | :--- | :--- |
-| Fold over divisors, n steps to √n | `fold_divisors` | any fold over `0 … n-1` whose step does nothing off the divisors of `n` and whose steps commute | order-dependent steps, other residues |
+| Fold over divisors, search up to √n | `fold_small_divisors` | any fold over `0 … n-1` whose step does nothing off the divisors of `n` and whose steps commute | order-dependent steps, other residues |
 | Counter-mode keystream, 16 blocks at a time | `keystream_rewrite` | message xored with words computed from the block number and fixed words | blocks that depend on earlier output, rounds that depend on the round number, big-endian output |
 | Maximum subarray, one pass | `max_subarray_guarded` | all starts, all ends, best sum; `Int8`, `Int16`, `Int32` elements | `Int64` elements (sums can wrap), other comparisons |
 | Matrix product, tiled or on the GPU | `contract_rewrite` | `Σ k, a[..] * b[..]` over `UInt32` with row- or column-major operands of any shape | `Float`, other accumulations |
@@ -18,7 +18,7 @@ with axioms `propext`, `Classical.choice`, `Quot.sound` only. The work splits us
 original code runs when they fail.
 
 **Mutant-refuted.** `LeanNative/Tests/RewriteTests.lean` accepts 8 programs and refuses 7 lookalikes.
-`scripts/check_rewrites.py --mutate` breaks three kernels and requires a wrong answer.
+`scripts/check_rewrites.py --mutate` breaks four kernels and requires a wrong answer.
 
 **Unchecked.** That the C and CUDA kernels compute their Lean definitions, the compilers, the driver
 and the hardware: see `TRUSTED.md`.

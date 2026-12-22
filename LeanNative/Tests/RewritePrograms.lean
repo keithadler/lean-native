@@ -137,7 +137,8 @@ def run (n : Nat) : List UInt64 :=
   let words := gen (small * (small + 3)) (·.toUInt32)
   let long := gen n (·.toUInt32)
   -- `msg` stays alive to the end: the kernels must not overwrite a shared input
-  [(divisorCount w).toUInt64, (divisorCubesXor w).1, divisorDigits w, residueOne w,
+  [(divisorCount (if n == 8191 then 279841000 else w)).toUInt64,  -- once with more than one block of candidates
+    (divisorCubesXor w).1, divisorDigits w, residueOne w,
    hb (salsa8 k 1 2 msg), hb (salsa8 k 3 4 (bytes (n + 64))), hb (pad8 5 77 msg), hb (chained 5 77 msg),
    (peak (gen n fun x => x.toInt64.toInt16) (-40)).toUInt64, (bestRun (gen n fun x => x.toInt64.toInt8)).toUInt64,
    (bestRun (gen n fun x => -(x % 9).toInt64.toInt8 - 1)).toUInt64,
@@ -153,4 +154,5 @@ def run (n : Nat) : List UInt64 :=
 end RewritePrograms
 
 def main (args : List String) : IO Unit := do
+  if let ["divisors", n] := args then return ← IO.println (RewritePrograms.divisorCount n.toNat!.toUInt64)
   for n in args.filterMap String.toNat? do IO.println s!"{n} {RewritePrograms.run n}"

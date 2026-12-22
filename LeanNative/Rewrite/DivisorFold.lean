@@ -211,4 +211,58 @@ theorem fold_divisors (n : UInt64) (f : Nat → α → α) (a : α)
       | succ k ih => simp [foldOn_succ, ih]
     exact (this _).symm
 
+/-! ## Finding the divisors first
+
+The search for divisors does not involve `f`, so it can run in SIMD on all threads. -/
+
+/-- The divisors `d` of `n` with `d ≤ n / d`, ascending from `d`. -/
+def divisorsFrom (n d : UInt64) : List Nat :=
+  let q := n / d
+  if h : 0 < d ∧ d < q then
+    if q * d == n then d.toNat :: divisorsFrom n (d + 1) else divisorsFrom n (d + 1)
+  else if d.toNat = n.toNat / d.toNat ∧ n.toNat % d.toNat = 0 then [d.toNat] else []
+termination_by n.toNat - d.toNat
+decreasing_by all_goals
+  have h1 := UInt64.lt_iff_toNat_lt.mp h.2
+  have h0 := UInt64.lt_iff_toNat_lt.mp h.1
+  rw [UInt64.toNat_div] at h1
+  have := Nat.div_le_self n.toNat d.toNat
+  have hn := n.toNat_lt
+  have : (d + 1).toNat = d.toNat + 1 := by
+    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt (by simp; omega)
+  omega
+
+/-- Reference meaning of the generated code. -/
+def smallDivisors (n : UInt64) : Array Nat := (divisorsFrom n 1).toArray
+
+/-- Apply `f` for `d` and for `n / d`. -/
+@[inline] def visitPair (f : Nat → α → α) (n : UInt64) (a : α) (d : Nat) : α :=
+  let e := n.toNat / d
+  if d = e then f (d - 1) a else f (e - 1) (f (d - 1) a)
+
+private theorem pairs_eq_list (f : Nat → α → α) (n d : UInt64) (a : α) :
+    divisorPairs f n d a = (divisorsFrom n d).foldl (visitPair f n) a := by
+  induction d, a using divisorPairs.induct (f := f) (n := n) with
+  | case1 d a q h ih =>
+    have hlt := UInt64.lt_iff_toNat_lt.mp h.2
+    rw [UInt64.toNat_div] at hlt
+    rw [divisorPairs, dite_eq_left h, divisorsFrom, dite_eq_left h]
+    by_cases hq : (n / d * d == n) = true
+    · simp only [q, hq, dite_true, ite_true] at ih ⊢
+      rw [ih, List.foldl_cons, visitPair, UInt64.toNat_div]
+      simp only [Nat.ne_of_lt hlt, ite_false]
+    · simp only [q, hq] at ih ⊢
+      exact ih
+  | case2 d a q h =>
+    rw [divisorPairs, dite_eq_right h, divisorsFrom, dite_eq_right h, divisorRoot]
+    split
+    · next hs => simp only [List.foldl_cons, List.foldl_nil, visitPair]; rw [ite_eq_left hs.1]
+    · rfl
+
+theorem fold_small_divisors (n : UInt64) (f : Nat → α → α) (a : α)
+    (skip : ∀ i a, i < n.toNat → n.toNat % (i + 1) ≠ 0 → f i a = a)
+    (comm : ∀ i j a, f i (f j a) = f j (f i a)) :
+    n.toNat.fold (fun i _ a => f i a) a = (smallDivisors n).foldl (visitPair f n) a := by
+  rw [fold_divisors n f a skip comm, pairs_eq_list, smallDivisors, List.foldl_toArray]
+
 end LeanNative.Rewrite

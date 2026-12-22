@@ -14,8 +14,21 @@ SRC = ROOT / "LeanNative/Tests/RewritePrograms.lean"
 WANT = {"divisorCount", "divisorCubesXor", "salsa8", "pad8", "peak", "bestRun", "gram", "cross"}
 SIZES = [0, 1, 2, 7, 8, 31, 39, 63, 64, 65, 127, 128, 129, 200, 255, 1023, 1024, 1025, 1031, 2079, 4100, 8191, 8230]
 MUTANTS = [("ln_kernel.h", "ab1 = __builtin_shufflevector(a, b, 1, 5, 3, 7)", "ab1 = __builtin_shufflevector(a, b, 1, 5, 7, 3)"),
+           ("ln_divisors.h", "k < d + 16 &&", "k < d + 15 &&"),
            ("ln_max_subarray.h", "a.suf + b.pre)", "a.suf + b.sum)"),
            ("ln_contract.h", "s->k0 * s->ca;", "s->k0;")]
+
+# too large for the ordinary program; around the switch from double to integer division at 2^53
+BIG = [2**53 - 1, 2**53 - 111, 2**53, 94906265**2, 94906249 * 94906247, 2**54, 2**54 - 33, 10**16]
+
+def divisor_count(n):
+    count, p = 1, 2
+    while p * p <= n:
+        e = 0
+        while n % p == 0: n //= p; e += 1
+        count *= e + 1; p += 1 + (p > 2)
+        if p > 3_000_000: return None  # give up: caller skips
+    return count * (1 + (n > 1))
 
 def build(out, *flags, env=None):
     p = subprocess.run([EXE, "build-exe", SRC, "-o", out, "--backend=hybrid", "--lto=thin", *flags], cwd=ROOT, capture_output=True, text=True, env={**os.environ, **(env or {})})
@@ -42,6 +55,11 @@ def main():
             got = run(d / "fast", **env)
             if got != want: sys.exit(f"{name}: results differ\n" + "\n".join(f"  {g}\n  {w}" for g, w in zip(got, want) if g != w)[:3000])
             print(f"ok {name}: {len(WANT)} rewritten programs agree on {len(SIZES)} sizes")
+        big = [(n, c) for n in BIG if (c := divisor_count(n))]
+        for n, c in big:
+            got = subprocess.run([d / "fast", "divisors", str(n)], capture_output=True, text=True).stdout.strip()
+            if got != str(c): sys.exit(f"divisorCount {n}: {got}, expected {c}")
+        print(f"ok {len(big)} divisor counts around 2^53")
         def survives(i):
             f, old, new = MUTANTS[i]; rt = d / f"runtime{i}"; shutil.copytree(ROOT / "runtime", rt)
             s = (rt / f).read_text()

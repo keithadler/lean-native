@@ -27,20 +27,24 @@ def dropIndexProof? (f : Expr) : MetaM (Option Expr) :=
 
 /-- `Nat.fold n.toNat step init`, where `step` does nothing off the divisors of `n`. -/
 def divisorFold : Rule where
-  name := "fold over divisors: n steps to √n"
+  name := "fold over divisors: search up to √n, in SIMD, on all threads"
   apply e := do
     let_expr Nat.fold α n f a := e | return none
     let_expr UInt64.toNat w := n | return none
     let some g ← dropIndexProof? f | return none
     unless (g.find? fun t => t.isConstOf ``HMod.hMod || t.isConstOf ``Dvd.dvd).isSome do return none
-    let thm ← mkAppOptM ``fold_divisors #[α, w, g, a]
+    let thm ← mkAppOptM ``fold_small_divisors #[α, w, g, a]
     let .forallE _ skip _ _ ← instantiateForall (← inferType thm) #[] | return none
     let hs ← prove (← Core.betaReduce skip) `(tactic| divisor_skip)
     let .forallE _ comm _ _ ← inferType (mkApp thm hs) | return none
     let hc ← prove (← Core.betaReduce comm) `(tactic| steps_commute)
     let pf := mkApp2 thm hs hc
     let some (_, _, rhs) := (← inferType pf).eq? | return none
-    return some { expr := rhs, proof? := pf }
+    let kernel ← withLocalDeclD `n (mkConst ``UInt64) fun n => do
+      addKernel (← mkLambdaFVars #[n] (mkApp (mkConst ``smallDivisors) n))
+        fun sym => s!"#include \"ln_divisors.h\"\nLN_SMALL_DIVISORS({sym})\n"
+    let rhs := rhs.replace fun t => if t.isConstOf ``smallDivisors then some kernel else none
+    return some { expr := rhs, proof? := ← mkAuxTheorem (← mkEq e rhs) pf }
 
 def rules : List Rule := [divisorFold, keystream, maxSubarray, contraction]
 
