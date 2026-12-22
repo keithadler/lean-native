@@ -948,7 +948,8 @@ def certCachePath (cacheDir : System.FilePath) (key : String) : System.FilePath 
     on cache hit (local or `/v1/cas/certs/{key}`), `checkScheduleLegal` MUST accept the witness;
     any tampered or illegal certificate falls back fail-closed to `.seq`! -/
 def resolveCachedSchedule (plan : DataflowPlan) (hw : HardwareProfile)
-    (facts : AlgebraicFacts := {}) (cacheDirOverride? : Option System.FilePath := none) :
+    (facts : AlgebraicFacts := {}) (cacheDirOverride? : Option System.FilePath := none)
+    (useRemoteCas : Bool := cacheDirOverride?.isNone) :
     IO (Schedule × Bool) := do
   let cacheDir ← match cacheDirOverride? with
     | some d => pure d
@@ -958,12 +959,14 @@ def resolveCachedSchedule (plan : DataflowPlan) (hw : HardwareProfile)
   let raw? : Option String ← do
     if ← path.pathExists then
       try some <$> IO.FS.readFile path catch _ => pure none
-    else
+    else if useRemoteCas then
       match ← remoteCasGetText? "certs" key with
       | some remoteTxt =>
         try writeFileAtomic path remoteTxt catch _ => pure ()
         pure (some remoteTxt)
       | none => pure none
+    else
+      pure none
   if let some raw := raw? then
     match verifyScheduleCertEnvelope? plan facts raw with
     | some legalSched =>
@@ -978,7 +981,8 @@ def resolveCachedSchedule (plan : DataflowPlan) (hw : HardwareProfile)
   let fresh := checked plan facts (proposeSchedule plan hw)
   let envJson := encodeScheduleCertEnvelope fresh
   try writeFileAtomic path envJson catch _ => pure ()
-  remoteCasPutText "certs" key envJson (useZstd := true)
+  if useRemoteCas then
+    remoteCasPutText "certs" key envJson (useZstd := true)
   return (fresh, false)
 
 /-! ## 7. Stage-4 Deterministic Verification & Compilation Receipt CAS (`/v1/cas/receipts/{key}`) -/
@@ -1098,7 +1102,8 @@ def resolveTrustedPubkeyHex : IO String := do
     against `LEAN_NATIVE_TRUSTED_PUBKEY` / `TURBO_LEAN_PACK_TRUSTED_PUBKEY` fail-closed. -/
 def lookupVerifiedStage4Receipt? (targetBlake3 policyBlake3 : String)
     (trustedPubkeyOverride? : Option String := none)
-    (cacheDirOverride? : Option System.FilePath := none) : IO (Option Stage4Receipt) := do
+    (cacheDirOverride? : Option System.FilePath := none)
+    (useRemoteCas : Bool := cacheDirOverride?.isNone) : IO (Option Stage4Receipt) := do
   let trustedPub ← match trustedPubkeyOverride? with
     | some k => pure k.trimAscii.toString.toLower
     | none => resolveTrustedPubkeyHex
@@ -1111,8 +1116,10 @@ def lookupVerifiedStage4Receipt? (targetBlake3 policyBlake3 : String)
   let raw? : Option String ← do
     if ← path.pathExists then
       try some <$> IO.FS.readFile path catch _ => pure none
-    else
+    else if useRemoteCas then
       remoteCasGetText? "receipts" key
+    else
+      pure none
   let some raw := raw? | return none
   let some parsed := parseStage4Receipt? raw | return none
   if verifyStage4Receipt key targetBlake3 policyBlake3 trustedPub parsed then
@@ -1126,7 +1133,8 @@ def lookupVerifiedStage4Receipt? (targetBlake3 policyBlake3 : String)
     `/v1/cas/receipts/<key>`. -/
 def emitStage4Receipt (targetBlake3 policyBlake3 : String) (backendRec : BackendReceipt)
     (stats : DeclCacheStats) (receiptOutPath : String := "")
-    (cacheDirOverride? : Option System.FilePath := none) : IO Stage4Receipt := do
+    (cacheDirOverride? : Option System.FilePath := none)
+    (useRemoteCas : Bool := cacheDirOverride?.isNone) : IO Stage4Receipt := do
   let key := stage4ReceiptKey compilerCacheVersion targetBlake3 policyBlake3
   let tsStr := ((← IO.getEnv "LEAN_NATIVE_RECEIPT_TIMESTAMP").getD "0").trimAscii.toString
   let createdAt := tsStr.toNat?.getD 0
@@ -1152,7 +1160,8 @@ def emitStage4Receipt (targetBlake3 policyBlake3 : String) (backendRec : Backend
       | some d => pure d
       | none => resolveCacheDir
     try writeFileAtomic (receiptCachePath cacheDir key) jsonText catch _ => pure ()
-    remoteCasPutText "receipts" key jsonText (useZstd := false)
+    if useRemoteCas then
+      remoteCasPutText "receipts" key jsonText (useZstd := false)
   if !receiptOutPath.isEmpty then
     writeFileAtomic (System.FilePath.mk receiptOutPath) jsonText
   return finalRec
