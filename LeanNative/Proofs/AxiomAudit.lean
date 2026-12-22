@@ -1,4 +1,6 @@
 import Lean
+import LeanNative.Proofs.Dataflow.LowerProofs
+import LeanNative.Proofs.Dataflow.RecurrenceProofs
 import LeanNative.Proofs.Dataflow.ScheduleSoundness
 import LeanNative.Proofs.Dataflow.WireSoundness
 import LeanNative.Proofs.Dataflow.TiledMatmulSoundness
@@ -263,6 +265,12 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Dataflow.Extract.zetaNorm_refusal
   , ``LeanNative.Dataflow.recognizeSquareSound
   , ``LeanNative.Dataflow.lowerCheckedSeqSound
+  , ``LeanNative.Dataflow.lowerCheckedSound
+  , ``LeanNative.Dataflow.specializeSoundAtSize
+  , ``LeanNative.Dataflow.checkWavefrontProposal_sound
+  , ``LeanNative.Dataflow.evalChecked_sound
+  , ``LeanNative.Dataflow.evalFastOps_bound
+  , ``LeanNative.Dataflow.runWavefront_sound
   , ``LeanNative.Dataflow.sig_shape
   , ``LeanNative.Dataflow.tryCheckedDataflow_sound
   , ``LeanNative.Dataflow.tryCheckedDataflow_fallback
