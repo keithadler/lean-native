@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G2-003",
   "title": "WordPeephole associative and sub-cancellation rewrites",
-  "status": "open",
+  "status": "done",
   "goal": "Extend `WordPeephole` with two-step `WordFact` cancellation and reassociation rules (`(x + c1) - c1 -> x`, `(x + c1) + c2 -> x + (c1 + c2)`, `(x &&& m1) &&& m2 -> x &&& (m1 &&& m2)` across all `ScalarTy` widths), each proved as a simulation step in the normalized-oracle model.",
   "contract": {
     "statement": "`wordPeephole_passSound` extends to the new rules: for every `ExtOracle` with `ExtNorm`, `ModRefines` on the pass output; every new rule preserves the word fact invariant and is covered by the step simulation; `wordPeephole_not_passSound_unnormalized` still refutes the unnormalized oracle.",

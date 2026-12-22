@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G1-004",
   "title": "CLI and CI enforcement of IngestCert.validateDecl",
-  "status": "open",
+  "status": "done",
   "goal": "Move/expose a pure Core-importable syntactic ingest validator (`LeanNative/IR/IngestValidate.lean`, proved equal to `IngestCert.validateDecl`) and enforce it fail-closed in `LeanNative/Driver/{Main,BuildExe}.lean` (updating `TRUSTED.md` line-count locks for `Main.lean`/`BuildExe.lean`) so `TrustedGate` Core-vs-Proofs layering is preserved and invalid declarations never enter `--backend=lnir` or `--backend=hybrid` `proved_decls`.",
   "contract": {
     "statement": "A declaration reaches lowering/continuity only if `IngestCert.validateDecl` returns true; the CLI exits non-zero on a rejected declaration and CI fails closed on the built-in rejected mutant fixtures.",
@@ -48,13 +48,13 @@
       "python3 -B verification/continuity/report.py --require-l3"
     ]
   },
-  "independent_consumer_check": "an external runner invokes the CLI on all 8 SipRound.lean declarations plus a rejected mutant and confirms validateDecl results match the continuity README (L1 syntactic uniqueness only)",
+  "independent_consumer_check": "Verified (receipt g1-004-ingest-audit-receipt-3db9462, audit base 3db9462): LeanNative/IR/IngestValidate.lean Core-safe validator landed in #294 / 50890c2; BuildExe.lean and Main.lean fail-closed ingest-check; IngestCliGateTests.lean 11/11 exit 0; ContinuitySliceTests.lean exit 0; report.py --require-l3 exit 0; lean-native lint 0 findings and 0 new trusted files. validateDecl_eq_core and ingest_validated_unique_core are registered in AxiomAudit (#346, 12f41cb, 2432 pure-kernel theorems).",
   "acceptance": {
     "criteria": [
       "Core-safe ingest validator is called fail-closed for every ingested declaration without violating TrustedGate layering",
       "rejected mutant fails closed in CLI tests",
       "TRUSTED.md changes only to update line-count locks for Main.lean / BuildExe.lean (0 new trusted files)"
     ],
-    "benchmark_protocol": "N >= 11 interleaved A/B pairs plus 11 A/A pairs, error_count = 0, matching work_units/digest, ab_gain_permille > 0 and ab_gain_permille >= 2 * aa_spread_permille (LeanNative/Driver/Optimize.lean benchmarkGate); compile time, generated runtime and memory recorded separately"
+    "benchmark_protocol": "N/A for this validation-only gate (target_optimizations: []). Closure evidence is the fail-closed ingest audit, not an Optimize.lean benchmarkGate speedup."
   }
 }
