@@ -127,16 +127,16 @@ def scan (expr : String) (init : Nat) (lanes := 8) :=
   let advance := String.join <| (List.range tile).map fun j =>
     "{ vec raw=v" ++ s!"{tile.log2}_{j};" ++
     "u32vec x=__builtin_convertvector((uvec)raw>>1,u32vec);vec v=__builtin_convertvector((i32vec)(" ++ expr ++
-    "),vec);sum+=v;pref=mx(pref,sum);suff=mx(suff,zero)+v;peak=mx(peak,suff);}\n"
+    "),vec);sum+=v;pref=mx(pref,sum);peak=mx(peak,sum-low);low=mn(low,sum);}\n"
   let join := "int64_t cross=cur+pref[j];best=maxs(best,maxs(peak[j],cross));cur=maxs(suff[j],cur+sum[j]);"
   let step := "int64_t v=elt(src[i]);cur=maxs(cur,0)+v;best=maxs(best,cur);"
   header ++ (String.join <| [("int64_t","vec"),("uint64_t","uvec"),("int32_t","i32vec"),("uint32_t","u32vec")].map fun (t,v) => s!"typedef {t} {v} __attribute__((ext_vector_type({lanes})));\n") ++
     "static inline int64_t elt(lean_object *o){uint32_t x=lean_unbox_uint32(o);return (int32_t)(" ++ expr ++ ");}\n" ++
-    "static inline int64_t maxs(int64_t x,int64_t y){return x>y?x:y;}\n#define mx(x,y) ((x)>(y)?(x):(y))\n" ++
+    "static inline int64_t maxs(int64_t x,int64_t y){return x>y?x:y;}\n#define mx(x,y) ((x)>(y)?(x):(y))\n#define mn(x,y) ((x)<(y)?(x):(y))\n" ++
     "uint64_t e2_apply(lean_object *a){\nsize_t n=lean_array_size(a); lean_object **src=lean_array_cptr(a);\n" ++
     s!"int64_t cur=0,best=(int64_t){init.toUInt64}ULL;size_t len=n/{lanes*tile}*{tile};\n" ++
-    "if(len){vec zero=0,sum=0,pref=INT64_MIN,suff=INT64_MIN,peak=INT64_MIN;\n" ++
-    loop "i" "len" (transpose lanes tile ++ advance) "0" (toString tile) ++ loop "j" (toString lanes) join ++ "}\n" ++
+    "if(len){vec sum=0,pref=INT64_MIN,low=0,peak=INT64_MIN;\n#pragma clang loop unroll(disable)\n" ++
+    loop "i" "len" (transpose lanes tile ++ advance) "0" (toString tile) ++ "vec suff=sum-low;\n" ++ loop "j" (toString lanes) join ++ "}\n" ++
     loop "i" "n" step s!"len*{lanes}" ++ "return (uint64_t)best;}\n"
 
 def search (stride leaf : Nat) :=
