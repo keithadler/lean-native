@@ -21,6 +21,8 @@ The `LCNF (.impure) -> LNIR0` translation validator run by the compiler driver. 
   (`Tests/IngestCliGateTests` check 9c).
 * `ingestValidatedModule` runs `ingestLocalImpureModule` and removes every declaration that fails
   `validateDecl`, reporting it as an `ingest_validate_rejected` fallback.
+  By default it first refuses a module with an `exportSymbolCollision?`; only `lake-llvm`, which
+  replaces no stock body, turns that off.
 
 Validation is `false` outside the supported subset (see `IngestCert`).
 
@@ -374,13 +376,44 @@ def localImpureSources (pkgPfx : String := "") :
       callees := callees ++ [(n, info)]
   return (impureDecls, callees)
 
+/-- `(sym, decl, owner)` when `decl` gives `sym` as its C symbol and `sym` is the mangled name of a
+    different local declaration `owner`: hybrid linking would bind one of the two to the other's body.
+    An `@[extern]` naming an unexported `owner` is stock Lean's own symbol and stays allowed. -/
+def exportSymbolCollision? (env : Environment) (pkgPfx : String) (names : List Name) :
+    Option (String × Name × Name) :=
+  let owners : Std.HashMap String Name :=
+    names.foldl (fun m n => m.insert (mangleDeclName pkgPfx n) n) {}
+  let exportOf (n : Name) : Option String :=
+    match getExportNameFor? env n with
+    | some (.str .anonymous s) => some s
+    | _ => none
+  names.findSome? fun n =>
+    let byExport : Option (String × Name × Name) := do
+      let sym ← exportOf n
+      let owner ← owners[sym]?
+      guard (owner != n)
+      return (sym, n, owner)
+    let byExtern : Option (String × Name × Name) := do
+      let sym ← getExternNameFor env `c n
+      let owner ← owners[sym]?
+      let ownerExport ← exportOf owner
+      guard (owner != n && ownerExport != sym)
+      return (sym, n, owner)
+    byExport <|> byExtern
+
 /-- `ingestLocalImpureModule`, then `validateDecl` on every ingested declaration. A declaration that
     no local LCNF source validates leaves the module and becomes an `ingest_validate_rejected`
     fallback. `mutate` corrupts the ingest output before validation (negative tests only).
     Returns `(module, fallbacks, rejected symbols)`. -/
 def ingestValidatedModule (moduleName : String := "LeanNative.Ingested") (pkgPfx : String := "")
-    (mutate : LNIR0.Module → LNIR0.Module := id) :
+    (mutate : LNIR0.Module → LNIR0.Module := id) (refuseCollisions : Bool := true) :
     CoreM (LNIR0.Module × List (String × String) × List String) := do
+  if refuseCollisions then
+    let env ← getEnv
+    let names := (impureExt.getState env).toList.map (·.2.name)
+    if let some (sym, decl, owner) := exportSymbolCollision? env pkgPfx names then
+      throwError "[lean-native] fail-closed: export symbol collision on '{sym}': '{decl}' names it \
+        and it is the mangled name of '{owner}'; rename the symbol"
   let (raw, fbs) ← ingestLocalImpureModule moduleName pkgPfx
   let m := mutate raw
   let (srcs, callees) ← localImpureSources pkgPfx

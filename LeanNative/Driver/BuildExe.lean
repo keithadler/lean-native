@@ -612,7 +612,7 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
 def ingestValidatedForMode (filePath : String) (mode : BackendMode) (strict : Bool := false)
     (mutate : LNIR0.Module → LNIR0.Module := id) (pkgPfx : String := "") :
     CoreM (LNIR0.Module × List (String × String)) := do
-  let (rawMod, fallbacks, rejected) ← IngestValidate.ingestValidatedModule filePath pkgPfx mutate
+  let (rawMod, fallbacks, rejected) ← IngestValidate.ingestValidatedModule filePath pkgPfx mutate (mode != .lakeLlvm)
   if (strict || mode == .lnir) && !rejected.isEmpty then
     throwError s!"[lean-native] fail-closed: ingest validation rejected {rejected}"
   return (rawMod, fallbacks)
