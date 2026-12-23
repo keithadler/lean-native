@@ -106,13 +106,15 @@ def stencil (k : Nat) (neighbors : List String) (a b : Nat) : String :=
 
 -- Each lane scans a contiguous piece. For a possibly negative initial best,
 -- preserve the nonempty convention by seeding each lane with its first value.
-private def transpose (lanes : Nat) := Id.run do
+private def transpose (lanes tile : Nat) := Id.run do
   let mut code := ""
-  for j in [0:lanes] do
-    code := code ++ s!"vec v0_{j}; __builtin_memcpy(&v0_{j},src+{j}*len+i,sizeof(vec));\n"
-  for k in [0:lanes.log2] do
+  for j in [0:tile] do
+    code := code ++ s!"vec v0_{j};\n"
+    for z in [0:lanes/tile] do
+      code := code ++ s!"__builtin_memcpy((int64_t*)&v0_{j}+{z*tile},src+{j+z*tile}*len+i,{tile}*8);\n"
+  for k in [0:tile.log2] do
     let bit := 2^k
-    for j in [0:lanes] do
+    for j in [0:tile] do
       let a := j - j% (2*bit) + j%bit
       let indices := (List.range lanes).map fun x =>
         (if x.testBit k then lanes else 0) + (x - x%(2*bit) + x%bit) + (j-a)
@@ -121,8 +123,9 @@ private def transpose (lanes : Nat) := Id.run do
   return code
 
 def scan (expr : String) (init : Nat) (lanes := 8) :=
-  let advance := String.join <| (List.range lanes).map fun j =>
-    "{ vec raw=v" ++ s!"{lanes.log2}_{j};" ++
+  let tile := 4
+  let advance := String.join <| (List.range tile).map fun j =>
+    "{ vec raw=v" ++ s!"{tile.log2}_{j};" ++
     "u32vec x=__builtin_convertvector((uvec)raw>>1,u32vec);vec v=__builtin_convertvector((i32vec)(" ++ expr ++
     "),vec);sum+=v;pref=mx(pref,sum);suff=mx(suff,zero)+v;peak=mx(peak,suff);}\n"
   let join := "int64_t cross=cur+pref[j];best=maxs(best,maxs(peak[j],cross));cur=maxs(suff[j],cur+sum[j]);"
@@ -131,9 +134,9 @@ def scan (expr : String) (init : Nat) (lanes := 8) :=
     "static inline int64_t elt(lean_object *o){uint32_t x=lean_unbox_uint32(o);return (int32_t)(" ++ expr ++ ");}\n" ++
     "static inline int64_t maxs(int64_t x,int64_t y){return x>y?x:y;}\n#define mx(x,y) ((x)>(y)?(x):(y))\n" ++
     "uint64_t e2_apply(lean_object *a){\nsize_t n=lean_array_size(a); lean_object **src=lean_array_cptr(a);\n" ++
-    s!"int64_t cur=0,best=(int64_t){init.toUInt64}ULL;size_t len=n/{lanes*lanes}*{lanes};\n" ++
+    s!"int64_t cur=0,best=(int64_t){init.toUInt64}ULL;size_t len=n/{lanes*tile}*{tile};\n" ++
     "if(len){vec zero=0,sum=0,pref=INT64_MIN,suff=INT64_MIN,peak=INT64_MIN;\n" ++
-    loop "i" "len" (transpose lanes ++ advance) "0" (toString lanes) ++ loop "j" (toString lanes) join ++ "}\n" ++
+    loop "i" "len" (transpose lanes tile ++ advance) "0" (toString tile) ++ loop "j" (toString lanes) join ++ "}\n" ++
     loop "i" "n" step s!"len*{lanes}" ++ "return (uint64_t)best;}\n"
 
 def search (stride leaf : Nat) :=
@@ -155,14 +158,16 @@ def search (stride leaf : Nat) :=
 def tree (m c : UInt32) (flip : Bool) :=
   let (l,r) := if flip then (1,0) else (0,1)
   let swap := if flip then "lean_object *tmp=kids[0];kids[0]=kids[1];kids[1]=tmp;" else ""
+  let enter := "lean_object *t=*slot; if(!lean_is_exclusive(t))*slot=t=clone_node(t);lean_object **kids=((lean_ctor_object*)t)->m_objs;\n" ++
+    "if(!lean_ptr_tag(t)){uint32_t v;__builtin_memcpy(&v,kids,4);\n" ++
+    s!"v=v*{m}u+{c}u;__builtin_memcpy(kids,&v,4);return;" ++ "}\n" ++ swap
   header ++ "static __attribute__((cold,noinline)) lean_object *clone_node(lean_object *t){\n" ++
     "unsigned tag=lean_ptr_tag(t);lean_object *r=lean_alloc_ctor(tag,tag?2:0,tag?0:4);\n" ++
     "if(tag){for(unsigned j=0;j<2;j++){lean_object *v=lean_ctor_get(t,j);lean_inc_ref(v);lean_ctor_set(r,j,v);}}\n" ++
     "else lean_ctor_set_uint32(r,0,lean_ctor_get_uint32(t,0));lean_dec_ref(t);return r;}\n" ++
-    "static void update(lean_object **slot){for(;;){lean_object *t=*slot;\n" ++
-    "if(!lean_is_exclusive(t))*slot=t=clone_node(t);lean_object **kids=((lean_ctor_object*)t)->m_objs;\n" ++
-    "if(!lean_ptr_tag(t)){uint32_t v;__builtin_memcpy(&v,kids,4);\n" ++
-    s!"v=v*{m}u+{c}u;__builtin_memcpy(kids,&v,4);return;" ++ "}\n" ++ swap ++
-    s!"update(kids+{l});slot=kids+{r};" ++ "}}\nlean_object *e2_apply(lean_object *t){update(&t);return t;}\n"
+    "static void update(lean_object **slot);\nstatic inline __attribute__((always_inline)) void descend(lean_object **slot){" ++ enter ++
+    s!"update(kids+{l});update(kids+{r});" ++ "}\n" ++
+    "static void update(lean_object **slot){for(;;){" ++ enter ++
+    s!"descend(kids+{l});slot=kids+{r};" ++ "}}\nlean_object *e2_apply(lean_object *t){update(&t);return t;}\n"
 
 end LeanNative.Algorithm.Packed
