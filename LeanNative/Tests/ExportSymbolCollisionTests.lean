@@ -13,7 +13,8 @@ binary calls the wrong function. These checks drive the real CLI through `lean -
 colliding modules are refused by every ingesting route, `lake-llvm` and non-colliding modules
 keep the answer of stock Lean. An export name that the toolchain library already defines is
 refused on every backend: stock `leanc` rejects it as a duplicate symbol, while the dynamic link
-of lean-native would let it replace the library function.
+of lean-native would let it replace the library function. Toolchain modules are told apart by
+where their `.olean` lies, so a user module named `Lake.*` gets no exemption.
 -/
 
 namespace LeanNative.Tests.ExportSymbolCollision
@@ -50,6 +51,12 @@ private def externBody : String :=
 private def externRuntime : String :=
   "@[extern \"lean_nat_gcd\"] opaque mygcd : @& Nat → @& Nat → Nat\n" ++
   "def main : IO Unit := IO.println s!\"mine={mygcd 12 18} gcd={Nat.gcd 12 18}\"\n"
+
+private def externShimName : String :=
+  "@[export uint32_complement] def p (x : UInt32) : UInt32 := x * 100\n" ++
+  "@[extern \"uint32_complement\"] opaque h : UInt32 → UInt32\n" ++
+  "@[noinline] def useH (x : UInt32) : UInt32 := h x + 1\n" ++
+  "def main : IO Unit := IO.println s!\"h={useH 5}\"\n"
 
 private def check : IO Unit := do
   let lean := ((← resolveLeanSysroot) / "bin" / "lean").toString
@@ -124,6 +131,32 @@ private def check : IO Unit := do
     refused "build-exe --from-olean" "l_f"
       #["build-exe", "--from-olean", "Routes", "--backend=hybrid", "-o", p "olean.bin"]
       #[("LEAN_PATH", some leanPath)]
+
+    -- A user module under a toolchain root name, loaded from its `.olean`.
+    let user := dir / "user"
+    IO.FS.createDirAll (user / "Lake")
+    let userPath := s!"{user}{System.SearchPath.separator}{(← IO.getEnv "LEAN_PATH").getD ""}"
+    for (name, text) in [("Mine", exportImported "l_List_range"), ("Ext", externShimName)] do
+      let file := (user / "Lake" / s!"{name}.lean").toString
+      IO.FS.writeFile file text
+      let o ← IO.Process.output { cmd := lean, args :=
+        #[s!"--root={user}", "-o", (user / "Lake" / s!"{name}.olean").toString, file] }
+      unless o.exitCode == 0 do throw <| IO.userError s!"lean -o Lake.{name} failed: {describe o}"
+    for backend in ["hybrid", "lake-llvm"] do
+      refused s!"--from-olean Lake.Mine {backend}" "l_List_range"
+        #["build-exe", "--from-olean", "Lake.Mine", s!"--backend={backend}", "-o", p "mine.bin"]
+        #[("LEAN_PATH", some userPath)]
+      let bin := p s!"ext.{backend}.bin"
+      let o ← cli #["build-exe", "--from-olean", "Lake.Ext", s!"--backend={backend}", "-o", bin]
+        #[("LEAN_PATH", some userPath)]
+      unless o.exitCode == 0 do throw <| IO.userError s!"Lake.Ext {backend}: {describe o}"
+      let r ← IO.Process.output { cmd := bin }
+      unless r.stdout == "h=501\n" do
+        throw <| IO.userError s!"Lake.Ext {backend}: expected h=501: {describe r}"
+
+    -- A genuine toolchain module keeps its own export names.
+    let own ← cli #["ingest-check", "--from-olean", "Init.Meta.Defs"]
+    unless own.exitCode == 0 do throw <| IO.userError s!"Init.Meta.Defs refused: {describe own}"
 
 run_cmd check
 
