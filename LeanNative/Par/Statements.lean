@@ -38,6 +38,17 @@ def NestedPushLoop : Prop :=
     n.fold (fun i _ out => m.fold (fun j _ out => out.push (f i j)) out) #[] =
       Array.ofFn (fun s : Fin (n * m) => f (s / m) (s % m))
 
+/-- R1 over a `map`/`filter` chain: the chain is one fold with the test and the element inlined. -/
+theorem chain_fuse {α β γ} (a : Array α) (h : α → β) (p : β → Bool) (g : γ → β → γ) (z : γ) :
+    ((a.map h).filter p).foldl g z = a.foldl (fun acc x => if p (h x) then g acc (h x) else acc) z := by
+  rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_filter, Array.toList_map,
+    List.foldl_filter, List.foldl_map]
+
+/-- R3: slot `i` of a mapped array reads element `i` only. -/
+theorem map_slots {α β} (f : α → β) (a : Array α) :
+    a.map f = Array.ofFn (fun i : Fin a.size => f a[i]) := by
+  apply Array.ext <;> simp
+
 /-! ## Rule R4: a forward key search over sorted keys is a binary search -/
 
 def firstGE (keys : Array UInt32) (q : UInt32) (i : Nat) : Nat :=
