@@ -225,7 +225,18 @@ def searchOf (env : Environment) (n : Name) : Option (Nat × Nat × Nat) := do
   guard (rn == n && r.size == 3 && r[k]! == keys && r[q]! == key && isSucc r[i]! idx)
   some (k, q, i)
 
+/-- A proof field is only evidence if the file cannot forge one: no axiom, `sorry`, compiler-trusting
+proof, unsafe code or replaced implementation among its declarations. -/
+def honestFile (env : Environment) : Bool :=
+  env.constants.map₂.foldl (init := true) fun ok n ci =>
+    ok && !(ci matches .axiomInfo _) &&
+      (!ci.isUnsafe || n.isInternal) &&
+      (Compiler.getImplementedBy? env n).isNone && (getExternAttrData? env n).isNone &&
+      (ci.value? (allowOpaque := true)).all fun v => v.getUsedConstants.all fun c =>
+        c != `sorryAx && c != `Lean.ofReduceBool && c != `Lean.ofReduceNat && c != `Lean.trustCompiler
+
 def sortedRef (env : Environment) (vars : List (FVarId × Bind)) (r : ArrRef) : Bool :=
+  honestFile env &&
   let struct? := vars.findSome? fun (_, b) =>
     match b with | .struct p s => if p == r.param then some s else none | _ => none
   match r.field, struct? with
