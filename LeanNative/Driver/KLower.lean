@@ -41,11 +41,24 @@ private def localPtr (w : W) (i : Nat) : M Operand := do
     modify fun s => { s with locals := (key,.int (width w)) :: s.locals }
   return .reg key
 
+private def vt := LLVMType.vec 8 (.int .i64)
+private def vecPtr (i : Nat) : M Operand := do
+  let key := s!"vec{i}"
+  unless (← get).locals.any (·.1 == key) do
+    modify fun s => { s with locals := (key,vt) :: s.locals }
+  return .reg key
+private def vr (i : Nat) : M Operand := do
+  let p ← vecPtr i
+  reg fun r => .load r false vt p 8
+
 private def expr {w : W} : E w → M Operand
   | .lit n => pure (c n (width w))
   | .var i => do readAt (← localPtr w i) (width w)
   | .size => return (← get).len
   | .arg => return (← get).arg
+  | .lane i j => do
+    let v ← vr i
+    reg fun r => .extractelement r 8 (.int .i64) v .i32 (c j .i32)
   | .slot i => do
     let raw ← readAt (← gep (← get).src (← expr i) .i64)
     let v ← reg fun r => .lshr r false .i64 raw (c 1)
@@ -100,8 +113,42 @@ private def loop (i : Nat) (l h d : Operand) (body : M Unit) : M Unit := do
   emit (.add inc .none .i64 (.reg idx) d)
   finish (.br header) done
 
+private def splat (n : Nat) : M Operand := do
+  let t ← reg fun r => .insertelement r 8 (.int .i64) .poison (c n) .i32 (c 0 .i32)
+  reg fun r => .shufflevector r 8 8 (.int .i64) t .poison (List.replicate 8 0)
+private def vec : V → M Operand
+  | .splat n => splat n
+  | .slots a b => do
+    let half := fun i => do
+      let p ← gep (← get).src (← expr i) .i64
+      reg fun r => .load r false (.vec 4 (.int .i64)) p 8
+    let l ← half a
+    let h ← half b
+    let raw ← reg fun r => .shufflevector r 4 4 (.int .i64) l h (List.range 8)
+    let one ← splat 1
+    reg fun r => .vbin r .lshr 8 .i64 raw one
+  | .shuffle a b mask => do
+    let l ← vr a
+    let h ← vr b
+    reg fun r => .shufflevector r 8 8 (.int .i64) l h mask
+  | .signed32 i => do
+    let v ← vr i
+    let d ← splat 32
+    let t ← reg fun r => .vbin r .shl 8 .i64 v d
+    reg fun r => .vbin r .ashr 8 .i64 t d
+  | .bin op a b => do
+    let l ← vr a
+    let h ← vr b
+    match op with
+    | .add => reg fun r => .vbin r .add 8 .i64 l h
+    | .sub => reg fun r => .vbin r .sub 8 .i64 l h
+    | .smin | .smax =>
+      let fn := match op with | .smin => "llvm.smin.v8i64" | _ => "llvm.smax.v8i64"
+      reg fun r => .call (some r) vt fn [(vt,l),(vt,h)]
+
 private def stmt : S → M Unit
   | .skip => pure ()
+  | .lanes i x => do emit (.store false vt (← vec x) (← vecPtr i) 8)
   | @S.bind w i x => do emit (.store false (.int (width w)) (← expr x) (← localPtr w i) 1)
   | @S.store w i x => do emit (.store false (.int (width w)) (← expr x) (← gep (← get).mem (← expr i)) 1)
   | .seq x y => stmt x *> stmt y

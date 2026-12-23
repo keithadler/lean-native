@@ -10,6 +10,7 @@ inductive E : W → Type where
   | var {w} (i : Nat) : E w
   | size : E .q
   | arg : E .q
+  | lane (r j : Nat) : E .q
   | slot (i : E .q) : E .d
   | byte (i : E .q) : E .b
   | load {w} (i : E .q) : E w
@@ -31,8 +32,17 @@ instance : ShiftLeft (E w) := ⟨.bin .shl⟩
 instance : ShiftRight (E w) := ⟨.bin .shr⟩
 end
 
+inductive VOp where | add | sub | smin | smax
+inductive V where
+  | splat (n : Nat)
+  | slots (a b : Q)
+  | shuffle (a b : Nat) (mask : List Nat)
+  | signed32 (r : Nat)
+  | bin (op : VOp) (a b : Nat)
+
 inductive S where
   | skip
+  | lanes (r : Nat) (x : V)
   | bind {w} (i : Nat) (x : E w)
   | store {w} (i : Q) (x : E w)
   | seq (a b : S)
@@ -62,6 +72,7 @@ inductive Value where
   | bytes (a : ByteArray)
 
 structure State where
+  vectors : List (Nat × Array Nat) := []
   regs : List ((W × Nat) × Nat) := []
   mem : ByteArray := ByteArray.empty
 
@@ -75,6 +86,7 @@ def eval (a : Input) (s : State) {w : W} : E w → Nat
   | .var i => (s.regs.lookup (w,i)).getD 0
   | .size => a.size
   | .arg => a.arg
+  | .lane r j => ((s.vectors.lookup r).getD #[])[j]?.getD 0
   | .slot i => (a.slots[eval a s i]?.getD 0).toNat
   | .byte i => (a.bytes[eval a s i]?.getD 0).toNat
   | .load i => (List.range (w.bits/8)).foldl (fun x j =>
@@ -95,8 +107,27 @@ def eval (a : Input) (s : State) {w : W} : E w → Nat
     | .lt => if l < r then 1 else 0
     | .slt => if signed w l < signed w r then 1 else 0
 
+def vector (a : Input) (s : State) (x : V) : Array Nat := Array.ofFn fun i : Fin 8 =>
+  let j := i.val
+  let v := fun r l => eval a s (.lane r l)
+  match x with
+  | .splat n => n % 2^64
+  | .slots p q => eval a s (.slot ((if j < 4 then p else q) + .lit (j%4)))
+  | .shuffle l r mask =>
+    let b := mask[j]?.getD 0
+    v (if b < 8 then l else r) (b%8)
+  | .signed32 r => ((signed .d (v r j % 2^32)) % (2^64 : Int)).toNat
+  | .bin op l r =>
+    let u := v l j
+    let t := v r j
+    match op with
+    | .add => (u+t)%2^64 | .sub => (u+2^64-t)%2^64
+    | .smin => if signed .q u < signed .q t then u else t
+    | .smax => if signed .q u < signed .q t then t else u
+
 def exec (a : Input) (s : State) : S → State
   | .skip => s
+  | .lanes r x => { s with vectors := (r,vector a s x) :: s.vectors.filter (·.1 != r) }
   | @S.bind w i x => put s w i (eval a s x)
   | @S.store w i x =>
     let p := eval a s i

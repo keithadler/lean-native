@@ -76,17 +76,11 @@ private def scan (env : Environment) (n : Name) (body : Expr) : Option Rule := d
   else b
 def ETwoRoot (a : Array Int32) : Int64 :=
   a.size.fold (fun i _ b => ETwoInner a i 0 b) {init}\n"
-  let m ← element (clean wide.appArg!) "a[i]"
+  let f ← reify (clean wide.appArg!)
   let word ← element (clean wide.appArg!) "x"
   guard (word.contains "x")
   return ⟨"suffix-max", p, [(`ETwoRoot,n), (`ETwoInner,worker), (`ETwoInner._unary,recName)], fun dest old =>
-    s!"def {dest} (a : Array Int32) : Int64 :=
-  if a.size > 4294967295 then {old} a else loop 0 0 {init}
-where loop (i : Nat) (ending best : Int64) : Int64 :=
-  if h : i < a.size then
-    let t := ending + Int32.toInt64 ({m})
-    loop (i + 1) (if t > 0 then t else 0) (if t > best then t else best)
-  else best\n", none⟩
+    s!"@[noinline] def {dest} (a : Array Int32) : Int64 := {old} a\n", some (K.ranges f init)⟩
 
 private def walsh (n : Name) (body : Expr) : Option Rule := do
   guard (body.isAppOfArity ``Nat.fold 4)

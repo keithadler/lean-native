@@ -732,12 +732,16 @@ def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plan : Algorithm.Plan) : Op
   let releaseSlow := (d.params.zip slow.params).any fun (p,q) => !p.borrow && q.borrow
   let fast := K.lower k fn old owned releaseSlow
   let ptr := Backend.LLVMAst.LLVMType.ptr 0
+  let vt := Backend.LLVMAst.LLVMType.vec 8 (.int .i64)
   let deps : List Backend.LLVMAst.LLVMExtern := [
+    { name := "llvm.smin.v8i64", retTy := vt, paramTys := [vt,vt] },
+    { name := "llvm.smax.v8i64", retTy := vt, paramTys := [vt,vt] },
     { name := "lean_native_rt_mk_empty_byte_array", retTy := ptr, paramTys := [ptr] },
     { name := "lean_native_rt_mk_empty_array_with_capacity", retTy := ptr, paramTys := [ptr] },
     { name := "lean_native_rt_dec_ref", retTy := .void, paramTys := [ptr] },
     { name := "lean_native_rt_is_exclusive_obj", retTy := .int .i8, paramTys := [ptr] }]
-  let added := deps.filter fun e => !ll.externs.any (·.name == e.name)
+  let added := deps.filter fun e => !ll.externs.any (·.name == e.name) && fast.blocks.any fun b =>
+    b.body.any fun ins => match ins with | .call _ _ name .. => name == e.name | _ => false
   let out ← Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
     externs := ll.externs ++ added
     fns := ll.fns.map fun f => if f.name == sym then fast else f }
