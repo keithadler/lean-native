@@ -66,6 +66,7 @@ def ETwoRoot (a : Array Int32) : Int64 :=
   a.size.fold (fun i _ b => ETwoInner a i 0 b) {init}\n"
   let m ← element (clean wide.appArg!) "a[i]"
   let word := (← element (clean wide.appArg!) "x" true).replace "^^^" "^"
+  guard (word.contains "x")
   return ⟨"suffix-max", p, [(`ETwoRoot,n), (`ETwoInner,worker), (`ETwoInner._unary,recName)], fun dest old =>
     s!"def {dest} (a : Array Int32) : Int64 :=
   if a.size > 4294967295 then {old} a else loop 0 0 {init}
@@ -315,7 +316,8 @@ def rewrite (env : Environment) (src file : String) (mod : Name) : IO Environmen
     let (pat,msgs) ← Elab.process r.pattern env {}
     if msgs.hasErrors || !same env pat r.names then continue
     let old := "ETwoFallback" ++ n.toString
-    let (generated,c) := match r.lower with
+    let usePacked := System.Platform.numBits == 64 && (← IO.getEnv "LEAN_NATIVE_E2_LEAN_ONLY") != some "1"
+    let (generated,c) := match if usePacked then r.lower else none with
       | some lower => lower n.toString old
       | none => (r.generate n.toString old, "")
     let code := String.Pos.Raw.extract src 0 start ++ old ++ stop.extract src b ++ "\n" ++
