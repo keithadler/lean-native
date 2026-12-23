@@ -22,7 +22,8 @@ The `LCNF (.impure) -> LNIR0` translation validator run by the compiler driver. 
 * `ingestValidatedModule` runs `ingestLocalImpureModule` and removes every declaration that fails
   `validateDecl`, reporting it as an `ingest_validate_rejected` fallback.
   By default it first refuses a module with an `exportSymbolCollision?`; only `lake-llvm`, which
-  replaces no stock body, turns that off.
+  replaces no stock body, turns that off. On every backend it refuses a
+  `toolchainSymbolCollision?`.
 
 Validation is `false` outside the supported subset (see `IngestCert`).
 
@@ -376,6 +377,11 @@ def localImpureSources (pkgPfx : String := "") :
       callees := callees ++ [(n, info)]
   return (impureDecls, callees)
 
+private def exportOf (env : Environment) (n : Name) : Option String :=
+  match getExportNameFor? env n with
+  | some (.str .anonymous s) => some s
+  | _ => none
+
 /-- `(sym, decl, owner)` when `decl` gives `sym` as its C symbol and `sym` is the mangled name of a
     different local declaration `owner`: hybrid linking would bind one of the two to the other's body.
     An `@[extern]` naming an unexported `owner` is stock Lean's own symbol and stays allowed. -/
@@ -383,23 +389,40 @@ def exportSymbolCollision? (env : Environment) (pkgPfx : String) (names : List N
     Option (String × Name × Name) :=
   let owners : Std.HashMap String Name :=
     names.foldl (fun m n => m.insert (mangleDeclName pkgPfx n) n) {}
-  let exportOf (n : Name) : Option String :=
-    match getExportNameFor? env n with
-    | some (.str .anonymous s) => some s
-    | _ => none
   names.findSome? fun n =>
     let byExport : Option (String × Name × Name) := do
-      let sym ← exportOf n
+      let sym ← exportOf env n
       let owner ← owners[sym]?
       guard (owner != n)
       return (sym, n, owner)
     let byExtern : Option (String × Name × Name) := do
       let sym ← getExternNameFor env `c n
       let owner ← owners[sym]?
-      let ownerExport ← exportOf owner
+      let ownerExport ← exportOf env owner
       guard (owner != n && ownerExport != sym)
       return (sym, n, owner)
     byExport <|> byExtern
+
+/-- `(sym, decl)` when the local `decl` exports a symbol that `libleanshared`, linked into every
+    binary, already defines. The dynamic link would let `decl` replace that function. A toolchain
+    module's own declarations are exempt: under `--from-olean` the symbol is theirs. -/
+def toolchainSymbolCollision? (env : Environment) (names : List Name) :
+    IO (Option (String × Name)) := do
+  let toolchainOwn (n : Name) : Bool := match env.getModuleIdxFor? n with
+    | some idx => [`Init, `Std, `Lean, `Lake].contains (env.header.moduleNames[idx.toNat]!).getRoot
+    | none => false
+  let exported := names.filterMap fun n =>
+    if toolchainOwn n then none else (exportOf env n).map (·, n)
+  if exported.isEmpty then return none
+  let osx := System.Platform.isOSX
+  let lib := (← findSysroot) / "lib" / "lean" / s!"libleanshared.{if osx then "dylib" else "so"}"
+  let flags := if osx then #["-gU"] else #["-D", "--defined-only"]
+  let out ← IO.Process.output { cmd := "nm", args := flags.push lib.toString }
+  unless out.exitCode == 0 && !out.stdout.isEmpty do
+    throw <| IO.userError s!"[lean-native] fail-closed: cannot list the symbols of {lib}: {out.stderr}"
+  let wanted : Std.HashMap String (String × Name) :=
+    exported.foldl (fun m (s, n) => m.insert (if osx then "_" ++ s else s) (s, n)) {}
+  return (out.stdout.splitOn "\n").findSome? fun line => wanted[(line.splitOn " ").getLast!]?
 
 /-- `ingestLocalImpureModule`, then `validateDecl` on every ingested declaration. A declaration that
     no local LCNF source validates leaves the module and becomes an `ingest_validate_rejected`
@@ -408,9 +431,12 @@ def exportSymbolCollision? (env : Environment) (pkgPfx : String) (names : List N
 def ingestValidatedModule (moduleName : String := "LeanNative.Ingested") (pkgPfx : String := "")
     (mutate : LNIR0.Module → LNIR0.Module := id) (refuseCollisions : Bool := true) :
     CoreM (LNIR0.Module × List (String × String) × List String) := do
+  let env ← getEnv
+  let names := (impureExt.getState env).toList.map (·.2.name)
+  if let some (sym, decl) ← toolchainSymbolCollision? env names then
+    throwError "[lean-native] fail-closed: export symbol collision on '{sym}': '{decl}' names it \
+      and the Lean toolchain library already defines it; rename the symbol"
   if refuseCollisions then
-    let env ← getEnv
-    let names := (impureExt.getState env).toList.map (·.2.name)
     if let some (sym, decl, owner) := exportSymbolCollision? env pkgPfx names then
       throwError "[lean-native] fail-closed: export symbol collision on '{sym}': '{decl}' names it \
         and it is the mangled name of '{owner}'; rename the symbol"
