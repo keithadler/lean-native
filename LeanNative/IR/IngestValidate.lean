@@ -408,11 +408,11 @@ def exportSymbolCollision? (env : Environment) (pkgPfx : String) (names : List N
     module's own declarations are exempt: under `--from-olean` the symbol is theirs. -/
 def toolchainSymbolCollision? (env : Environment) (names : List Name) :
     IO (Option (String × Name)) := do
-  let toolchainOwn (n : Name) : Bool := match env.getModuleIdxFor? n with
-    | some idx => [`Init, `Std, `Lean, `Lake].contains (env.header.moduleNames[idx.toNat]!).getRoot
-    | none => false
-  let exported := names.filterMap fun n =>
-    if toolchainOwn n then none else (exportOf env n).map (·, n)
+  let exported ← names.filterMapM fun n => do
+    let some sym := exportOf env n | return none
+    if let some idx := env.getModuleIdxFor? n then
+      if ← isToolchainModule env.header.moduleNames[idx.toNat]! then return none
+    return some (sym, n)
   if exported.isEmpty then return none
   let osx := System.Platform.isOSX
   let lib := (← findSysroot) / "lib" / "lean" / s!"libleanshared.{if osx then "dylib" else "so"}"

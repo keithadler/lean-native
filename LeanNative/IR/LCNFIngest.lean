@@ -9,6 +9,7 @@ import Lean.Compiler.ClosedTermCache
 import Lean.Compiler.LCNF.SimpleGroundExpr
 import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
+import LeanNative.IR.ToolchainOrigin
 
 /-!
 # Direct 1-to-1 `Lean.Compiler.LCNF → LNIR0` Ingest (`LeanNative.IR.LCNFIngest`)
@@ -24,8 +25,7 @@ Deterministic, fuel-bounded (zero `partial`) 1-to-1 lowering from upstream
   a nullary non-extern callee is a C data global or once-cell, read through the
   `__lnir_const_<sym>` wrapper recorded in `Module.constReads`
 - `Code.{inc,dec}` → `LNIR0.Code.{rcInc,rcDec}`; `Code.del` requires stock C
-- `Code.cases` → `LNIR0.Code.cases`
-- `Code.{jp,jmp}` → `LNIR0.Code.{jp,jmp}`
+- `Code.cases` → `LNIR0.Code.cases`; `Code.{jp,jmp}` → `LNIR0.Code.{jp,jmp}`
 - `Code.{return,unreach}` → `LNIR0.Code.{ret,unreachable}`
 - `LetValue.pap` → `PrimOp.fnAddr` + `lean_native_rt_alloc_closure` + `lean_native_rt_closure_set`
 - `LetValue.fvar` → `.copy` (no arguments) or `lean_native_rt_apply_{1..16}`
@@ -764,9 +764,9 @@ def calleeInfo? (pkgPfx : String) (localNames : List Lean.Name) (fn : Lean.Name)
         | some (.str .anonymous s) => s
         | _ => Lean.getSymbolStem env fn
   let arity := sig.params.size
-  let fromToolchain := match env.getModuleIdxFor? fn with
-    | some idx => [`Init, `Std, `Lean, `Lake].contains (env.header.moduleNames[idx.toNat]!).getRoot
-    | none => false
+  let fromToolchain ← match env.getModuleIdxFor? fn with
+    | some idx => isToolchainModule env.header.moduleNames[idx.toNat]!
+    | none => pure false
   if isExtern && !fromToolchain then
     return some { sym, keep, params, retTy, arity, isExtern, directExtern := true }
   if arity == 0 && !isExtern then
