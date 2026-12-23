@@ -66,4 +66,33 @@ def walshSeed : K where
     butterflies
   out := .buf (.bin .shl (c64 4) (v64 0))
 
+/-- Largest sum of a non-empty run of the signed 64-bit words of a borrowed array (the least word if
+there is none), modulo `2^64`. Variable 0 is the size in bytes. -/
+def maxSubarray : K where
+  name := "k1_max_subarray"
+  params := [.bytes]
+  body := block [
+    .set .i64 3 (.lit (BitVec.intMin 64)),
+    .for_ 1 (c64 0) (.bin .lshr (v64 0) (c64 3)) (c64 1) (block [
+      .load .i64 2 (.inp 0) (.bin .shl (v64 1) (c64 3)),
+      .set .i64 4 (.sel (.cmp .slt (v64 4) (c64 0)) (c64 0) (v64 4) + v64 2),
+      .set .i64 3 (.sel (.cmp .slt (v64 3) (v64 4)) (v64 4) (v64 3))])]
+  out := .word .i64 (v64 3)
+
+/-- Sums of all windows of `w` consecutive 64-bit words of a borrowed array of `n` words, for
+`w ≤ n`. The prefix sums live in private buffer 1, the result in buffer 0; both sizes are computed. -/
+def windowSums : K where
+  name := "k1_window_sums"
+  params := [.bytes, .word .i64]
+  body := .alloc 1 (v64 0 + c64 8) (block [
+    .for_ 2 (c64 0) (.bin .lshr (v64 0) (c64 3)) (c64 1) (block [
+      .load .i64 3 (.inp 0) (.bin .shl (v64 2) (c64 3)),
+      .set .i64 4 (v64 4 + v64 3),
+      .store .i64 1 (.bin .shl (v64 2) (c64 3) + c64 8) (v64 4)]),
+    .for_ 2 (c64 0) (.bin .lshr (v64 0) (c64 3) - v64 1 + c64 1) (c64 1) (block [
+      .load .i64 3 (.priv 1) (.bin .shl (v64 2 + v64 1) (c64 3)),
+      .load .i64 5 (.priv 1) (.bin .shl (v64 2) (c64 3)),
+      .store .i64 0 (.bin .shl (v64 2) (c64 3)) (v64 3 - v64 5)])])
+  out := .buf (.bin .shl (.bin .lshr (v64 0) (c64 3) - v64 1 + c64 1) (c64 3))
+
 end LeanNative.Loop.Demo
