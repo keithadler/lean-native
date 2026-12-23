@@ -80,6 +80,16 @@ decreasing_by
   have h1 : k.toNat ≠ 0 := fun h' => h (UInt64.toNat_inj.mp h')
   rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]; simp; omega
 
+/-- `k` blocks of 16 candidates in 32-bit arithmetic. -/
+@[specialize] def blocks32 (op : β → UInt64 → β) (m d : UInt64) (m' hi d' k : UInt32) (acc : β) : β :=
+  if h : k = 0 then acc
+  else blocks32 op m (d + 32) m' hi (d' + 32) (k - 1)
+    (if scan32 (fun e => quot32 m' e ≤ hi) d' 16 0 == 0 then acc else tries op m d m' hi d' 16 acc)
+termination_by k.toNat
+decreasing_by
+  have h1 : k.toNat ≠ 0 := fun h' => h (UInt32.toNat_inj.mp h')
+  rw [UInt32.toNat_sub_of_le _ _ (UInt32.le_iff_toNat_le.mpr (by simp; omega))]; simp; omega
+
 theorem lt_of_le_div {n d : UInt64} (h : d ≤ n / d) : d.toNat < 2 ^ 32 := by
   have h1 := UInt64.le_iff_toNat_le.mp h
   rw [UInt64.toNat_div] at h1
@@ -103,7 +113,7 @@ theorem add_lit {d : UInt64} (h : d.toNat < 2 ^ 32) (c : Nat) (hc : c < 2 ^ 32) 
     pairs op m (d + 128)
       (if q < 0x100000000 then
         if scan32 (fun e => quot32 m.toUInt32 e ≤ q.toUInt32) d.toUInt32 64 0 == 0 then acc
-        else tries op m d m.toUInt32 q.toUInt32 d.toUInt32 64 acc
+        else blocks32 op m d m.toUInt32 q.toUInt32 d.toUInt32 4 acc
       else blocks op m q d 4 acc)
   else acc
 termination_by 2 ^ 33 - d.toNat
@@ -496,6 +506,32 @@ theorem blocks_eq (m hi d k : UInt64) (acc : β) (hm : m.toNat % 2 = 1) (hd : d.
       exact decide_eq_true <| pass64 (by omega) hdiv (by omega)
     · exact steps_eq hop m d 16 acc hm hd (by simp; omega)
 
+theorem blocks32_eq (m d : UInt64) (m' hi d' k : UInt32) (acc : β) (hm : m.toNat % 2 = 1) (hd : d.toNat % 2 = 1)
+    (hm' : m' = m.toUInt32) (hd' : d' = UInt32.ofNat d.toNat) (hhi : m.toNat / d.toNat ≤ hi.toNat)
+    (hk : d.toNat + 32 * k.toNat < 2 ^ 64) :
+    todo op m.toNat d.toNat acc = todo op m.toNat (d.toNat + 32 * k.toNat) (blocks32 op m d m' hi d' k acc) := by
+  fun_induction blocks32 op m d m' hi d' k acc with
+  | case1 d d' acc => simp
+  | case2 d d' k acc hk0 ih =>
+    have h1 := pred32 hk0
+    have h2 : (d + 32).toNat = d.toNat + 32 := by rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt (by simp; omega)
+    have h3 : m.toNat / (d.toNat + 32) ≤ m.toNat / d.toNat := Nat.div_le_div_left (by omega) (by omega)
+    have ih := ih (by omega) (by rw [h2, hd', UInt32.ofNat_add]; rfl) (by rw [h2]; omega) (by omega)
+    simp only [dite_eq_ite] at ih
+    rw [h2, show d.toNat + 32 + 32 * (k - 1).toNat = d.toNat + 32 * k.toNat by omega] at ih
+    rw [← ih]
+    split
+    · rename_i hs
+      have hs := (scan32_spec _ _ _ _ (beq_iff_eq.mp hs)).2
+      refine todo_skips hop hm hd 16 (fun i hi' hdiv => hs i hi' ?_) acc
+      have h4 : m.toNat / (d.toNat + 2 * i) ≤ m.toNat / d.toNat := Nat.div_le_div_left (by omega) (by omega)
+      have hs := hi.toNat_lt
+      rw [hd', hm', ← UInt32.ofNat_add]
+      have := pass32 (m := m) (hi := hi.toUInt64) (e := d.toNat + 2 * i) (by omega) hdiv
+        (by rw [UInt32.toNat_toUInt64]; omega) (by simpa using hs)
+      simpa using this
+    · exact tries_eq hop m d m' hi d' 16 acc hm hd hm' hd' hhi (by simp; omega)
+
 theorem pairs_eq (m d : UInt64) (acc : β) (hm : m.toNat % 2 = 1) (hd : d.toNat % 2 = 1) :
     todo op m.toNat d.toNat acc = pairs op m d acc := by
   have hqn : ∀ d, (m / d).toNat = m.toNat / d.toNat := fun d => UInt64.toNat_div _ _
@@ -518,7 +554,7 @@ theorem pairs_eq (m d : UInt64) (acc : β) (hm : m.toNat % 2 = 1) (hd : d.toNat 
         have h4 : m.toNat / (d.toNat + 2 * i) ≤ m.toNat / d.toNat := Nat.div_le_div_left (by omega) (by omega)
         rw [show d.toUInt32 + UInt32.ofNat (2 * i) = UInt32.ofNat (d.toNat + 2 * i) by rw [UInt32.ofNat_add]; rfl]
         exact decide_eq_true <| pass32 (by omega) hdiv (by omega) hsmall
-      · refine tries_eq hop m d _ _ _ 64 acc hm hd rfl rfl ?_ (by simp; omega)
+      · refine blocks32_eq hop m d _ _ _ 4 acc hm hd rfl rfl ?_ (by simp; omega)
         rw [hqd, UInt64.toNat_toUInt32, Nat.mod_eq_of_lt hsmall]; exact Nat.le_refl _
     · exact hb acc
   | case2 d acc q hq =>
