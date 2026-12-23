@@ -10,6 +10,7 @@ inductive E : W → Type where
   | var {w} (i : Nat) : E w
   | size : E .q
   | arg : E .q
+  | pop (x : E .q) : E .q
   | lane (r j : Nat) : E .q
   | slot (i : E .q) : E .d
   | byte (i : E .q) : E .b
@@ -49,6 +50,7 @@ inductive S where
   | seq (a b : S)
   | branch (c : Q) (a b : S)
   | loop (i : Nat) (lo hi step : Q) (body : S)
+  | repeatWhile (limit : Nat) (cond : Q) (body : S)
 
 def seq (ss : List S) := ss.foldr S.seq .skip
 inductive Result where
@@ -89,6 +91,7 @@ def eval (a : Input) (s : State) {w : W} : E w → Nat
   | .var i => (s.regs.lookup (w,i)).getD 0
   | .size => a.size
   | .arg => a.arg
+  | .pop x => (List.range 64).countP (eval a s x).testBit
   | .lane r j => ((s.vectors.lookup r).getD #[])[j]?.getD 0
   | .slot i => (a.slots[eval a s i]?.getD 0).toNat
   | .byte i => (a.bytes[eval a s i]?.getD 0).toNat
@@ -130,6 +133,10 @@ def vector (a : Input) (s : State) (x : V) : Array Nat := Array.ofFn fun i : Fin
     | .smin => if signed .q u < signed .q t then u else t
     | .smax => if signed .q u < signed .q t then t else u
 
+private def repeatN (f : State → State) (p : State → Bool) (s : State) : Nat → State
+  | 0 => s
+  | n+1 => if p s then repeatN f p (f s) n else s
+
 def exec (a : Input) (s : State) : S → State
   | .skip => s
   | .lanes r x => { s with vectors := (r,vector a s x) :: s.vectors.filter (·.1 != r) }
@@ -141,6 +148,7 @@ def exec (a : Input) (s : State) : S → State
         if h : p+j < m.size then m.set (p+j) (v >>> (8*j)).toUInt8 h else m) s.mem }
   | .seq x y => exec a (exec a s x) y
   | .branch c x y => if eval a s c != 0 then exec a s x else exec a s y
+  | .repeatWhile n cond body => repeatN (fun t => exec a t body) (fun t => eval a t cond != 0) s n
   | .loop i lo hi step body =>
     let l := eval a s lo
     let d := eval a s step

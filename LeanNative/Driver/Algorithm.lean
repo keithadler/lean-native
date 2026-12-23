@@ -133,18 +133,8 @@ def ETwoSearch (n : UInt32) : Nat → List UInt32 → UInt64
     if ETwoTest c.toUInt32 {stride} qs then acc + ETwoSearch n rows (c.toUInt32 :: qs) else acc) 0
 def ETwoRoot (n : {i}) : {o} := ETwoSearch n n.toNat []\n"
   return ⟨"conflict-masks",pat, [(`ETwoRoot,n)] ++ workers `ETwoTest safe ++ workers `ETwoSearch place,
-    fun dest old => s!"def {dest} (n : {i}) : {o} :=
-  if n > 32 then {old} n else search ((1 <<< n.toUInt64) - 1) n.toNat 0 0 0
-where search (mask : UInt64) : Nat → UInt64 → UInt64 → UInt64 → UInt64
-  | 0, _, _, _ => {leaf}
-  | r+1, cols, up, down => Id.run do
-    let mut free := mask &&& ~~~(cols ||| up ||| down)
-    let mut total : UInt64 := 0
-    while free != 0 do
-      let bit := free &&& (0 - free)
-      free := free ^^^ bit
-      total := total + search mask r (cols ||| bit) ((up ||| bit) <<< {stride}) ((down ||| bit) >>> {stride})
-    return total\n", none⟩
+    fun dest old => s!"@[noinline] def {dest} (n : {i}) : {o} := {old} n\n",
+    some (K.placements stride leaf)⟩
 
 -- Exponentiate the affine map in the literal's ring, including k=0.
 private def power (k : Nat) (a b : UInt32) : UInt32 × UInt32 := Id.run do
@@ -193,27 +183,11 @@ private def trees (env : Environment) (n : Name) (body : Expr) : Option Rule := 
     let rhs := if k == 0 then "t" else fn ++ " t"
     emit fn m.toNat c.toNat (k % 2 == 1) ++ s!"def {dest} (t : {i}) : {o} := {rhs}\n", none⟩
 
--- A bit-plane counter. At most k bits of carry are live after 2^k-1 inputs.
-private def countPlanes (inputs : List String) : String := Id.run do
-  let mut code := ""
-  for j in [0:inputs.length.log2+1] do
-    code := code ++ s!"        let s{j} : UInt64 := 0\n"
-  for (x,k) in inputs.zipIdx do
-    code := code ++ s!"        let carry := {x}\n"
-    for j in [0:(k+1).log2] do
-      code := code ++ s!"        let next := s{j} &&& carry\n        let s{j} := s{j} ^^^ carry\n        let carry := next\n"
-    let high := (k+1).log2
-    code := code ++ s!"        let s{high} := s{high} ^^^ carry\n"
-  return code
-
-private def isCount (width k : Nat) : String :=
-  String.intercalate " &&& " <| (List.range width).map fun j =>
-    (if k.testBit j then "" else "~~~") ++ s!"s{j}"
-
 private def stencil (env : Environment) (n : Name) (body : Expr) : Option Rule := do
   let .lam _ _ fold _ := body | none
   guard (fold.isAppOfArity ``Nat.fold 4)
   let k ← num fold.getAppArgs[1]!
+  guard (k < 2^64)
   let .lam _ _ (.lam _ _ (.lam _ _ call _) _) _ := fold.getAppArgs[2]! | none
   let step ← call.getAppFn.constName?
   let e := clean (← value env step)

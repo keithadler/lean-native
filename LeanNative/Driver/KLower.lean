@@ -56,6 +56,9 @@ private def expr {w : W} : E w → M Operand
   | .var i => do readAt (← localPtr w i) (width w)
   | .size => return (← get).len
   | .arg => return (← get).arg
+  | .pop x => do
+    let v ← expr x
+    reg fun r => .call (some r) (.int .i64) "llvm.ctpop.i64" [(.int .i64,v)]
   | .lane i j => do
     let v ← vr i
     reg fun r => .extractelement r 8 (.int .i64) v .i32 (c j .i32)
@@ -160,6 +163,25 @@ private def stmt : S → M Unit
   | @S.store w i x => do emit (.store false (.int (width w)) (← expr x) (← gep (← get).mem (← expr i)) 1)
   | .seq x y => stmt x *> stmt y
   | .loop i lo hi d body => do loop i (← expr lo) (← expr hi) (← expr d) (stmt body)
+  | .repeatWhile limit cond body => do
+    let w := if limit < 2^64 then IntWidth.i64 else .i256
+    let pre := (← get).label
+    let header ← fresh
+    let work ← fresh
+    let latch ← fresh
+    let done ← fresh
+    let idx ← fresh
+    let inc ← fresh
+    finish (.br header) header
+    modify fun s => { s with phis := [⟨idx,.int w,[(c limit w,pre),(.reg inc,latch)]⟩] }
+    let fuel ← reg fun r => .icmp r .ne (.int w) (.reg idx) (c 0 w)
+    let ok ← test (← expr cond)
+    let both ← reg fun r => .and_ r .i1 ok fuel
+    finish (.condBr both work done) work
+    stmt body
+    finish (.br latch) latch
+    emit (.sub inc .none w (.reg idx) (c 1 w))
+    finish (.br header) done
   | .branch cond x y => do
     let yes ← fresh
     let no ← fresh
@@ -213,8 +235,10 @@ private def build (k : Program) (fn : LLVMFn) (fallback : String) (owned release
       modify fun s => { s with arg := x }
   stmt k.check
   let good ← expr k.guard
-  let accept ← reg fun r => .and_ r .i64 tag good
-  finish (.condBr (← test accept) "fast" "fallback") "fallback"
+  let valid ← test tag
+  let passed ← test good
+  let accept ← reg fun r => .and_ r .i1 valid passed
+  finish (.condBr accept "fast" "fallback") "fallback"
   let slow ← reg fun r => .call (some r) fn.retTy fallback args
   if releaseSlow then release (← get).input
   finish (.ret (some (fn.retTy,slow))) "fast"

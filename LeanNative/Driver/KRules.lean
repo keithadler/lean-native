@@ -130,4 +130,42 @@ def grid (steps a b : Nat) : Program :=
       .branch one (.bind 1 (src+8)) (.loop 3 0 n 1 (.loop 2 0 w 1 compact))]
     result := .bits 2 (.load (dst+8*x)) }
 
+def placements (stride leaf : Nat) (cut := true) : Program :=
+  let n : Q := .arg
+  let mask : Q := ((1 : Q) <<< n) - 1
+  let depth : Q := .var 0
+  let left : Q := .var 1
+  let up : Q := .var 2
+  let down : Q := .var 3
+  let free : Q := .var 4
+  let bit : Q := .var 5
+  let total : Q := .var 6
+  let col : Q := .var 7
+  let addr := fun (i : Nat) => 32*depth + .lit (8*i)
+  let push := seq ((List.range 4).map fun i => S.store (addr i) (.var (i+1) : Q))
+  let pop := seq ((List.range 4).map fun i => S.bind (i+1) (.load (addr i) : Q))
+  let available := left &&& ((up ||| down) ^^^ .lit (2^64-1))
+  let descend := seq [.bind 1 (left ^^^ bit), .bind 2 ((up ||| bit) <<< (.lit stride : Q)),
+    .bind 3 ((down ||| bit) >>> (.lit stride : Q)), .bind 4 available]
+  let take := seq [.bind 5 (free &&& (0-free)), .bind 4 (free &&& (free-1))]
+  let visit := seq [push, .bind 0 (depth+1), descend]
+  let last := seq [.bind 6 (total + .pop free * .lit leaf), .bind 4 (0 : Q)]
+  let finalUp := (up ||| bit) <<< (.lit stride : Q)
+  let finalDown := (down ||| bit) >>> (.lit stride : Q)
+  let finalFree := (left ^^^ bit) &&& ((finalUp ||| finalDown) ^^^ .lit (2^64-1))
+  let work := S.branch free (seq [take,
+    if cut then .branch (.bin .eq (depth+2) n) (.bind 6 (total + .pop finalFree * .lit leaf)) visit
+    else .seq visit (.branch (.bin .eq left 0) (.bind 6 (total + .lit leaf)) .skip)])
+    (seq [.bind 0 (depth-1), .branch depth pop .skip])
+  let walk := S.branch (.bin .lt n 19) (.repeatWhile (2^63) depth work) (.repeatWhile (2^128) depth work)
+  let root := seq [.bind 0 (1 : Q), .bind 1 mask, .bind 2 (0 : Q), .bind 3 (0 : Q),
+    .bind 5 ((1 : Q) <<< col), descend, .branch (.bin .eq n 2) last walk]
+  let half := n >>> 1
+  { guard := .bin .lt n 33
+    scratch := 32*33
+    body := seq [.bind 6 (.lit leaf : Q), .branch (.bin .lt 1 n)
+      (seq [.bind 6 (0 : Q), .loop 7 0 half 1 root, .bind 6 (total*2),
+        .branch (n &&& 1) (.seq (.bind 7 half) root) .skip]) .skip]
+    result := .scalar total }
+
 end LeanNative.K

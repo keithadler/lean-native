@@ -735,6 +735,7 @@ def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plan : Algorithm.Plan) : Op
   let ptr := Backend.LLVMAst.LLVMType.ptr 0
   let vt := Backend.LLVMAst.LLVMType.vec 8 (.int .i64)
   let deps : List Backend.LLVMAst.LLVMExtern := [
+    { name := "llvm.ctpop.i64", retTy := .int .i64, paramTys := [.int .i64] },
     { name := "llvm.smin.v8i64", retTy := vt, paramTys := [vt,vt] },
     { name := "llvm.smax.v8i64", retTy := vt, paramTys := [vt,vt] },
     { name := "lean_native_rt_mk_empty_byte_array", retTy := ptr, paramTys := [ptr] },
