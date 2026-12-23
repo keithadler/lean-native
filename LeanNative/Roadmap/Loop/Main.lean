@@ -469,7 +469,7 @@ theorem intrinsic_none {g : GlobalSym} (h : reserved.contains g = false) (args :
   split <;> first | rfl | exact absurd rfl ‹_›
 
 theorem K.check_body {k : K} (h : k.check = true) : k.body.check = true := by
-  simp only [K.check, Bool.and_eq_true] at h; exact h.1.1
+  simp only [K.check, Bool.and_eq_true] at h; exact h.1.1.1
 
 /-- From the body of `lower k` to a call of it. -/
 theorem Runs.call {A : Allocator} {k : K} {M : LLVMModule} (hc : k.check = true) (hM : Hosts M k)
@@ -482,7 +482,7 @@ theorem Runs.call {A : Allocator} {k : K} {M : LLVMModule} (hc : k.check = true)
   refine ⟨F + 2, fun f hf dst => ?_⟩
   obtain ⟨g, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by omega⟩
   have hn : reserved.contains k.name = false := by
-    simp only [K.check, Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.2
+    simp only [K.check, Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.1.2
   obtain ⟨n1, n2⟩ := intrinsic_none hn vals
   have h6 := h5 (g + 2) (by omega) _ (callOk_run A hM g)
   have hcc : ((lower k).cc != .ccc) = false := rfl
@@ -524,7 +524,7 @@ theorem lower_into_correct (A : Allocator) (k : K) (M : LLVMModule) (hc : k.chec
 
 theorem lowerModule_hosts {k : K} (hc : k.check = true) : Hosts (lowerModule k) k := by
   have hn : reserved.contains k.name = false := by
-    simp only [K.check, Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.2
+    simp only [K.check, Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.1.2
   simp only [reserved, List.contains_cons, List.contains_nil, Bool.or_false, Bool.or_eq_false_iff]
     at hn
   obtain ⟨_, _, _, _, _, _, _, h1, h2⟩ := hn

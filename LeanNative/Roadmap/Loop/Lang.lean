@@ -465,7 +465,15 @@ def PTy.check : PTy → Bool
   | .word w => w != .i1
   | .bytes => true
 
+/-- Every input that is read is a `bytes` parameter; else the code would use a register that nothing
+defines (`Demo.badSource`), also in a branch that never runs. -/
+def Stmt.sources (ps : List PTy) : Stmt → Bool
+  | .load _ _ (.inp j) _ | .vload _ _ _ (.inp j) _ => ps[j]? == some .bytes
+  | .seq a b | .ite _ a b => a.sources ps && b.sources ps
+  | .for_ _ _ _ _ body | .alloc _ _ body | .while_ _ _ body => body.sources ps
+  | _ => true
+
 def K.check (k : K) : Bool :=
-  k.body.check && k.params.all PTy.check && !reserved.contains k.name
+  k.body.check && k.params.all PTy.check && !reserved.contains k.name && k.body.sources k.params
 
 end LeanNative.Loop

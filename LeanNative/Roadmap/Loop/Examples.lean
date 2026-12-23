@@ -1,5 +1,6 @@
 import LeanNative.Roadmap.Loop.Demos
 import LeanNative.Roadmap.Loop.Witness
+import LeanNative.Roadmap.Loop.SSAProof
 
 /-! # The premises of the theorems hold for concrete programs and inputs -/
 
@@ -218,5 +219,26 @@ theorem values : maxSubarray.denote [.bytes threeWords] = .word .i64 5 ∧
     windowSums.denote [.bytes threeWords, .word .i64 2] =
       .buf ⟨#[254, 255, 255, 255, 255, 255, 255, 255, 252, 255, 255, 255, 255, 255, 255, 255]⟩ := by
   decide +kernel
+
+/-! ## SSA -/
+
+/-- Reads input 7, which does not exist, in a branch that never runs. The old `check` accepted it and
+the code used a register that nothing defines; `Stmt.sources` rejects it. -/
+def badSource : K := ⟨"bad_source", [.word .i64],
+  .ite (.lit 0#1) (.load .i64 1 (.inp 7) (.lit 0#64)) .skip, .word .i64 (.var 1)⟩
+
+theorem badSource_rejected : badSource.check = false ∧ ssaCheck (lower badSource) = false := by
+  constructor <;> decide +kernel
+
+/-- `x` is defined twice: the interpreter runs it, LLVM rejects it. -/
+def twice : LLVMFn := { name := "twice", retTy := .int .i64, params := [], blocks := [⟨"b", [],
+  [.add "x" .none .i64 (.constInt .i64 1) (.constInt .i64 1),
+    .add "x" .none .i64 (.reg "x") (.constInt .i64 1)], .ret (some (.int .i64, .reg "x"))⟩] }
+
+theorem twice_rejected : ¬ SSA twice := fun h => absurd h.regs (by decide +kernel)
+
+theorem maxWord_ssa : SSA (lower maxWord) := lower_ssa _ (by decide +kernel)
+theorem mixWords_ssa : SSA (lower mixWords) := lower_ssa _ (by decide +kernel)
+theorem prefixInto_ssa : SSA (lower prefixInto) := lower_ssa _ (by decide +kernel)
 
 end LeanNative.Loop.Demo
