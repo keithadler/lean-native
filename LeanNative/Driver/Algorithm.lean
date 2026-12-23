@@ -107,12 +107,52 @@ def ETwoRoot (a : Array UInt32) : Array UInt32 :=
           v := v.set! j (u - w)
     return {finish}\n"⟩
 
+private def workers (p n : Name) := [(p,n),(p ++ `_f,n ++ `_f)]
+
+private def queens (env : Environment) (n : Name) (body : Expr) : Option Rule := do
+  guard (body.getAppNumArgs == 3 && body.appArg!.isAppOf ``List.nil)
+  let place ← body.getAppFn.constName?
+  let step := clean (← value env (place ++ `_f))
+  let base ← step.find? fun e => e.isAppOfArity ``OfNat.ofNat 3 && e.getAppArgs[0]!.isConstOf ``UInt64
+  let leaf ← num base
+  let branch ← step.find? (·.isAppOfArity ``ite 5)
+  guard (branch.getAppArgs[1]!.isAppOfArity ``Eq 3)
+  let test := branch.getAppArgs[1]!.getAppArgs[1]!
+  guard (test.getAppNumArgs == 3)
+  let safe ← test.getAppFn.constName?
+  let stride ← num test.getAppArgs[1]!
+  guard (stride > 0 && stride ≤ 32)
+  let .forallE _ inp out _ := (← env.find? n).type | none
+  let i ← inp.constName?
+  let o ← out.constName?
+  let pat := s!"def ETwoTest (c d : UInt32) : List UInt32 → Bool
+  | [] => true
+  | q :: qs => q != c && q + d != c && q != c + d && ETwoTest c (d + {stride}) qs
+def ETwoSearch (n : UInt32) : Nat → List UInt32 → UInt64
+  | 0, _ => {leaf}
+  | rows + 1, qs => n.toNat.fold (fun c _ acc =>
+    if ETwoTest c.toUInt32 {stride} qs then acc + ETwoSearch n rows (c.toUInt32 :: qs) else acc) 0
+def ETwoRoot (n : {i}) : {o} := ETwoSearch n n.toNat []\n"
+  return ⟨"conflict-masks",pat, [(`ETwoRoot,n)] ++ workers `ETwoTest safe ++ workers `ETwoSearch place,
+    fun dest old => s!"def {dest} (n : {i}) : {o} :=
+  if n > 32 then {old} n else search ((1 <<< n.toUInt64) - 1) n.toNat 0 0 0
+where search (mask : UInt64) : Nat → UInt64 → UInt64 → UInt64 → UInt64
+  | 0, _, _, _ => {leaf}
+  | r+1, cols, up, down => Id.run do
+    let mut free := mask &&& ~~~(cols ||| up ||| down)
+    let mut total : UInt64 := 0
+    while free != 0 do
+      let bit := free &&& (0 - free)
+      free := free ^^^ bit
+      total := total + search mask r (cols ||| bit) ((up ||| bit) <<< {stride}) ((down ||| bit) >>> {stride})
+    return total\n"⟩
+
 def rewrite (env : Environment) (src file : String) (mod : Name) : IO Environment := do
   for (n,_) in (Compiler.LCNF.impureExt.getState env).toList do
     unless n.getPrefix.isAnonymous do continue
     let some e := value env n | continue
     let .lam _ _ body _ := clean e | continue
-    let some r := scan env n body <|> walsh n body | continue
+    let some r := scan env n body <|> walsh n body <|> queens env n body | continue
     let some loc := declRangeExt.find? env n | continue
     let map := src.toFileMap
     let a := map.ofPosition loc.range.pos
