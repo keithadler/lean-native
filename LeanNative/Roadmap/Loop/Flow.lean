@@ -224,7 +224,7 @@ theorem setRegs_bound {n m : Nat} {vm : VMap} (h : VBound n vm) (vs : List Var) 
     intro v
     simp only [VMap.setRegs, VMap.set, List.length_cons]
     split
-    · exact .reg _ (by omega)
+    · exact .reg _ _ (by omega)
     · exact (ih (m := m + 1) (by omega) v).mono (by omega)
 
 theorem evalPhis_mk (st : ExecState) {f g : VMap} {l l' cur : Nat} (vs : List Var) (n : Nat)
@@ -235,7 +235,7 @@ theorem evalPhis_mk (st : ExecState) {f g : VMap} {l l' cur : Nat} (vs : List Va
   induction vs generalizing n with
   | nil => rfl
   | cons v vs ih =>
-    have h1 : resolvePhi st (.int v.1) (some (bn cur)) [(f v, bn l), (g v, bn l')] =
+    have h1 : resolvePhi st v.1.ll (some (bn cur)) [(f v, bn l), (g v, bn l')] =
         evalOperand st ((if cur = l then f else g) v) := by
       rcases hc with rfl | ⟨rfl, hne⟩
       · simp [resolvePhi, List.find?, (hf v).typed]

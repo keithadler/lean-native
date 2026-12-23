@@ -95,4 +95,15 @@ def windowSums : K where
       .store .i64 0 (.bin .shl (v64 2) (c64 3)) (v64 3 - v64 5)])])
   out := .buf (.bin .shl (.bin .lshr (v64 0) (c64 3) - v64 1 + c64 1) (c64 3))
 
+/-- Prefix sums of the 64-bit words of a borrowed array, written into a buffer of the caller. The
+words after the last full one are never written, so they are zero. -/
+def prefixInto : K where
+  name := "k1_prefix_into"
+  params := [.bytes]
+  body := .for_ 1 (c64 0) (.bin .lshr (v64 0) (c64 3)) (c64 1) (block [
+    .load .i64 2 (.inp 0) (.bin .shl (v64 1) (c64 3)),
+    .set .i64 3 (v64 3 + v64 2),
+    .store .i64 0 (.bin .shl (v64 1) (c64 3)) (v64 3)])
+  out := .into (v64 0 + c64 8)
+
 end LeanNative.Loop.Demo

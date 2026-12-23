@@ -91,6 +91,37 @@ theorem windowSums_call : ∃ F v m',
     threeMem_wf (.bytes threeWords 4096 threeMem_borrowed (.word .i64 2 .nil)) (by decide +kernel)
     (threeMem_room (by decide +kernel))
 
+/-! ## E: a buffer lent by the caller, whose old bytes are poison -/
+
+def lentMem : ByteMem :=
+  { threeMem with allocs := ⟨8192, 40, 8, true⟩ :: threeMem.allocs, nextAlloc := 8232 }
+
+theorem prefixInto_call : ∃ F m',
+    Fills lentMem (prefixInto.denote [.bytes threeWords]) 8200 32 m' ∧ ∀ f, F ≤ f → ∀ dst,
+      runCallWith (lowerModule prefixInto) f { mem := lentMem } (some dst) .ccc ptrTy
+          "k1_prefix_into" [.ptr 4096, .bits .i64 24, .ptr 8200, .bits .i64 32] bump.oracle =
+        .inr (bindReg { mem := m' } dst (.ptr 8200)) :=
+  lower_into_correct bump prefixInto _ (by decide) (lowerModule_hosts (by decide))
+    { mem := lentMem }
+    ⟨fun k h => by
+      rcases List.mem_cons.mp h with rfl | h
+      · exact ⟨by decide, by decide, by decide⟩
+      · exact threeMem_wf.sane k h,
+      List.pairwise_cons.mpr ⟨fun k h => by
+        obtain rfl := List.mem_singleton.mp h
+        exact Or.inr (by decide), threeMem_wf.apart⟩⟩
+    (.bytes threeWords 4096 ⟨by decide, fun _ =>
+      ⟨_, List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl), by decide, by decide⟩,
+      threeMem_borrowed.bytes⟩ .nil) (by decide +kernel)
+    ⟨fun k h => by
+      rcases List.mem_cons.mp h with rfl | h
+      · decide
+      · obtain rfl := List.mem_singleton.mp h
+        decide, by decide +kernel⟩ rfl
+    (fun _ => ⟨_, List.mem_cons_self .., rfl, by decide, by decide, fun q h => by
+      obtain rfl := List.mem_singleton.mp h
+      unfold In; decide⟩)
+
 /-- The meanings are the intended numbers. -/
 theorem values : maxSubarray.denote [.bytes threeWords] = .word .i64 5 ∧
     sumSquares.denote [.word .i64 5] = .word .i64 30 ∧

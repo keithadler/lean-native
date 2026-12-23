@@ -9,6 +9,17 @@ namespace LeanNative.Loop
 
 open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 
+/-- Where a buffer lies: `size` bytes from `base` on, inside the block `blk`. -/
+structure Area where
+  blk : AllocBlock
+  base : Nat
+  size : Nat
+
+def Area.Has (k : Area) (a : Nat) : Prop := k.base ≤ a ∧ a < k.base + k.size
+
+/-- All of a block. -/
+abbrev whole (k : AllocBlock) : Area := ⟨k, k.base, k.size⟩
+
 /-- What stays fixed while a statement runs: the inputs and where every buffer lies. -/
 structure Geo where
   A : Allocator
@@ -17,28 +28,29 @@ structure Geo where
   R : Nat
   /-- memory at the start of the innermost buffer scope -/
   m0 : ByteMem
-  /-- block of each private buffer in scope -/
-  lay : Nat → Option AllocBlock
+  /-- area of each private buffer in scope -/
+  lay : Nat → Option Area
   /-- block and pointer of each borrowed input -/
   ik : Nat → AllocBlock
   ip : Nat → BitVec 64
 
 structure Geo.OK (G : Geo) : Prop where
   wf : WF G.m0
-  mem : ∀ {b k}, G.lay b = some k → k ∈ G.m0.allocs ∧ k.writable = true
-  inj : ∀ {b b' k}, G.lay b = some k → G.lay b' = some k → b = b'
-  inp : ∀ {j}, (G.inp j).size ≠ 0 → G.ik j ∈ G.m0.allocs ∧ (∀ b, G.lay b ≠ some (G.ik j)) ∧
+  mem : ∀ {b k}, G.lay b = some k → k.blk ∈ G.m0.allocs ∧ k.blk.writable = true ∧
+    k.blk.base ≤ k.base ∧ k.base + k.size ≤ k.blk.base + k.blk.size
+  inj : ∀ {b b' k k'}, G.lay b = some k → G.lay b' = some k' → k.blk = k'.blk → b = b'
+  inp : ∀ {j}, (G.inp j).size ≠ 0 → G.ik j ∈ G.m0.allocs ∧ (∀ b k, G.lay b = some k → k.blk ≠ G.ik j) ∧
     (G.ik j).base ≤ (G.ip j).toNat ∧
     (G.ip j).toNat + (G.inp j).size ≤ (G.ik j).base + (G.ik j).size ∧
     Holds G.m0 (G.ip j).toNat (G.inp j) ∧ (G.inp j).size < 2 ^ 63
 
-/-- Memory agrees with the private buffers, and the other blocks are as at the start. -/
+/-- Memory agrees with the private buffers, and all else in the blocks is as at the start. -/
 structure MInv (G : Geo) (m : ByteMem) (s : St) : Prop where
   allocs : m.allocs = G.m0.allocs
   priv : ∀ {b k}, G.lay b = some k → (s.bufs.get b).size ≤ k.size ∧
     (s.bufs.get b).size < 2 ^ 63 ∧ Holds m k.base (s.bufs.get b)
   none : ∀ {b}, G.lay b = none → (s.bufs.get b).size = 0
-  kept : ∀ k ∈ G.m0.allocs, (∀ b, G.lay b ≠ some k) → ∀ a, In a k →
+  kept : ∀ k ∈ G.m0.allocs, ∀ a, In a k → (∀ b r, G.lay b = some r → ¬ r.Has a) →
     m.readByte a = G.m0.readByte a
   room : G.A.Room (G.R - s.used) m
 
@@ -52,13 +64,32 @@ structure SRel (G : Geo) (pm : Nat → Operand) (vm : VMap) (n : Nat) (st : Exec
   ib : ∀ {j}, (G.inp j).size ≠ 0 → 2 * j < n ∧ evalOperand st (reg (2 * j)) = .ptr (G.ip j)
   mi : MInv G st.mem s
 
-theorem setVar_same (s : St) (v : Var) (b : BitVec v.1.bits) : (s.setVar v b).vars.get v = b :=
+theorem setVar_same (s : St) (v : Var) (b : v.1.Val) : (s.setVar v b).vars.get v = b :=
   Env.get_set_same _ _ _
 
-theorem setVar_ne (s : St) {v u : Var} (b : BitVec v.1.bits) (h : u ≠ v) :
+theorem setVar_ne (s : St) {v u : Var} (b : v.1.Val) (h : u ≠ v) :
     (s.setVar v b).vars.get u = s.vars.get u := Env.get_set_ne _ _ h
 
 variable {G : Geo} {pm : Nat → Operand} {vm : VMap} {n : Nat} {st : ExecState} {s : St}
+
+theorem Geo.OK.eq_blk (hG : G.OK) {b : Nat} {r : Area} (hb : G.lay b = some r) {a : Nat}
+    (hr : r.Has a) {k : AllocBlock} (hk : k ∈ G.m0.allocs) (ha : In a k) : r.blk = k := by
+  obtain ⟨h1, _, h2, h3⟩ := hG.mem hb
+  obtain ⟨h4, h5⟩ := hr
+  exact hG.wf.eq_of_in h1 hk (a := a) ⟨by omega, by omega⟩ ha
+
+/-- Different buffers have no common address. -/
+theorem Geo.OK.apart (hG : G.OK) {b b' : Nat} {r r' : Area} (hb : G.lay b = some r)
+    (hb' : G.lay b' = some r') (hne : b ≠ b') {a : Nat} (h : r.Has a) : ¬ r'.Has a := fun h' => by
+  obtain ⟨h1, _, h2, h3⟩ := hG.mem hb
+  exact hne (hG.inj hb hb' (hG.eq_blk hb' h' h1 ⟨by unfold Area.Has at h; omega,
+    by unfold Area.Has at h; omega⟩).symm)
+
+theorem base_area {k : Area} {m : ByteMem} (hw : WF m) (h1 : k.blk ∈ m.allocs)
+    (_ : k.blk.base ≤ k.base) (h3 : k.base + k.size ≤ k.blk.base + k.blk.size) (h4 : 0 < k.size) :
+    (BitVec.ofNat 64 k.base).toNat = k.base := by
+  have := (hw.sane _ h1).2.2
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 theorem MInv.wf {m : ByteMem} (h : MInv G m s) (hG : G.OK) : WF m :=
   ⟨fun k hk => hG.wf.sane k (h.allocs ▸ hk), h.allocs ▸ hG.wf.apart⟩
@@ -86,8 +117,8 @@ theorem SRel.vars {vm' : VMap} {s' : St} (h : SRel G pm vm n st s) (hb : s'.bufs
 theorem SRel.need (h : SRel G pm vm n st s) (p : Bool) : SRel G pm vm n st (s.need p) :=
   h.vars rfl rfl h.vb h.vr
 
-theorem SRel.setVar (h : SRel G pm vm n st s) (v : Var) {b : BitVec v.1.bits} {o : Operand}
-    (ho : Op n o) (he : evalOperand st o = .bits v.1 b) :
+theorem SRel.setVar (h : SRel G pm vm n st s) (v : Var) {b : v.1.Val} {o : Operand}
+    (ho : OpT n v.1 o) (he : evalOperand st o = v.1.toVal b) :
     SRel G pm (vm.set v o) n st (s.setVar v b) := by
   refine h.vars rfl rfl (h.vb.set v ho) fun u => ?_
   simp only [VMap.set, St.setVar]
@@ -96,8 +127,8 @@ theorem SRel.setVar (h : SRel G pm vm n st s) (v : Var) {b : BitVec v.1.bits} {o
   · rename_i e; rw [Env.get_set_ne _ _ e]; exact h.vr u
 
 /-- A second assignment to `v` hides the first one. -/
-theorem SRel.resetVar {v : Var} {a b : BitVec v.1.bits} (h : SRel G pm vm n st (s.setVar v a))
-    {o : Operand} (ho : Op n o) (he : evalOperand st o = .bits v.1 b) :
+theorem SRel.resetVar {v : Var} {a b : v.1.Val} (h : SRel G pm vm n st (s.setVar v a))
+    {o : Operand} (ho : OpT n v.1 o) (he : evalOperand st o = v.1.toVal b) :
     SRel G pm (vm.set v o) n st (s.setVar v b) := by
   refine h.vars rfl rfl (h.vb.set v ho) fun u => ?_
   simp only [VMap.set, St.setVar]
@@ -135,19 +166,20 @@ theorem SRel.src (h : SRel G pm vm n st s) (hG : G.OK) (src : Src)
     have hj : (G.inp j).size ≠ 0 := by simp only [Src.get] at hs; omega
     obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hG.inp hj
     refine ⟨_, h.mi.allocs ▸ h1, _, .reg _ (h.ib hj).1, (h.ib hj).2, h3, h4, h6, fun i hi => ?_⟩
-    rw [h.mi.kept _ h1 h2 _ ⟨by omega, by simp only [Src.get] at hi; omega⟩]
+    have hin : In ((G.ip j).toNat + i) (G.ik j) := ⟨by omega, by simp only [Src.get] at hi; omega⟩
+    rw [h.mi.kept _ h1 _ hin fun b r hb hr => h2 b r hb (hG.eq_blk hb hr h1 hin)]
     exact h5 i hi
   | priv b =>
     simp only [Src.get] at hs ⊢
     cases hk : G.lay b with
     | none => rw [h.mi.none hk] at hs; omega
     | some k =>
-      have hm := (hG.mem hk).1
-      have he := base_toNat (hG.wf.sane k hm)
+      obtain ⟨hm, _, h4, h5⟩ := hG.mem hk
       obtain ⟨h1, h2, h3⟩ := h.mi.priv hk
-      refine ⟨k, h.mi.allocs ▸ hm, _, (h.pb hk).1, (h.pb hk).2, ?_⟩
+      have he := base_area hG.wf hm h4 h5 (by omega)
+      refine ⟨k.blk, h.mi.allocs ▸ hm, _, (h.pb hk).1, (h.pb hk).2, ?_⟩
       rw [he]
-      exact ⟨Nat.le_refl _, by omega, h2, h3⟩
+      exact ⟨h4, by omega, h2, h3⟩
 
 theorem add_toNat {a o : BitVec 64} {k : AllocBlock} (hs : Sane k)
     (h : a.toNat + o.toNat < k.base + k.size) :
@@ -156,7 +188,7 @@ theorem add_toNat {a o : BitVec 64} {k : AllocBlock} (hs : Sane k)
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 /-- A store into private buffer `b`. -/
-theorem MInv.write {m : ByteMem} (h : MInv G m s) (hG : G.OK) {b : Nat} {k : AllocBlock}
+theorem MInv.write {m : ByteMem} (h : MInv G m s) (hG : G.OK) {b : Nat} {k : Area}
     (hk : G.lay b = some k) {o w : Nat} (hs : o + w ≤ (s.bufs.get b).size) (hw : 0 < w) (v : Nat) :
     MInv G (m.writeBytesAt (k.base + o) (ByteMem.initBytes (ByteMem.natToLEBytes w v)))
       { s with bufs := s.bufs.modify b fun a => writeLE a o w v } := by
@@ -165,15 +197,15 @@ theorem MInv.write {m : ByteMem} (h : MInv G m s) (hG : G.OK) {b : Nat} {k : All
   have hlen : (ByteMem.initBytes (ByteMem.natToLEBytes w v)).length = w := by
     rw [ByteMem.initBytes_length, ByteMem.natToLEBytes_length]
   have ha := writeBytes_allocs m (k.base + o) (ByteMem.initBytes (ByteMem.natToLEBytes w v))
-  have out : ∀ k' ∈ G.m0.allocs, k' ≠ k → ∀ a, In a k' → (m.writeBytesAt (k.base + o)
+  have out : ∀ a, ¬ k.Has a → (m.writeBytesAt (k.base + o)
       (ByteMem.initBytes (ByteMem.natToLEBytes w v))).readByte a = m.readByte a := by
-    intro k' hk' hne a hin
+    intro a hin
     refine readByte_writeBytes_outside _ _ _ _ ?_
     rw [hlen]
     apply Decidable.byContradiction
     intro hc
-    exact hne (hG.wf.eq_of_in hk' (hG.mem hk).1 hin ⟨by omega, by omega⟩)
-  refine ⟨ha.1.trans h.allocs, fun {b' k'} hk' => ?_, fun {b'} hn => ?_, fun k' hk' hl a hin => ?_,
+    exact hin ⟨by omega, by omega⟩
+  refine ⟨ha.1.trans h.allocs, fun {b' k'} hk' => ?_, fun {b'} hn => ?_, fun k' hk' a hin hl => ?_,
     G.A.room_cells h.room ha.1 ha.2⟩
   · simp only [get_modify _ _ _ _ hb]
     split
@@ -184,14 +216,14 @@ theorem MInv.write {m : ByteMem} (h : MInv G m s) (hG : G.OK) {b : Nat} {k : All
     · rename_i e
       obtain ⟨h4, h5, h6⟩ := h.priv hk'
       refine ⟨h4, h5, fun i hi => ?_⟩
-      rw [out k' (hG.mem hk').1 (fun e' => e (hG.inj hk' (e' ▸ hk))) _ ⟨by omega, by omega⟩]
+      rw [out _ (hG.apart hk' hk e ⟨by omega, by omega⟩)]
       exact h6 i hi
   · simp only [get_modify _ _ _ _ hb]
     split
     · rename_i e; subst e; rw [hn] at hk; cases hk
     · exact h.none hn
-  · rw [out k' hk' (fun e => hl b (e ▸ hk)) a hin]
-    exact h.kept k' hk' hl a hin
+  · rw [out a (hl b k hk)]
+    exact h.kept k' hk' a hin hl
 
 /-! ## Loops -/
 
@@ -293,7 +325,7 @@ theorem loop_ok {body : Stmt} (ih : Correct body) (hG : G.OK) {x l l0 iv : Nat}
   have hbv : VBound t vmH := by
     rw [ht, hvmH]; exact setRegs_bound hvm vs (Nat.le_succ _)
   have stat := lowerS_static body (pm := pm) (l + 3) (l + 1)
-    ((hbv.mono (Nat.le_succ t)).set (.i64, x) (.reg iv (by omega)))
+    ((hbv.mono (Nat.le_succ t)).set (.i64, x) (.reg _ iv (by omega)))
   rw [← hcb] at stat
   intro N
   induction N with
@@ -326,7 +358,7 @@ theorem loop_ok {body : Stmt} (ih : Correct body) (hG : G.OK) {x l l0 iv : Nat}
     have hiv2 : evalOperand st2 (reg iv) = .bits .i64 (BitVec.ofNat 64 i) :=
       ((Op.reg (n := t) iv (by omega)).eval f2).trans hiv
     have hs2 := (hs.regs (st' := st2) (n' := t + 1) f2 rfl (Nat.le_succ _)).resetVar
-      (v := (.i64, x)) (b := BitVec.ofNat 64 i) (.reg iv (by omega)) hiv2
+      (v := (.i64, x)) (b := BitVec.ofNat 64 i) (.reg _ iv (by omega)) hiv2
     let s3 := body.exec G.inp (s.setVar (.i64, x) (BitVec.ofNat 64 i))
     have hlater := loop_later (f := fun i t => body.exec G.inp
       (t.setVar (.i64, x) (BitVec.ofNat 64 i)))
