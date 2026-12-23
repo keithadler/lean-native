@@ -795,9 +795,9 @@ def declCachePath (cacheDir : System.FilePath) (key : String) : System.FilePath 
 /-- Lower `m : LNIR0.Module` using the zero-TCB per-declaration content-addressed cache, falling back
     fail-closed to fresh `lowerDeclToFn` whenever a cache entry is missing, corrupt, or tampered,
     then applying `ExtAttrs.verifyAnnotatedExtAttrs?` (`verifyModuleRoundtrip`). -/
-def emitCachedModuleLLVMExtAttr? (m : LNIR0.Module) (arch : TargetArch := TargetArch.hostDefault)
-    (ltoMode : String := "off") (cacheDirOverride? : Option System.FilePath := none) :
-    IO (Option (String × DeclCacheStats)) := do
+def emitCachedModuleLLVM? (m : LNIR0.Module) (arch : TargetArch := TargetArch.hostDefault)
+    (ltoMode : String := "off") (cacheDirOverride? : Option System.FilePath := none)
+    (store : Bool := true) : IO (Option (LLVMModule × DeclCacheStats)) := do
   match arch with
   | .hostUnknown => return none
   | _ =>
@@ -841,7 +841,7 @@ def emitCachedModuleLLVMExtAttr? (m : LNIR0.Module) (arch : TargetArch := Target
           let some (freshFn, freshExts, singleMod) :=
               renderSingleDeclLLVMModule? arch localSigs m.externSigs d
             | return none
-          if !disabled then
+          if !disabled && store then
             try writeFileAtomic path (PP.ppModule singleMod) catch _ => pure ()
           pure (freshFn, freshExts)
       fns := fns ++ [fn]
@@ -863,8 +863,14 @@ def emitCachedModuleLLVMExtAttr? (m : LNIR0.Module) (arch : TargetArch := Target
       fns := fns
     }
     let some verified := verifyModuleRoundtrip assembled | return none
-    let some annotated := LeanNative.Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch verified | return none
-    return some (PP.ppModule annotated, stats)
+    return some (verified, stats)
+
+def emitCachedModuleLLVMExtAttr? (m : LNIR0.Module) (arch : TargetArch := TargetArch.hostDefault)
+    (ltoMode : String := "off") (cacheDirOverride? : Option System.FilePath := none) :
+    IO (Option (String × DeclCacheStats)) := do
+  let some (ll, stats) ← emitCachedModuleLLVM? m arch ltoMode cacheDirOverride? | return none
+  let some annotated := LeanNative.Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch ll | return none
+  return some (PP.ppModule annotated, stats)
 
 /-! ## 6. Zero-Trust G10 `Schedule` Certificate CAS (`/v1/cas/certs/{key}`) -/
 
