@@ -18,6 +18,7 @@ import LeanNative.Driver.BackendMode
 import LeanNative.Driver.ArtifactCache
 import LeanNative.Dataflow.Extract
 import LeanNative.Dataflow.Lower
+import LeanNative.Driver.AlgoRules
 
 /-!
 # Native & Hybrid Object-Linking Executable Builder (`LeanNative.Driver.BuildExe`)
@@ -347,9 +348,10 @@ def withImportedOlean {α : Type} (modName : Lean.Name)
     act pkgPfx pkg? modData.imports
   ).toIO ctx { env := env }
 
-/-- Elaborate `filePath` and execute `act` inside `CoreM`. -/
-def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `Main)
-    (act : Lean.CoreM α) : IO α := do
+/-- Elaborate `filePath` and execute `act` inside `CoreM`. `act` gets the C text of the algorithm rules
+    (`LEAN_NATIVE_E1=1`), empty by default. -/
+def withRewrittenFile {α : Type} (filePath : String) (modName : Lean.Name := `Main)
+    (act : String → Lean.CoreM α) : IO α := do
   let sysroot ← resolveLeanSysroot
   let extra ← oleanSearchDirs
   Lean.initSearchPath sysroot extra
@@ -357,10 +359,17 @@ def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `
   unsafe Lean.enableInitializersExecution
   let src ← IO.FS.readFile filePath
   let opts : Lean.Options := {}
-  let some env ← Lean.Elab.runFrontend src opts filePath modName
-    | throw <| IO.userError s!"[lean-native] elaboration failed for {filePath}"
+  let failed := IO.userError s!"[lean-native] elaboration failed for {filePath}"
+  let (env?, extraC) ← match ← AlgoRules.Config.fromEnv? with
+    | some cfg => AlgoRules.elaborate cfg src filePath modName
+    | none => pure (← Lean.Elab.runFrontend src opts filePath modName, "")
+  let some env := env? | throw failed
   let ctx : Lean.Core.Context := { fileName := filePath, fileMap := src.toFileMap, options := opts }
-  Prod.fst <$> act.toIO ctx { env := env }
+  Prod.fst <$> (act extraC).toIO ctx { env := env }
+
+/-- Elaborate `filePath` and execute `act` inside `CoreM`. -/
+def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `Main)
+    (act : Lean.CoreM α) : IO α := withRewrittenFile filePath modName fun _ => act
 
 /-- Net `{` (`+1`) minus `}` (`-1`) count on one C source line, ignoring braces inside `"..."` or `'...'`. -/
 def braceDeltaOfCLine (line : String) : Int :=
@@ -696,13 +705,13 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         enableDataflow cands
       return (closedMod, recp, cOut))
     fun effectiveSrcPath =>
-      withElaboratedFile effectiveSrcPath `Main do
+      withRewrittenFile effectiveSrcPath `Main fun extraC => do
         if mode == .lnir then
           let env ← Lean.getEnv
           if env.header.imports.any (fun imp => imp.module != `Init) then
             Lean.throwError "[lean-native] --backend=lnir standalone driver supports only Init imports"
         -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
-        let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
+        let cOut ← if mode == .lnir then pure "" else (· ++ extraC) <$> Lean.Compiler.LCNF.emitC `Main
         let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
         let env ← Lean.getEnv
         let cands := if enableDataflow then dataflowCandidates env "" else []
