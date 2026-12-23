@@ -445,10 +445,14 @@ def runMain (args : List String) : IO UInt32 := do
       let arch := TargetArch.hostDefault
       let enableDataflow := rest.contains "--enable-dataflow"
       let start ← IO.monoMsNow
+      let planRef ← IO.mkRef (none : Option (List LeanNative.Algorithm.Plan))
       let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
-        (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow)
+        (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p => planRef.set (some p))
       let (preLL?, cacheStats) ←
-        if nativeMod.decls.isEmpty then
+        if let some plan ← planRef.get then do
+          let some txt := emitPlan nativeMod arch plan stockC | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
+          pure (some txt, ({} : ArtifactCache.DeclCacheStats))
+        else if nativeMod.decls.isEmpty then
           pure (none, ({} : ArtifactCache.DeclCacheStats))
         else
           match ← ArtifactCache.emitCachedModuleLLVMExtAttr? nativeMod arch ltoMode with
