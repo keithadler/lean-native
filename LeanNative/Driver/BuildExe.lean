@@ -858,6 +858,8 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
   let cpuFlags : Array String := match ← IO.getEnv "LEAN_NATIVE_MARCH" with
     | some cpu => if cpu.isEmpty then #[] else #[s!"-march={cpu}"]
     | none => #[]
+  -- the runtime header checks tags and bounds of every array access unless NDEBUG is set
+  let cpuFlags := if (← IO.getEnv "LEAN_NATIVE_RULES") == some "1" then cpuFlags.push "-DNDEBUG" else cpuFlags
   let bundledIncFlags := bundledIncFlags ++ cpuFlags
   let libLeanDir := (sysroot / "lib" / "lean").toString
   let nonce ← IO.monoNanosNow

@@ -1,4 +1,5 @@
 import LeanNative.Rewrite.Divisors
+import LeanNative.Rewrite.Subarray
 /-! Library of proved program equations read by `LeanNative.Driver.RuleEngine`. One import per theorem file. -/
 
 namespace LeanNative.Rules

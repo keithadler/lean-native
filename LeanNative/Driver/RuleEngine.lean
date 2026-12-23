@@ -26,7 +26,8 @@ namespace LeanNative.Driver.RuleEngine
 
 /-- The table: one theorem per rule. -/
 def ruleTable : List Name := [
-  `LeanNative.Rules.Divisors.rule
+  `LeanNative.Rules.Divisors.rule,
+  `LeanNative.Rules.Subarray.rule
 ]
 
 def rulesModule : Name := `LeanNative.Rewrite.Rules
