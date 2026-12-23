@@ -62,3 +62,42 @@ sub("near7_else",H.replace("else best)\n  else best","else best)\n  else s"),C)
 sub("refuse1_implemented_by",'''def other (a : Array Int32) (_ : Nat) (_ best : Int64) : Int64 := best + a.size.toUInt64.toInt64
 @[implemented_by other]
 '''+H,C.replace("def solve","def solve"))
+# ---- buckets
+def bmain(vals,t="ByteArray"):
+    v="\n".join(f"  | {k} => {e}" for k,e in enumerate(vals))
+    mk="(ByteArray.mk ((Array.range n).map fun i => value kind s i.toUInt64))" if t=="ByteArray" else "((Array.range n).map fun i => value kind s i.toUInt64)"
+    return f'''def value (kind : Nat) (s i : UInt64) : UInt8 :=
+  match kind with
+{v}
+  | _ => {vals[0]}
+
+def main : IO Unit := do
+  for kind in List.range {len(vals)} do
+    for n in sizes ++ [2047, 2048, 2049, 4100, 20011] do
+      for s in [1, 2] do
+        let a : {t} := {mk}
+        IO.println s!"{{kind}} {{n}} {{s}} {{id (solve a)}}"'''
+bv=["(mix (s * 77 + i)).toUInt8","0","255","if rnd s i 40 == 0 then 42 else 100","i.toUInt8","(i / 4 % 3).toUInt8 + 250"]
+def buc(name,prog,**k): put("buckets",name,prog,bmain(bv,**k))
+CN='''def count (a : ByteArray) (b : UInt8) : UInt32 :=
+  a.size.fold (fun i h c => if a[i] == b then c + 1 else c) 0'''
+HI='''def solve (a : ByteArray) : Array UInt32 :=
+  (Array.range 256).map fun (b : Nat) => count a b.toUInt8'''
+buc("orig",CN+"\n\n"+HI)
+buc("variant1",'''/-- other names, argument order, key function, weight, start value and number of buckets -/
+def weigh (cls : Nat) (xs : ByteArray) : UInt32 :=
+  xs.size.fold (fun k _ acc => if (xs[k] >>> 4) ^^^ 3 == cls.toUInt8 then acc + 40000007 else acc) (cls.toUInt32 * 5 + 1)
+
+def solve (xs : ByteArray) : Array UInt32 := (Array.range 19).map fun c => weigh c xs''')
+buc("variant2",'''/-- no helper, buckets from an array of bytes -/
+def solve (d : ByteArray) : Array UInt32 :=
+  #[0, 7, 42, 100, 255, 7].map fun (c : UInt8) => d.size.fold (fun j _ t => if d[j] == c then t + 1 else t) 0''')
+buc("near1_not_equal",CN.replace("==","!=")+"\n\n"+HI)
+buc("near2_max",CN.replace("c + 1 else c","c + 1 else 0")+"\n\n"+HI)
+buc("near3_neighbour",CN.replace("a[i] == b","a[i] == b && i % 3 == 0")+"\n\n"+HI)
+buc("near4_prefix",CN.replace("a.size.fold (fun i h c","(a.size - 1).fold (fun i h c")+"\n\n"+HI)
+buc("near5_position",CN.replace("c + 1 else","c + i.toUInt32 else")+"\n\n"+HI)
+buc("near6_double",CN.replace("c + 1 else","c * 2 + 1 else")+"\n\n"+HI)
+buc("refuse1_implemented_by",'''def other (a : ByteArray) (b : UInt8) : UInt32 := a.size.toUInt32 + b.toUInt32
+@[implemented_by other]
+'''+CN+"\n\n"+HI)

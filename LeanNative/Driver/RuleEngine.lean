@@ -27,7 +27,8 @@ namespace LeanNative.Driver.RuleEngine
 /-- The table: one theorem per rule. -/
 def ruleTable : List Name := [
   `LeanNative.Rules.Divisors.rule,
-  `LeanNative.Rules.Subarray.rule
+  `LeanNative.Rules.Subarray.rule,
+  `LeanNative.Rules.Buckets.rule
 ]
 
 def rulesModule : Name := `LeanNative.Rewrite.Rules
@@ -144,6 +145,14 @@ def solveUnfold (m : MVarId) : MetaM Bool := do
   forallTelescopeReducing (← instantiateMVars (← m.getType)) fun xs t => do
     let some (_, lhs, rhs) := t.eq? | return false
     let lhs := (← instantiateMVars lhs).headBeta
+    -- the text is already in place, without a helper
+    let saved ← saveState
+    if ← matchTerm rhs lhs then
+      let pf ← mkEqRefl lhs
+      if ← isDefEq (← inferType pf) (← mkEq lhs (← instantiateMVars rhs)) then
+        m.assign (← mkLambdaFVars xs pf)
+        return true
+    saved.restore
     let .const c _ := lhs.getAppFn | return false
     let some eqn ← getUnfoldEqnFor? c (nonRec := true) | return false
     let eqnE ← mkConstWithFreshMVarLevels eqn
