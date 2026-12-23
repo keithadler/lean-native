@@ -1,3 +1,5 @@
+import Lean.Elab.PreDefinition.WF.Eqns
+import Lean.Elab.PreDefinition.Structural.Eqns
 import Lean
 import LeanNative.Par.Kernel
 
@@ -135,6 +137,103 @@ def fieldOf (env : Environment) (s proj : Name) : Option Nat := do
     | none => false
   data.findIdx? (fun f => s ++ f == proj)
 
+/-- A plain structure of at least two `UInt32` arrays and proofs; with one array it would be unboxed. -/
+def plainStruct (env : Environment) (s : Name) : Bool :=
+  let fields := getStructureFields env s
+  let arrays := fields.filter fun f => (env.find? (s ++ f)).any fun ci =>
+    ci.type.isForall && ci.type.bindingBody!.consumeMData == .app (.const ``Array [.zero]) (.const ``UInt32 [])
+  arrays.size ≥ 2 && fields.all fun f => arrays.contains f ||
+    (env.find? (s ++ f) matches some (.thmInfo _))
+
+def fv (n : Name) : Expr := .fvar ⟨n⟩
+
+/-- `a[j]` with the core `Array` instance. -/
+def isElem (e arr : Expr) (idx : Expr → Bool) : Bool :=
+  let (n, a) := headArgs e
+  n == ``GetElem.getElem && a.size == 8 && (headArgs a[4]!).1 == `Array.instGetElemNatLtSize &&
+    a[5]! == arr && idx a[6]!
+
+def isSucc (e i : Expr) : Bool :=
+  match asBin e with
+  | some (.add, .nat, x, y) => x == i && litOf y == some (.nat, 1)
+  | _ => false
+
+def isSizeOf (e arr : Expr) : Bool :=
+  let (n, a) := headArgs e
+  n == ``Array.size && a.size == 2 && a[1]! == arr
+
+/-- `LT.lt Nat instLTNat x (Array.size arr)`; returns `x`. -/
+def belowSize (e arr : Expr) : Option Expr := do
+  let (n, a) := headArgs e
+  guard (n == ``LT.lt && a.size == 4 && isC a[1]! ``instLTNat && isSizeOf a[3]! arr)
+  some a[2]!
+
+/-- The constructor of `s` has a field saying that array field `field` is sorted, adjacent form. -/
+def sortedField (env : Environment) (s field : Name) : Bool :=
+  let proof (t : Expr) : Bool :=
+    match t with
+    | .forallE _ dom (.forallE _ h body _) _ =>
+      let i := fv `_i
+      let h := h.instantiate1 i
+      let body := body.instantiateRev #[i, fv `_h]
+      let arr := fv field
+      let (n, a) := headArgs body
+      isC dom ``Nat && (belowSize h arr).any (isSucc · i) &&
+        n == ``LE.le && a.size == 4 && isC a[1]! ``instLEUInt32 &&
+        isElem a[2]! arr (· == i) && isElem a[3]! arr (isSucc · i)
+    | _ => false
+  let rec walk : Nat → Expr → Bool
+    | 0, _ => false
+    | k + 1, .forallE n t b _ => proof t || walk k (b.instantiate1 (fv n))
+    | _, _ => false
+  match env.find? (getStructureCtor env s).name with
+  | some ci => walk 16 ci.type
+  | none => false
+
+/-- The source of a recursive definition, as stored for its equation lemmas. -/
+def recValue (env : Environment) (n : Name) : Option Expr :=
+  ((Elab.WF.eqnInfoExt.find? env n).map (·.value)) <|>
+  ((Elab.Structural.eqnInfoExt.find? env n).map (·.value))
+
+/-- `n` searches forward from `i` for the first key `≥ q`, else the size. Positions of keys, q, i. -/
+def searchOf (env : Environment) (n : Name) : Option (Nat × Nat × Nat) := do
+  let _ ← userDefn env n
+  let .lam _ t0 (.lam _ t1 (.lam _ t2 body _) _) _ ← recValue env n | none
+  let tys := #[t0, t1, t2]
+  let k ← tys.findIdx? (· == .app (.const ``Array [.zero]) (.const ``UInt32 []))
+  let q ← tys.findIdx? (isC · ``UInt32)
+  let i ← tys.findIdx? (isC · ``Nat)
+  let vars := #[fv `_a0, fv `_a1, fv `_a2]
+  let body := body.instantiateRev vars
+  let (keys, key, idx) := (vars[k]!, vars[q]!, vars[i]!)
+  let (dn, d) := headArgs body
+  guard (dn == ``dite && d.size == 5 && belowSize d[1]! keys == some idx && (headArgs d[2]!).1 == ``Nat.decLt)
+  let .lam _ _ yes _ := d[3]! | none
+  let .lam _ _ no _ := d[4]! | none
+  let yes := yes.instantiate1 (fv `_h)
+  guard (isSizeOf no keys)
+  let (tn, t) := headArgs yes
+  guard (tn == ``ite && t.size == 5 && t[3]! == idx)
+  let (cn, c) := headArgs t[1]!
+  guard (c.size == 4 && isC c[1]! ``instLEUInt32)
+  let elem ← if cn == ``GE.ge && c[3]! == key then some c[2]!
+    else if cn == ``LE.le && c[2]! == key then some c[3]! else none
+  guard (isElem elem keys (· == idx))
+  let (xn, x) := headArgs t[2]!
+  guard (xn == ``UInt32.decLe && x == #[key, elem])
+  let (rn, r) := headArgs t[4]!
+  guard (rn == n && r.size == 3 && r[k]! == keys && r[q]! == key && isSucc r[i]! idx)
+  some (k, q, i)
+
+def sortedRef (env : Environment) (vars : List (FVarId × Bind)) (r : ArrRef) : Bool :=
+  let struct? := vars.findSome? fun (_, b) =>
+    match b with | .struct p s => if p == r.param then some s else none | _ => none
+  match r.field, struct? with
+  | some f, some s =>
+    let arrays := (getStructureFields env s).filter fun x => !(env.find? (s ++ x) matches some (.thmInfo _))
+    sortedField env s (arrays.getD f .anonymous)
+  | _, _ => false
+
 def arrayOf (e : Expr) : R ArrRef := do
   match e.consumeMData with
   | .fvar id =>
@@ -251,6 +350,18 @@ where
       let (b', tb) ← value b
       need (tb == t)
       return (.loop t cnt i acc z b', t)
+    if let some (k, q, i) := searchOf (← read) n then
+      need (a.size == 3 && litOf a[i]! == some (.nat, 0))
+      let r ← arrayOf a[k]!
+      need (!r.bytes)
+      let (key, tk) ← value a[q]!
+      need (tk == .u32)
+      let env ← read
+      let sorted := sortedRef env (← get).vars r
+      if sorted then return (.lowerBound r key, .nat)
+      let j ← fresh
+      let idx ← fresh
+      return (.letE j key (.find (.size r) idx (.cmp .le .u32 (.var .u32 j) (.read r .u32 (.var .nat idx) false))), .nat)
     userCall n a
   cond (p inst : Expr) : R Exp := do
     let (pn, pa) := headArgs p
@@ -519,7 +630,7 @@ def paramKind (env : Environment) (t : Expr) (i : Nat) : Option (PKind × Bind) 
   | .app (.const ``Array _) e =>
     if tyOf e == some .u32 then some (.array, .arr { param := i }) else none
   | .const s _ =>
-    if (env.getModuleIdxFor? s).isNone && isStructure env s then some (.struct, .struct i s) else none
+    if (env.getModuleIdxFor? s).isNone && isStructure env s && plainStruct env s then some (.struct, .struct i s) else none
   | _ => none
 
 partial def outer : Expr → Array PKind → R Plan
