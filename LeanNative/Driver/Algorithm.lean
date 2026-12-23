@@ -147,12 +147,74 @@ where search (mask : UInt64) : Nat → UInt64 → UInt64 → UInt64 → UInt64
       total := total + search mask r (cols ||| bit) ((up ||| bit) <<< {stride}) ((down ||| bit) >>> {stride})
     return total\n"⟩
 
+-- Exponentiate the affine map in the literal's ring, including k=0.
+private def power (k : Nat) (a b : UInt32) : UInt32 × UInt32 := Id.run do
+  let mut u := a
+  let mut v := b
+  let mut m : UInt32 := 1
+  let mut c : UInt32 := 0
+  for j in [0:k.log2+1] do
+    if k.testBit j then
+      m := m * u
+      c := c * u + v
+    v := v * u + v
+    u := u * u
+  return (m,c)
+
+private def trees (env : Environment) (n : Name) (body : Expr) : Option Rule := do
+  guard (body.isAppOfArity ``Nat.fold 4)
+  let k ← num body.getAppArgs[1]!
+  let .lam _ _ (.lam _ _ (.lam _ _ call _) _) _ := body.getAppArgs[2]! | none
+  let pass ← call.getAppFn.constName?
+  let .forallE _ inp out _ := (← env.find? n).type | none
+  let i ← inp.constName?
+  let o ← out.constName?
+  let .forallE _ ty _ _ := (← env.find? pass).type | none
+  let tree ← ty.constName?
+  let .inductInfo info ← env.find? tree | none
+  let [leaf,l,r] := info.ctors | none
+  let step := clean (← value env (pass ++ `_f))
+  let add ← step.find? (·.isAppOfArity ``HAdd.hAdd 6)
+  let mul := add.getAppArgs[4]!
+  guard (mul.isAppOfArity ``HMul.hMul 6)
+  let a ← num mul.appArg!
+  let b ← num add.appArg!
+  let emit (fn : String) (a b : Nat) (flip : Bool) :=
+    let (x,y) := if flip then ("r","l") else ("l","r")
+    let arms := String.join <| [l,r].map fun ctor =>
+      s!"  | {ctor} l r => {ctor} ({fn} {x}) ({fn} {y})\n"
+    s!"def {fn} : {tree} → {tree}\n  | {leaf} v => {leaf} (v * {a} + {b})\n" ++ arms
+  let pat := emit "ETwoPass" a b true ++
+    s!"def ETwoRoot (t : {i}) : {o} := Nat.fold {k} (fun _ _ t => ETwoPass t) t\n"
+  let (m,c) := power k a.toUInt32 b.toUInt32
+  return ⟨"mirror-power", pat, [(`ETwoRoot,n)] ++ workers `ETwoPass pass, fun dest _ =>
+    let fn := "ETwoMap" ++ dest
+    let rhs := if k == 0 then "t" else fn ++ " t"
+    emit fn m.toNat c.toNat (k % 2 == 1) ++ s!"def {dest} (t : {i}) : {o} := {rhs}\n"⟩
+
+-- A bit-plane counter. At most k bits of carry are live after 2^k-1 inputs.
+private def countPlanes (inputs : List String) : String := Id.run do
+  let mut code := ""
+  for j in [0:inputs.length.log2+1] do
+    code := code ++ s!"        let s{j} : UInt64 := 0\n"
+  for (x,k) in inputs.zipIdx do
+    code := code ++ s!"        let carry := {x}\n"
+    for j in [0:(k+1).log2] do
+      code := code ++ s!"        let next := s{j} &&& carry\n        let s{j} := s{j} ^^^ carry\n        let carry := next\n"
+    let high := (k+1).log2
+    code := code ++ s!"        let s{high} := s{high} ^^^ carry\n"
+  return code
+
+private def isCount (width k : Nat) : String :=
+  String.intercalate " &&& " <| (List.range width).map fun j =>
+    (if k.testBit j then "" else "~~~") ++ s!"s{j}"
+
 def rewrite (env : Environment) (src file : String) (mod : Name) : IO Environment := do
   for (n,_) in (Compiler.LCNF.impureExt.getState env).toList do
     unless n.getPrefix.isAnonymous do continue
     let some e := value env n | continue
     let .lam _ _ body _ := clean e | continue
-    let some r := scan env n body <|> walsh n body <|> queens env n body | continue
+    let some r := scan env n body <|> walsh n body <|> queens env n body <|> trees env n body | continue
     let some loc := declRangeExt.find? env n | continue
     let map := src.toFileMap
     let a := map.ofPosition loc.range.pos
