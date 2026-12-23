@@ -42,7 +42,8 @@ def parOk (m : Module) (f : String) (p : Plan) (W minN : Nat) : Bool :=
     (helperNames f).all (fun n => !m.externSigs.any (·.1 == n))
   | _, _ => false)
 
-def installPar (m : Module) (f : String) (p : Plan) (W minN : Nat) : Option Module := do
+/-- The module `installPar` checks. Apart from it, so a refusal can be named without calling `installPar`. -/
+def candidate (m : Module) (f : String) (p : Plan) (W minN : Nat) : Option Module := do
   let d ← m.decls.find? (·.name == f)
   let ns ← p.outer.needs
   let taken := m.decls.map (·.name) ++ m.externSigs.map (·.1) ++ m.constReads.map (·.1)
@@ -50,6 +51,11 @@ def installPar (m : Module) (f : String) (p : Plan) (W minN : Nat) : Option Modu
   let new ← expected m f p W minN
   let orig := if needsOrig p ns then [{ d with name := origName f }] else []
   some { m with decls := (m.decls.flatMap fun x => if x.name == f then new ++ orig else [x]) }
+
+def installPar (m : Module) (f : String) (p : Plan) (W minN : Nat) : Option Module := do
+  let m' ← candidate m f p W minN
+  guard (parOk m' f p W minN)
+  some m'
 
 /-! ## Thread functions -/
 

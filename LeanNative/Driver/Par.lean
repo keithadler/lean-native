@@ -66,8 +66,40 @@ def withFields (json outBin : String) (specs : List (String × Nat × Nat)) (ref
 
 def parallelPlans (env : Lean.Environment) : List (String × LeanNative.Par.Plan) :=
   let impure := (Lean.Compiler.LCNF.impureExt.getState env).toList.map (·.2.name)
-  impure.filterMap fun n =>
-    (LeanNative.Par.recognise env n).map fun p => (LCNFIngest.mangleDeclName "" n, p)
+  let found := impure.filterMap fun n =>
+    (LeanNative.Par.recognise env n).map fun p => (sourcePos n, LCNFIngest.mangleDeclName "" n, p)
+  (found.toArray.qsort fun a b => Prod.lexLt a.1 b.1).toList.map (·.2)
+where
+  /-- Line and column of the declaration; the compiler's declaration list is not in source order. -/
+  sourcePos (n : Lean.Name) : Nat × Nat :=
+    match Lean.declRangeExt.find? (level := .server) env n with
+    | some r => (r.range.pos.line, r.range.pos.column)
+    | none => (1000000000, 0)
+
+/-- The module has `[init]`, `[builtin_init]` or `initialize` actions. -/
+def hasStartup (env : Lean.Environment) : Bool :=
+  env.constants.map₂.toList.any fun (n, _) =>
+    Lean.isIOUnitInitFn env n || Lean.isIOUnitBuiltinInitFn env n ||
+      (Lean.getInitFnNameFor? env n).isSome || (Lean.getBuiltinInitFnNameFor? env n).isSome
+
+/-- Only the first loop in source order is compiled, unless `LEAN_NATIVE_DATAFLOW_ALL_LOOPS=1`. -/
+def installLoops (closed : LNIR0.Module) (plans : List (String × LeanNative.Par.Plan)) (W minN : Nat)
+    (all : Bool) : Except String (LNIR0.Module × List (String × LeanNative.Par.Plan)) := Id.run do
+  let mut m := closed
+  let mut specs : List (String × LeanNative.Par.Plan) := []
+  let mut why : Option String := none
+  for (f, p) in plans do
+    match LeanNative.Par.installPar m f p W minN with
+    | some m' =>
+      m := m'
+      specs := specs ++ [(f, p)]
+      if !all then break
+    | none =>
+      let reason := match LeanNative.Par.candidate m f p W minN with
+        | some c => if LeanNative.Par.parOk c f p W minN then "install" else "parOk"
+        | none => "install"
+      why := why <|> some reason
+  return if specs.isEmpty then .error (why.getD "install") else .ok (m, specs)
 
 /-- The linked file defines every parallel symbol and imports the thread functions. -/
 def parLinkOk (exe : String) (specs : List String) : IO Bool := do
@@ -95,7 +127,7 @@ abbrev Built := BackendReceipt × ArtifactCache.DeclCacheStats × String
 def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (ltoMode optFlag outBin : String)
     (W : Nat) (mutate : LNIR0.Module → LNIR0.Module) : IO (Except String Built) := do
   let minN := LeanNative.Par.minItems W
-  let (closed, recp, stockC, plans) ← withElaboratedFile srcPath `Main do
+  let (closed, recp, stockC, plans, startup) ← withElaboratedFile srcPath `Main do
     let cOut ← Lean.Compiler.LCNF.emitC `Main
     let (rawMod, fallbacks) ← ingestValidatedForMode srcPath mode true mutate
     let env ← Lean.getEnv
@@ -106,20 +138,13 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
       (dataflowCandidates env "")
     let cleared := withFlag closed marked fun n =>
       (rawMod.decls.find? (·.name == n)).any (·.recursive)
-    return (cleared, recp, cOut, plans)
+    return (cleared, recp, cOut, plans, hasStartup env)
   if plans.isEmpty then return .error "recognition"
-  let mut m := closed
-  let mut specs : List (String × LeanNative.Par.Plan) := []
-  let mut why := "install"
-  for (f, p) in plans do
-    match LeanNative.Par.installPar m f p W minN with
-    | none => why := "install"
-    | some m' =>
-      if LeanNative.Par.parOk m' f p W minN then
-        m := m'
-        specs := specs ++ [(f, p)]
-      else why := "parOk"
-  if specs.isEmpty then return .error why
+  if startup then return .error "startup"
+  let all := (← IO.getEnv "LEAN_NATIVE_DATAFLOW_ALL_LOOPS") == some "1"
+  let (m, specs) ← match installLoops closed plans W minN all with
+    | .ok r => pure r
+    | .error why => return .error why
   if (LeanNative.Par.lowerPar m specs W minN arch).isNone then return .error "lowerPar"
   let ops := LeanNative.Par.withOps m specs
   let some (ll, stats) ← ArtifactCache.emitCachedModuleLLVM? ops arch ltoMode none false
