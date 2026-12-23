@@ -445,16 +445,24 @@ def runMain (args : List String) : IO UInt32 := do
       let arch := TargetArch.hostDefault
       let enableDataflow := rest.contains "--enable-dataflow"
       let start ← IO.monoMsNow
-      let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
-        (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow)
-      let (preLL?, cacheStats) ←
-        if nativeMod.decls.isEmpty then
-          pure (none, ({} : ArtifactCache.DeclCacheStats))
-        else
-          match ← ArtifactCache.emitCachedModuleLLVMExtAttr? nativeMod arch ltoMode with
-          | some (txt, st) => pure (some txt, st)
-          | none => throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
-      let _ ← buildExecutableFromClassified nativeMod recp stockC outBin arch optFlag ltoMode preLL?
+      let build (useRules : Bool) := do
+        let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
+          (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (useRules := useRules)
+        let (preLL?, cacheStats) ←
+          if nativeMod.decls.isEmpty then
+            pure (none, ({} : ArtifactCache.DeclCacheStats))
+          else
+            match ← ArtifactCache.emitCachedModuleLLVMExtAttr? nativeMod arch ltoMode with
+            | some (txt, st) => pure (some txt, st)
+            | none => throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
+        let _ ← buildExecutableFromClassified nativeMod recp stockC outBin arch optFlag ltoMode preLL?
+        return (recp, cacheStats)
+      let withRules : IO _ := do
+        if (← IO.getEnv "LEAN_NATIVE_RULES") == some "1" then
+          try return ← build true
+          catch e => IO.eprintln s!"[lean-native] rules: build failed, building the original program: {(e.toString.take 2000)}"
+        build false
+      let (recp, cacheStats) ← withRules
       let targetDigest ← computeTargetDigest srcPath fromOlean?
       let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag enableDataflow
       let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp cacheStats stage4Out

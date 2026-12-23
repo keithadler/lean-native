@@ -23,6 +23,7 @@ lean_lib «LeanNative» where
     .submodules `LeanNative.Transform,
     .submodules `LeanNative.Backend,
     .submodules `LeanNative.Lint,
+    .submodules `LeanNative.Rewrite,
     .submodules `LeanNative.Driver
   ]
 
