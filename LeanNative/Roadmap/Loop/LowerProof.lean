@@ -550,11 +550,153 @@ theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct bo
   refine .instrs r1 (.ins (st' := st2) (fun rc ok => step_calloc ok st1 c.n op e1' hcall) ?_)
   exact run3 res (.ins (st' := st4) (fun rc ok => step_free ok st3 hp3.1 hp3.2 hfree) hr)
 
-/-- Statements without vectors and `while_`. -/
+/-- The jump back to a loop header: the registers of the phis are written again. -/
+theorem SRel.back {G : Geo} {pm : Nat → Operand} {vm vm' : VMap} {n m : Nat} {st st' : ExecState}
+    {s : St} (h : SRel G pm vm' m st s) (hvm : VBound n vm)
+    (hpb : ∀ {b k}, G.lay b = some k → Op n (pm b)) (hib : ∀ {j}, (G.inp j).size ≠ 0 → 2 * j < n)
+    {vs : List Var} (hs : ∀ v, v ∉ vs → vm' v = vm v) (hf : Frame n st st') (hm : st'.mem = st.mem) :
+    SRel G pm (vm.setRegs n vs) (n + vs.length)
+      (commitPhis st' (binds (fun v => evalOperand st (vm' v)) n vs)) s := by
+  have fc := hf.trans (commit_frame (fun v => evalOperand st (vm' v)) vs n st') (Nat.le_refl n)
+  have le := Nat.le_add_right n vs.length
+  refine ⟨setRegs_bound hvm vs (Nat.le_refl _), fun v => ?_, fun hb => ?_, fun hj => ?_, ?_⟩
+  · by_cases hv : v ∈ vs
+    · rw [commit_setRegs _ _ hv]; exact h.vr v
+    · rw [setRegs_notin hv, (hvm v).eval fc, ← hs v hv]; exact h.vr v
+  · exact ⟨(hpb hb).mono le, ((hpb hb).eval fc).trans (h.pb hb).2⟩
+  · exact ⟨Nat.lt_of_lt_of_le (hib hj) le, ((Op.reg _ (hib hj)).eval fc).trans (h.ib hj).2⟩
+  · rw [commit_mem, hm]; exact h.mi
+
+/-- The rounds of `while_`, entered at the header, after its phis. -/
+theorem while_ok {G : Geo} {pm : Nat → Operand} {vm : VMap} {fn : LLVMFn} {T : Terminator}
+    {body : Stmt} (ih : Correct body) (c : Exp .i1) (hG : G.OK) {l l0 n : Nat} {r : List Item}
+    {st0 : ExecState} {vs : List Var} (hvs : vs = body.assigned.eraseDups) (hl0 : l0 < l)
+    (hvm : VBound n vm) (hpb : ∀ {b k}, G.lay b = some k → Op n (pm b))
+    (hib : ∀ {j}, (G.inp j).size ≠ 0 → 2 * j < n) {vmH : VMap} (hvmH : vmH = vm.setRegs n vs)
+    {cc : ECode} (hcc : cc = lowerE vmH c (n + vs.length)) {cb : SCode}
+    (hcb : cb = lowerS body pm vmH cc.n (l + 3) (l + 1)) {hdr : List Item}
+    (hhdr : hdr = cc.is.map .ins ++ (.blk (.condBr cc.op (bn (l + 1)) (bn (l + 2))) (bn (l + 1)) []
+      :: (cb.items ++ (.blk (.br (bn l)) (bn (l + 2)) [] :: r))))
+    (here : Here fn T (.blk (.br (bn l)) (bn l)
+      (mkPhis vm cb.vm (bn l0) (bn cb.cur) n vs) :: hdr)) :
+    ∀ (N : Nat) (st : ExecState) (s : St), SRel G pm vmH (n + vs.length) st s → Frame n st0 st →
+      (whileLoop (fun t => truth (c.eval t.vars)) (body.exec G.inp) N s).ok = true →
+      (whileLoop (fun t => truth (c.eval t.vars)) (body.exec G.inp) N s).used ≤ G.R →
+      ∃ st', SRel G pm vmH cb.n st'
+          (whileLoop (fun t => truth (c.eval t.vars)) (body.exec G.inp) N s) ∧ Frame n st0 st' ∧
+        ∀ res, Runs G.A.oracle fn T r st' (l + 2) res → Runs G.A.oracle fn T hdr st l res := by
+  have hH : Target fn T l _ hdr := here.head
+  have here1 : Here fn T hdr := here.tail
+  rw [hhdr] at here1
+  have hB := here1.right.head
+  have hE := here1.right.tail.right.head
+  have hbody := here1.right.tail
+  have le0 := Nat.le_add_right n vs.length
+  have hbv : VBound (n + vs.length) vmH := by
+    rw [hvmH]; exact setRegs_bound hvm vs (Nat.le_refl _)
+  -- the end of the loop, when the test fails
+  have stop : ∀ (st : ExecState) (s : St), SRel G pm vmH (n + vs.length) st s → Frame n st0 st →
+      truth (c.eval s.vars) = false →
+      ∃ st', SRel G pm vmH cb.n st' s ∧ Frame n st0 st' ∧
+        ∀ res, Runs G.A.oracle fn T r st' (l + 2) res → Runs G.A.oracle fn T hdr st l res := by
+    intro st s hs hf hc
+    obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, _⟩ := lowerE_ok c hs.vb hs.vr
+    rw [← hcc] at r1 e1 le
+    have sb := lowerS_static body (pm := pm) (l + 3) (l + 1) (hbv.mono le)
+    rw [← hcb] at sb
+    refine ⟨jump st1 l [], hs.regs (st' := jump st1 l []) f1 m1 (Nat.le_trans le sb.hn),
+      (hf.trans f1 le0 : Frame n st0 st1), fun res hr => ?_⟩
+    rw [hhdr]
+    refine .instrs r1 (.condBr e1 (ph := []) (r := r) ?_ ?_)
+    · simp only [hc, Bool.false_eq_true, ite_false]; exact hE
+    · simp only [hc, Bool.false_eq_true, ite_false]; exact hr
+  intro N
+  induction N with
+  | zero =>
+    intro st s hs hf hok _
+    have hc : truth (c.eval s.vars) = false := by
+      have h := (Bool.and_eq_true_iff.mp hok).2
+      simpa using h
+    obtain ⟨st', h1, h2, h3⟩ := stop st s hs hf hc
+    exact ⟨st', h1.need _, h2, h3⟩
+  | succ N IH =>
+    intro st s hs hf hok hus
+    cases hc : truth (c.eval s.vars) with
+    | false =>
+      simp only [whileLoop, hc, Bool.false_eq_true, ite_false]
+      exact stop st s hs hf hc
+    | true =>
+      simp only [whileLoop, hc, ite_true] at hok hus ⊢
+      obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, _⟩ := lowerE_ok c hs.vb hs.vr
+      rw [← hcc] at r1 e1 le
+      have sb := lowerS_static body (pm := pm) (l + 3) (l + 1) (hbv.mono le)
+      rw [← hcb] at sb
+      have hlat := while_later (c := fun t => truth (c.eval t.vars)) (exec_later G.inp body) N
+        (body.exec G.inp s)
+      have hs2 := hs.regs (st' := jump st1 l []) f1 m1 le
+      obtain ⟨st3, hs3, f3, run3⟩ := ih hG hs2 (by omega : l + 1 < l + 3) (hlat.1 hok)
+        (Nat.le_trans hlat.2 hus) (by rw [← hcb]; exact hbody)
+      rw [← hcb] at hs3 run3
+      have hcur : l0 ≠ cb.cur := by
+        have h1 : cb.cur = l + 1 ∨ (l + 3 ≤ cb.cur ∧ cb.cur < cb.l) := sb.hcur
+        omega
+      have hj := jump_mk st3 (cur := cb.cur) (l := l0) (l' := cb.cur) vs n hvm sb.vb
+        (.inr ⟨rfl, hcur⟩)
+      simp only [Ne.symm hcur, ite_false] at hj
+      have hs5 := hs3.back (st' := { st3 with prevBlock := some (bn cb.cur) }) (n := n) (vs := vs)
+        hvm hpb hib (fun v hv => by
+          rw [sb.same v (fun h => hv (by rw [hvs, List.mem_eraseDups]; exact h)), hvmH,
+            setRegs_notin hv]) (fun _ _ => rfl) rfl
+      rw [← hvmH, ← hj] at hs5
+      have f5 : Frame n st0 (jump st3 cb.cur (mkPhis vm cb.vm (bn l0) (bn cb.cur) n vs)) := by
+        rw [hj]
+        exact ((hf.trans f1 le0).trans f3 (Nat.le_trans le0 le) : Frame n st0 st3).trans (b := st3)
+          (commit_frame _ vs n _) (Nat.le_refl _)
+      obtain ⟨st', h1, h2, h3⟩ := IH _ _ hs5 f5 hok hus
+      refine ⟨st', h1, h2, fun res hr => ?_⟩
+      have h4 := h3 res hr
+      rw [hhdr]
+      refine .instrs r1 (.condBr e1 (ph := [])
+        (r := cb.items ++ (.blk (.br (bn l)) (bn (l + 2)) [] :: r)) ?_ ?_)
+      · simp only [hc, ite_true]; exact hB
+      · simp only [hc, ite_true]; exact run3 res (.br hH h4)
+
+theorem correct_while (fuel : Exp .i64) (c : Exp .i1) {body : Stmt} (ih : Correct body) :
+    Correct (.while_ fuel c body) := by
+  intro G pm vm n l cur st s fn T r hG hs hl hok hus here
+  let vs := body.assigned.eraseDups
+  let vmH := vm.setRegs n vs
+  let cc := lowerE vmH c (n + vs.length)
+  let cb := lowerS body pm vmH cc.n (l + 3) (l + 1)
+  let hdr : List Item := cc.is.map .ins ++
+    (.blk (.condBr cc.op (bn (l + 1)) (bn (l + 2))) (bn (l + 1)) [] ::
+      (cb.items ++ (.blk (.br (bn l)) (bn (l + 2)) [] :: r)))
+  have hitems : (lowerS (.while_ fuel c body) pm vm n l cur).items ++ r =
+      .blk (.br (bn l)) (bn l) (mkPhis vm cb.vm (bn cur) (bn cb.cur) n vs) :: hdr := by
+    simp only [lowerS, List.append_assoc, List.cons_append, List.nil_append]; rfl
+  rw [hitems] at here
+  have hbv : VBound (n + vs.length) vmH := setRegs_bound hs.vb vs (Nat.le_refl _)
+  have le : n + vs.length ≤ cc.n := (lowerE_static c hbv).1
+  have sb := lowerS_static body (pm := pm) (l + 3) (l + 1) (hbv.mono le)
+  have hj := jump_mk st (cur := cur) (l := cur) (l' := cb.cur) vs n hs.vb sb.vb (.inl rfl)
+  simp only [ite_true] at hj
+  have hs1 := hs.back (st' := { st with prevBlock := some (bn cur) }) (n := n) (vs := vs) hs.vb
+    (fun hb => (hs.pb hb).1) (fun hj => (hs.ib hj).1) (fun _ _ => rfl) (fun _ _ => rfl) rfl
+  rw [← hj] at hs1
+  have f1 : Frame n st (jump st cur (mkPhis vm cb.vm (bn cur) (bn cb.cur) n vs)) := by
+    rw [hj]; exact commit_frame _ vs n _
+  obtain ⟨st', h1, h2, h3⟩ := while_ok ih c hG (vs := vs) rfl hl hs.vb (fun hb => (hs.pb hb).1)
+    (fun hj => (hs.ib hj).1) (vmH := vmH) rfl (cc := cc) rfl (cb := cb) rfl (hdr := hdr) rfl here
+    (fuel.eval s.vars).toNat _ s hs1 f1 hok hus
+  refine ⟨st', h1, h2, fun res hr => ?_⟩
+  rw [hitems]
+  exact .br here.head (h3 res hr)
+
+/-- Statements without vectors. -/
 def Stmt.plain : Stmt → Bool
   | .seq a b | .ite _ a b => a.plain && b.plain
-  | .for_ _ _ _ _ body | .alloc _ _ body => body.plain
-  | .while_ .. | .vset .. | .vload .. | .vstore .. | .lane .. => false
+  | .for_ _ _ _ _ body | .alloc _ _ body | .while_ _ _ body => body.plain
+  | .vset .. | .vload .. | .vstore .. | .lane .. => false
   | _ => true
 
 /-- The lowering of statements is correct. -/
@@ -569,5 +711,6 @@ theorem lowerS_ok : ∀ s : Stmt, s.plain = true → Correct s
     correct_ite c (lowerS_ok a h.1) (lowerS_ok b h.2)
   | .for_ x lo hi step body, h => correct_for x lo hi step (lowerS_ok body h)
   | .alloc b size body, h => correct_alloc b size (lowerS_ok body h)
+  | .while_ fuel c body, h => correct_while fuel c (lowerS_ok body h)
 
 end LeanNative.Loop

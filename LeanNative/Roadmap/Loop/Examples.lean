@@ -122,9 +122,19 @@ theorem prefixInto_call : ∃ F m',
       obtain rfl := List.mem_singleton.mp h
       unfold In; decide⟩)
 
-/-- The meanings are the intended numbers. -/
+/-! ## F: `while_` and `popcount` -/
+
+theorem gcdBits_exec : ∃ F v m',
+    Returns bump {} (gcdBits.denote [.word .i64 1155, .word .i64 1470]) v m' ∧ ∀ f, F ≤ f →
+      execFn (lowerModule gcdBits) (lower gcdBits) [.bits .i64 1155, .bits .i64 1470] f
+        bump.oracle = .returned (some v) :=
+  lower_exec bump gcdBits (by decide) (.word .i64 1155 (.word .i64 1470 .nil)) (by decide +kernel)
+    (bump_room (by decide +kernel))
+
+/-- The meanings are the intended numbers: the gcd is 105 = 0b1101001. -/
 theorem values : maxSubarray.denote [.bytes threeWords] = .word .i64 5 ∧
     sumSquares.denote [.word .i64 5] = .word .i64 30 ∧
+    gcdBits.denote [.word .i64 1155, .word .i64 1470] = .word .i64 4 ∧
     windowSums.denote [.bytes threeWords, .word .i64 2] =
       .buf ⟨#[254, 255, 255, 255, 255, 255, 255, 255, 252, 255, 255, 255, 255, 255, 255, 255]⟩ := by
   decide +kernel

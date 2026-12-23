@@ -106,4 +106,13 @@ def prefixInto : K where
     .store .i64 0 (.bin .shl (v64 1) (c64 3)) (v64 3)])
   out := .into (v64 0 + c64 8)
 
+/-- Set bits of the greatest common divisor, by Euclid's algorithm. The second number falls in every
+round, so it is itself fuel enough. -/
+def gcdBits : K where
+  name := "k1_gcd_bits"
+  params := [.word .i64, .word .i64]
+  body := .while_ (v64 1) (.cmp .ne (v64 1) (c64 0)) (block [
+    .set .i64 2 (.bin .urem (v64 0) (v64 1)), .set .i64 0 (v64 1), .set .i64 1 (v64 2)])
+  out := .word .i64 (.popcount (v64 0))
+
 end LeanNative.Loop.Demo
