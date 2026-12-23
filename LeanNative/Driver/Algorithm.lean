@@ -1,5 +1,6 @@
 import Lean
-import LeanNative.Driver.Packed
+import LeanNative.Driver.KRules
+import LeanNative.Driver.KLower
 
 namespace LeanNative.Algorithm
 open Lean
@@ -30,22 +31,33 @@ private def num (e : Expr) : Option Nat := do
 
 -- Reify a first-order, total map over one array read. Exclude arbitrary
 -- calls (in particular tracing, partial functions and external primitives).
-private partial def element (e : Expr) (x : String) (asC := false) : Option String := do
+private partial def element (e : Expr) (x : String) : Option String := do
   if e.isAppOf ``GetElem.getElem then return x
-  if let some k := num e then return if asC then s!"{k.toUInt32}u" else toString k
+  if let some k := num e then return toString k
   let some op := [( ``HAdd.hAdd, "+"), (``HSub.hSub, "-"), (``HMul.hMul, "*"),
     (``HXor.hXor, "^^^")].lookup (← e.getAppFn.constName?) | none
   guard (e.getAppNumArgs == 6)
-  return s!"({← element e.getAppArgs[4]! x asC} {op} {← element e.appArg! x asC})"
+  return s!"({← element e.getAppArgs[4]! x} {op} {← element e.appArg! x})"
+
+private partial def reify (e : Expr) : Option (K.E .d → K.E .d) := do
+  if e.isAppOf ``GetElem.getElem then return id
+  if let some k := num e then return fun _ => .lit k
+  let op ← [( ``HAdd.hAdd, K.Op.add), (``HSub.hSub, .sub), (``HMul.hMul, .mul),
+    (``HXor.hXor, .xor)].lookup (← e.getAppFn.constName?)
+  guard (e.getAppNumArgs == 6)
+  let l ← reify e.getAppArgs[4]!
+  let r ← reify e.appArg!
+  return fun x => .bin op (l x) (r x)
 
 structure Rule where
   tag : String
   pattern : String
   names : List (Name × Name)
   generate : String → String → String
-  lower : Option (String → String → String × String) := none
+  kernel : Option K.Program := none
 
-initialize emitted : EnvExtension String ← registerEnvExtension (pure "")
+abbrev Plan := String × String × K.Program
+initialize emitted : EnvExtension (Option Plan) ← registerEnvExtension (pure none)
 
 private def scan (env : Environment) (n : Name) (body : Expr) : Option Rule := do
   guard (body.isAppOfArity ``Nat.fold 4)
@@ -65,7 +77,7 @@ private def scan (env : Environment) (n : Name) (body : Expr) : Option Rule := d
 def ETwoRoot (a : Array Int32) : Int64 :=
   a.size.fold (fun i _ b => ETwoInner a i 0 b) {init}\n"
   let m ← element (clean wide.appArg!) "a[i]"
-  let word := (← element (clean wide.appArg!) "x" true).replace "^^^" "^"
+  let word ← element (clean wide.appArg!) "x"
   guard (word.contains "x")
   return ⟨"suffix-max", p, [(`ETwoRoot,n), (`ETwoInner,worker), (`ETwoInner._unary,recName)], fun dest old =>
     s!"def {dest} (a : Array Int32) : Int64 :=
@@ -74,11 +86,7 @@ where loop (i : Nat) (ending best : Int64) : Int64 :=
   if h : i < a.size then
     let t := ending + Int32.toInt64 ({m})
     loop (i + 1) (if t > 0 then t else 0) (if t > best then t else best)
-  else best\n", some fun dest old =>
-    (s!"@[extern \"e2_apply\"] def ETwoOwned (a : @& Array Int32) : Int64 := {old} a
-def {dest} (a : Array Int32) : Int64 :=
-  if a.size > 4294967295 || a.usize.toNat != a.size then {old} a else ETwoOwned a\n",
-      Packed.scan word init)⟩
+  else best\n", none⟩
 
 private def walsh (n : Name) (body : Expr) : Option Rule := do
   guard (body.isAppOfArity ``Nat.fold 4)
@@ -97,30 +105,12 @@ def ETwoRoot (a : Array UInt32) : Array UInt32 :=
   a.size.fold (fun i _ out => out.push (a.size.fold (fun j _ acc =>
     if ETwoParity (i.toUInt64 &&& j.toUInt64) then acc - {term} else acc + {term}) {bias}))
     (Array.emptyWithCapacity a.size)\n"
-  let x ← element sign.appArg!.appArg! "x"
-  let word := (← element sign.appArg!.appArg! "x" true).replace "^^^" "^"
-  let start := if x == "x" then "a" else s!"a.map (fun x => {x})"
-  let finish := if bias == 0 then "v" else s!"v.map (fun x => x + {bias})"
+  let word ← reify sign.appArg!.appArg!
   return ⟨"parity-fold", pat, [(`ETwoRoot,n), (`ETwoParity,parity)], fun dest old =>
-    s!"def {dest} (a : Array UInt32) : Array UInt32 :=
-  let n := a.size
-  if n == 0 || n > 18446744073709551615 || n &&& (n - 1) != 0 then {old} a else Id.run do
-    let mut v := {start}
-    for level in [0:n.log2] do
-      let half := 1 <<< level
-      for block in [0:n >>> (level + 1)] do
-        let base := block <<< (level + 1)
-        for i in [base:base+half] do
-          let j := i + half
-          let u := v[i]!
-          let w := v[j]!
-          v := v.set! i (u + w)
-          v := v.set! j (u - w)
-    return {finish}\n", some fun dest old =>
-    (s!"@[extern \"e2_apply\"] def ETwoOwned (a : Array UInt32) : Array UInt32 := {old} a
-def {dest} (a : Array UInt32) : Array UInt32 :=
-  if a.usize.toNat != a.size || a.size > 18446744073709551615 / 4 || 2^a.size.log2 != a.size then {old} a else ETwoOwned a\n",
-        Packed.butterfly word bias)⟩
+    s!"@[noinline] def {dest} (a : Array UInt32) : Array UInt32 :=
+  let out := {old} a
+  if a.size == 1 then a.set! 0 out[0]! else out\n",
+    some (K.spectrum word bias)⟩
 
 private def workers (p n : Name) := [(p,n),(p ++ `_f,n ++ `_f)]
 
@@ -160,10 +150,7 @@ where search (mask : UInt64) : Nat → UInt64 → UInt64 → UInt64 → UInt64
       let bit := free &&& (0 - free)
       free := free ^^^ bit
       total := total + search mask r (cols ||| bit) ((up ||| bit) <<< {stride}) ((down ||| bit) >>> {stride})
-    return total\n", some fun dest old =>
-    (s!"@[extern \"e2_apply\"] def ETwoOwned (n : UInt32) : UInt64 := {old} n
-def {dest} (n : {i}) : {o} := if n > 32 then {old} n else ETwoOwned n\n",
-      Packed.search stride leaf)⟩
+    return total\n", none⟩
 
 -- Exponentiate the affine map in the literal's ring, including k=0.
 private def power (k : Nat) (a b : UInt32) : UInt32 × UInt32 := Id.run do
@@ -210,9 +197,7 @@ private def trees (env : Environment) (n : Name) (body : Expr) : Option Rule := 
   return ⟨"mirror-power", pat, [(`ETwoRoot,n)] ++ workers `ETwoPass pass, fun dest _ =>
     let fn := "ETwoMap" ++ dest
     let rhs := if k == 0 then "t" else fn ++ " t"
-    emit fn m.toNat c.toNat (k % 2 == 1) ++ s!"def {dest} (t : {i}) : {o} := {rhs}\n", some fun dest old =>
-    (s!"@[extern \"e2_apply\"] def ETwoOwned (t : {i}) : {o} := {old} t
-def {dest} (t : {i}) : {o} := ETwoOwned t\n", Packed.tree m c (k % 2 == 1))⟩
+    emit fn m.toNat c.toNat (k % 2 == 1) ++ s!"def {dest} (t : {i}) : {o} := {rhs}\n", none⟩
 
 -- A bit-plane counter. At most k bits of carry are live after 2^k-1 inputs.
 private def countPlanes (inputs : List String) : String := Id.run do
@@ -291,13 +276,7 @@ def ETwoRoot (n : Nat) (g : ByteArray) : ByteArray := Nat.fold {k} (fun _ _ g =>
   for word in v do
     for bit in [0:64] do
       result := result.push ((word >>> bit.toUInt64).toUInt8 &&& 1)
-  return result\n", some fun dest old =>
-    (s!"@[extern \"e2_binary\"] def ETwoBinary (g : @& ByteArray) : Bool := g.data.all (· ≤ 1)
-@[extern \"e2_apply\"] def ETwoOwned (n : USize) (g : ByteArray) : ByteArray := {old} n.toNat g
-def {dest} (n : Nat) (g : ByteArray) : ByteArray :=
-  if n == 0 || n % 64 != 0 || g.size != n*n || g.usize.toNat != g.size || n.toUSize.toNat != n then {old} n g
-  else if ETwoBinary g then ETwoOwned n.toUSize g else {old} n g\n",
-      Packed.stencil k neighbors a b)⟩
+  return result\n", none⟩
 
 def rewrite (env : Environment) (src file : String) (mod : Name) : IO Environment := do
   for (n,_) in (Compiler.LCNF.impureExt.getState env).toList do
@@ -316,16 +295,15 @@ def rewrite (env : Environment) (src file : String) (mod : Name) : IO Environmen
     let (pat,msgs) ← Elab.process r.pattern env {}
     if msgs.hasErrors || !same env pat r.names then continue
     let old := "ETwoFallback" ++ n.toString
-    let usePacked := System.Platform.numBits == 64 && (← IO.getEnv "LEAN_NATIVE_E2_LEAN_ONLY") != some "1"
-    let (generated,c) := match if usePacked then r.lower else none with
-      | some lower => lower n.toString old
-      | none => (r.generate n.toString old, "")
-    let code := String.Pos.Raw.extract src 0 start ++ old ++ stop.extract src b ++ "\n" ++
+    let some k := r.kernel | continue
+    unless System.Platform.numBits == 64 do continue
+    let generated := r.generate n.toString old
+    let code := String.Pos.Raw.extract src 0 a ++ "@[noinline] def " ++ old ++ stop.extract src b ++ "\n" ++
       generated ++ b.extract src src.rawEndPos
     unsafe Lean.enableInitializersExecution
     if let some env' ← Elab.runFrontend code {} file mod then
       IO.eprintln s!"[E2] {r.tag} {n}"
-      return emitted.setState env' c
+      return emitted.setState env' (some (n.mangle "l_", (Name.mkSimple old).mangle "l_", k))
   return env
 
 end LeanNative.Algorithm

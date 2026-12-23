@@ -543,7 +543,8 @@ before backend classification and are not `proved` / `compiled`. -/
 def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     (initFallbacks : List (String × String)) (mode : BackendMode)
     (arch : TargetArch := .x86_64) (ltoMode : String := "off")
-    (enableDataflow : Bool := false) (dataflowCands : List (String × Lean.Expr) := []) :
+    (enableDataflow : Bool := false) (dataflowCands : List (String × Lean.Expr) := [])
+    (protectedSym : Option String := none) :
     IO (LNIR0.Module × BackendReceipt) := do
   let (rawMod, dfStats) :=
     if enableDataflow && mode != .lakeLlvm then wireCheckedDataflowModule rawMod dataflowCands
@@ -593,7 +594,9 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     let recp := { recp0 with enableDataflow := enableDataflow, dataflowRewritten := dfStats.rewritten, dataflowFallback := dfStats.fallback }
     return (pureMod, recp)
   | .hybrid =>
-    let optMod := optimizeModuleCore rawMod
+    let (keep,rest) := rawMod.decls.partition fun d => protectedSym == some d.name
+    let opt := optimizeModuleCore { rawMod with decls := rest }
+    let optMod := { opt with decls := keep ++ opt.decls }
     let (closedDecls, allFallbacks) :=
       closeNativeCone arch optMod.externSigs (fun m => (lowerModuleChecked m arch).isSome)
         (optMod.decls.length + 1) optMod.decls initFallbacks
@@ -687,7 +690,8 @@ def withIngestInput {α : Type} (filePath : String) (fromOlean? : Option Lean.Na
     every rejection throw (the CLI default). -/
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
     (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false)
-    (mutate : LNIR0.Module → LNIR0.Module := id) (enableDataflow : Bool := false) :
+    (mutate : LNIR0.Module → LNIR0.Module := id) (enableDataflow : Bool := false)
+    (onPlan : Algorithm.Plan → IO Unit := fun _ => pure ()) :
     IO (LNIR0.Module × BackendReceipt × String) :=
   withIngestInput filePath fromOlean?
     (fun validationStarted label targetMod => do
@@ -710,8 +714,34 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         let env ← Lean.getEnv
         let cands := if enableDataflow then dataflowCandidates env "" else []
         let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
-          enableDataflow cands
-        return (closedMod, recp, cOut ++ LeanNative.Algorithm.emitted.getState env)
+          enableDataflow cands ((Algorithm.emitted.getState env).map (·.1))
+        if let some plan := Algorithm.emitted.getState env then
+          onPlan plan
+          return (closedMod, { recp with provedDecls := recp.provedDecls.erase plan.1, fullyProvedClosure := false }, cOut)
+        return (closedMod, recp, cOut)
+
+def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plan : Algorithm.Plan) : Option String := do
+  let (sym,old,k) := plan
+  let d ← m.decls.find? (·.name == sym)
+  let slow ← m.decls.find? (·.name == old)
+  guard (d.params.map (·.ty) == slow.params.map (·.ty) && d.retTy == slow.retTy)
+  guard ((d.params.zip slow.params).all fun (p,q) => !p.borrow || q.borrow)
+  let ll ← lowerModuleChecked m arch
+  let fn ← ll.fns.find? (·.name == sym)
+  let owned := (fn.params.zip d.params).any fun (p,q) => p.ty == .ptr 0 && !q.borrow
+  let releaseSlow := (d.params.zip slow.params).any fun (p,q) => !p.borrow && q.borrow
+  let fast := K.lower k fn old owned releaseSlow
+  let ptr := Backend.LLVMAst.LLVMType.ptr 0
+  let deps : List Backend.LLVMAst.LLVMExtern := [
+    { name := "lean_native_rt_mk_empty_byte_array", retTy := ptr, paramTys := [ptr] },
+    { name := "lean_native_rt_mk_empty_array_with_capacity", retTy := ptr, paramTys := [ptr] },
+    { name := "lean_native_rt_dec_ref", retTy := .void, paramTys := [ptr] },
+    { name := "lean_native_rt_is_exclusive_obj", retTy := .int .i8, paramTys := [ptr] }]
+  let added := deps.filter fun e => !ll.externs.any (·.name == e.name)
+  let out ← Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
+    externs := ll.externs ++ added
+    fns := ll.fns.map fun f => if f.name == sym then fast else f }
+  return Backend.LLVMAst.PP.ppModule out
 
 /-- The `ingest-check` CLI gate: ingest `filePath` (or `--from-olean <modName>`, choosing the input
     through `withIngestInput` exactly as `classifyAndEmitSource` does) and run
@@ -887,9 +917,6 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         constReadWrappers nativeMod
       let initSym := extractModuleInitSym effectiveStockC
       IO.FS.writeFile stockCPath effectiveStockC
-      let packed := effectiveStockC.contains "/* E2 generated */"
-      if packed && (← IO.getEnv "LEAN_NATIVE_E2_DUMP") == some "1" then
-        IO.FS.writeFile (outBin ++ ".e2.c") effectiveStockC
       IO.FS.writeFile mainWrapperPath (
         "#include <lean/lean.h>\n" ++
         "extern void lean_initialize_runtime_module(void);\n" ++
@@ -923,13 +950,13 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         "}\n"
       )
       stockHasMain := (effectiveStockC.splitOn "\nint main(").length > 1 || effectiveStockC.startsWith "int main("
-      let extra := if packed then #["-march=native"] else #[]
-      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ extra ++ #[stockCPath, "-o", stockObj])
+      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", stockObj])
       if !stockHasMain then
         let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[mainWrapperPath, "-o", mainObj])
       linkInputs := if stockHasMain then #[stockObj] else #[mainObj, stockObj]
 
     let ltoFlags : Array String := if ltoMode == "thin" then #["-flto=thin"] else #[]
+    let ltoFlags := if (← IO.getEnv "LEAN_NATIVE_E2") == some "1" then ltoFlags.push "-march=native" else ltoFlags
 
     if !nativeMod.decls.isEmpty then
       let llText ← match preEmittedLLVM? with
