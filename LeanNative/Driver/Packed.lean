@@ -37,30 +37,37 @@ private def group (levels : Nat) : String := Id.run do
 def butterfly (expr : String) (bias : Nat) : String :=
   let load := "uint32_t x=lean_unbox_uint32(src[i]); wr(buf+4*i," ++ expr ++ ");"
   let save := s!"dst[i]=lean_box_uint32(rd(buf+4*i)+{bias.toUInt32}u);"
-  let stages := "size_t h=1;for(;h<=n/4;h*=4){\n" ++ group 2 ++ "}\nif(h<n){\n" ++ group 1 ++ "}\n"
+  let stages := "size_t h=1;if(n>=16){\n" ++ group 2 ++ "h=4;\n" ++ group 2 ++
+    "h=16;}for(;h<=n/4;h*=4){\n" ++ group 2 ++ "}\nif(h<n){\n" ++ group 1 ++ "}\n"
   header ++ word 4 ++ "lean_object *e2_apply(lean_object *input){\n" ++
     "size_t n=lean_array_size(input); lean_object **src=lean_array_cptr(input);\n" ++
     owned "buf" "4*n" ++ loop "i" "n" load ++ stages ++
-    "lean_object *result=lean_alloc_array(n,n); lean_object **dst=lean_array_cptr(result);\n" ++
+    "lean_object *result=input;if(!lean_is_exclusive(input)){result=lean_alloc_array(n,n);lean_dec_ref(input);} lean_object **dst=lean_array_cptr(result);\n" ++
     loop "i" "n" save ++ "lean_dec_ref(o_buf); return result;\n}\n"
 
 private def planes (inputs : List String) : String := Id.run do
   let mut code := ""
-  for j in [0:inputs.length.log2+1] do code := code ++ s!"uint64_t s{j}=0;\n"
-  for (x,k) in inputs.zipIdx do
-    code := code ++ "{ uint64_t carry=" ++ x ++ ";\n"
-    for j in [0:(k+1).log2] do
-      code := code ++ s!"uint64_t next{j}=s{j}&carry; s{j}^=carry; carry=next{j};\n"
-    code := code ++ s!"s{(k+1).log2}^=carry;" ++ "}\n"
+  let mut column := inputs
+  for j in [0:inputs.length.log2+1] do
+    let mut next := []
+    for k in [0:inputs.length] do
+      let a::b::rest := column | break
+      let c := rest.headD "0ULL"
+      let name := s!"p{j}_{k}"
+      code := code ++ s!"uint64_t {name}=({a})^({b})^({c}), c{name}=(({a})&({b}))|((({a})^({b}))&({c}));\n"
+      column := rest.drop 1 ++ [name]
+      next := next ++ ["c" ++ name]
+    code := code ++ s!"uint64_t s{j}={column.headD "0ULL"};\n"
+    column := next
   return code
 
 private def isCount (width k : Nat) :=
   String.intercalate " & " <| (List.range width).map fun j =>
     (if k.testBit j then "" else "~") ++ s!"s{j}"
 
-private def cell (neighbors : List String) (a b : Nat) (prev next : String) :=
+private def cell (neighbors : List String) (a b : Nat) (prev next : String) (single := false) :=
   let width := neighbors.length.log2+1
-  let load := fun y x => s!"rd(src+8*({y}+{x}))"
+  let load := fun y x => if single then s!"rd(src+8*(x+{y}))" else s!"rd(src+8*({y}+{x}))"
   let inputs := neighbors.map fun term => Id.run do
     let mut t := term
     for y in ["row", "above", "below"] do
@@ -70,20 +77,32 @@ private def cell (neighbors : List String) (a b : Nat) (prev next : String) :=
   planes inputs ++ s!"wr(dst+8*(row+x),({isCount width a}) | (({isCount width b}) & {load "row" "x"}));\n"
 
 def stencil (k : Nat) (neighbors : List String) (a b : Nat) : String :=
-  let check := loop "i" "lean_sarray_size(g)" "bad|=p[i];"
+  let check := "size_t limit=lean_sarray_size(g);" ++ loop "i" "limit" "bad|=p[i];"
   let vectors := "typedef unsigned char bytes64 __attribute__((ext_vector_type(64)));\ntypedef _Bool bits64 __attribute__((ext_vector_type(64)));\n"
   let pack := loop "i" "count" "bytes64 x; __builtin_memcpy(&x,p+64*i,64); bits64 m=__builtin_convertvector(x,bits64); wr(src+8*i,__builtin_bit_cast(uint64_t,m));"
   let unpack := loop "i" "count" "bits64 m=__builtin_bit_cast(bits64,rd(src+8*i)); bytes64 x=__builtin_convertvector(m,bytes64); __builtin_memcpy(out+64*i,&x,64);"
-  let row := "size_t row=y*w,above=(y?y-1:n-1)*w,below=(y+1==n?0:y+1)*w;\n" ++
-    "{size_t x=0;" ++ cell neighbors a b "(w-1)" "(w==1?0:1)" ++ "}\n" ++
-    loop "x" "w-1" (cell neighbors a b "(x-1)" "(x+1)") "1" ++
-    "if(w>1){size_t x=w-1;" ++ cell neighbors a b "(x-1)" "0" ++ "}\n"
-  let generation := loop "y" "n" row ++ "uint8_t *tmp=src;src=dst;dst=tmp;"
+  -- Materialize just the two wrap columns in a halo. This also removes the
+  -- w-2 remainder from the vector loop. For one word, vectorize down rows.
+  let row := "size_t row=y*pitch+1,above=(y?y-1:n-1)*pitch+1,below=(y+1==n?0:y+1)*pitch+1;\n" ++
+    loop "x" "w" (cell neighbors a b "(x-1)" "(x+1)") ++
+    "wr(dst+8*(row-1),rd(dst+8*(row+w-1)));wr(dst+8*(row+w),rd(dst+8*row));\n"
+  let swap := "uint8_t *tmp=src;src=dst;dst=tmp;"
+  let single := "size_t row=1,above=0,below=2;\n" ++ loop "x" "n" (cell neighbors a b "0" "0" true) ++
+    "wr(dst,rd(dst+8*n));wr(dst+8*(n+1),rd(dst+8));" ++ swap
+  let paddedPack := (pack.replace "count" "w").replace "p+64*i" "p+64*(y*w+i)" |>.replace "src+8*i" "src+8*(y*pitch+1+i)"
+  let paddedUnpack := (unpack.replace "count" "w").replace "out+64*i" "out+64*(y*w+i)" |>.replace "src+8*i" "src+8*(y*pitch+1+i)"
+  let packRows := loop "y" "n" (paddedPack ++ "wr(src+8*(y*pitch),rd(src+8*(y*pitch+w)));wr(src+8*(y*pitch+w+1),rd(src+8*(y*pitch+1)));\n")
+  let packSingle := (pack.replace "src+8*i" "src+8*(i+1)") ++ "wr(src,rd(src+8*n));wr(src+8*(n+1),rd(src+8));\n"
+  let output := "lean_object *o_out=g;if(!lean_is_exclusive(g)){o_out=lean_alloc_sarray(1,n*n,n*n);lean_dec_ref(g);}uint8_t *out=lean_sarray_cptr(o_out);\n"
   header ++ word 8 ++ vectors ++ "uint8_t e2_binary(lean_object *g){const uint8_t *p=lean_sarray_cptr(g); uint8_t bad=0;\n" ++
     check ++ "return bad<=1;}\nlean_object *e2_apply(size_t n,lean_object *g){\n" ++
     "size_t w=n/64,count=w*n;const uint8_t *p=lean_sarray_cptr(g);\n" ++
-    owned "src" "8*count" ++ owned "dst" "8*count" ++ pack ++ loop "t" (toString k) generation ++
-    owned "out" "n*n" ++ unpack ++ "lean_dec_ref(o_src);lean_dec_ref(o_dst);return o_out;}\n"
+    "size_t pitch=w+2,bytes=8*(w==1?n+2:n*pitch);" ++
+    owned "src" "bytes" ++ owned "dst" "bytes" ++
+    "if(w==1){" ++ packSingle ++ loop "t" (toString k) single ++ "}else{" ++ packRows ++
+    loop "t" (toString k) (loop "y" "n" row ++ swap) ++ "}\n" ++ output ++
+    "if(w==1){" ++ (unpack.replace "src+8*i" "src+8*(i+1)") ++ "}else{" ++ loop "y" "n" paddedUnpack ++ "}\n" ++
+    "lean_dec_ref(o_src);lean_dec_ref(o_dst);return o_out;}\n"
 
 -- Each lane scans a contiguous piece. For a possibly negative initial best,
 -- preserve the nonempty convention by seeding each lane with its first value.

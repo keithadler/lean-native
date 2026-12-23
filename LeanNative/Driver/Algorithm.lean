@@ -116,7 +116,7 @@ def ETwoRoot (a : Array UInt32) : Array UInt32 :=
           v := v.set! i (u + w)
           v := v.set! j (u - w)
     return {finish}\n", some fun dest old =>
-      (s!"@[extern \"e2_apply\"] def ETwoOwned (a : @& Array UInt32) : Array UInt32 := {old} a
+    (s!"@[extern \"e2_apply\"] def ETwoOwned (a : Array UInt32) : Array UInt32 := {old} a
 def {dest} (a : Array UInt32) : Array UInt32 :=
   if a.usize.toNat != a.size || a.size > 18446744073709551615 / 4 || 2^a.size.log2 != a.size then {old} a else ETwoOwned a\n",
         Packed.butterfly word bias)⟩
@@ -292,7 +292,7 @@ def ETwoRoot (n : Nat) (g : ByteArray) : ByteArray := Nat.fold {k} (fun _ _ g =>
       result := result.push ((word >>> bit.toUInt64).toUInt8 &&& 1)
   return result\n", some fun dest old =>
     (s!"@[extern \"e2_binary\"] def ETwoBinary (g : @& ByteArray) : Bool := g.data.all (· ≤ 1)
-@[extern \"e2_apply\"] def ETwoOwned (n : USize) (g : @& ByteArray) : ByteArray := {old} n.toNat g
+@[extern \"e2_apply\"] def ETwoOwned (n : USize) (g : ByteArray) : ByteArray := {old} n.toNat g
 def {dest} (n : Nat) (g : ByteArray) : ByteArray :=
   if n == 0 || n % 64 != 0 || g.size != n*n || g.usize.toNat != g.size || n.toUSize.toNat != n then {old} n g
   else if ETwoBinary g then ETwoOwned n.toUSize g else {old} n g\n",
