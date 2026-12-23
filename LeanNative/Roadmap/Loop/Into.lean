@@ -1,4 +1,4 @@
-import LeanNative.Roadmap.Loop.LowerProof
+import LeanNative.Roadmap.Loop.VecProof
 
 /-! # The caller's buffer: clearing it, and the scope it opens -/
 

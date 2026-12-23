@@ -231,7 +231,7 @@ theorem Runs.ret {O : Oracle} {fn : LLVMFn} {st : ExecState} {cur : Nat} {ty : L
 theorem lower_runs (A : Allocator) (k : K) {xs : List Arg} {vals : List LLVMVal} {m : ByteMem}
     (hm : WF m) (ha : ArgsRep m k.params xs vals) (hb : k.inBounds xs = true)
     (hr : A.Room (k.used xs) m) {st : ExecState} (hst : st.mem = m)
-    (ho : k.out.isInto = false) (hpl : k.body.plain = true) :
+    (ho : k.out.isInto = false) (hpl : k.body.check = true) :
     ∃ st' v m', bindArgs st (lower k).params vals = some st' ∧ Returns A m (k.denote xs) v m' ∧
       Runs A.oracle (lower k) (retT k) (lowerItems k).items st' 0 (.returned (some v) m') := by
   obtain ⟨name, params, body, out⟩ := k
@@ -331,7 +331,7 @@ theorem bindArgs_append {ps qs : List LLVMParam} {vs us : List LLVMVal} {st st' 
 theorem lower_into_runs (A : Allocator) (k : K) {xs : List Arg} {vals : List LLVMVal} {m : ByteMem}
     (hm : WF m) (ha : ArgsRep m k.params xs vals) (hb : k.inBounds xs = true)
     (hr : A.Room (k.used xs) m) {st : ExecState} (hst : st.mem = m) (ho : k.out.isInto = true)
-    {p : BitVec 64} (hl : Lent m xs vals p (k.outSize xs)) (hpl : k.body.plain = true) :
+    {p : BitVec 64} (hl : Lent m xs vals p (k.outSize xs)) (hpl : k.body.check = true) :
     ∃ st' m', bindArgs st (lower k).params (vals ++ [.ptr p, .bits .i64 (k.outSize xs)]) =
         some st' ∧ Fills m (k.denote xs) p (k.outSize xs) m' ∧
       Runs A.oracle (lower k) (retT k) (lowerItems k).items st' 0 (.returned (some (.ptr p)) m') := by
@@ -468,6 +468,9 @@ theorem intrinsic_none {g : GlobalSym} (h : reserved.contains g = false) (args :
   unfold intrinsicResult
   split <;> first | rfl | exact absurd rfl ‹_›
 
+theorem K.check_body {k : K} (h : k.check = true) : k.body.check = true := by
+  simp only [K.check, Bool.and_eq_true] at h; exact h.1.1
+
 /-- From the body of `lower k` to a call of it. -/
 theorem Runs.call {A : Allocator} {k : K} {M : LLVMModule} (hc : k.check = true) (hM : Hosts M k)
     {vals : List LLVMVal} {st st' : ExecState} {v : LLVMVal} {m' : ByteMem}
@@ -493,13 +496,12 @@ allocator that keeps the contract, whenever the run of `k` stays in bounds. For 
 theorem lower_correct (A : Allocator) (k : K) (M : LLVMModule) (hc : k.check = true)
     (hM : Hosts M k) {xs : List Arg} {vals : List LLVMVal} (st : ExecState) (hm : WF st.mem)
     (ha : ArgsRep st.mem k.params xs vals) (hb : k.inBounds xs = true)
-    (hr : A.Room (k.used xs) st.mem) (ho : k.out.isInto = false := by rfl)
-    (hpl : k.body.plain = true := by rfl) :
+    (hr : A.Room (k.used xs) st.mem) (ho : k.out.isInto = false := by rfl) :
     ∃ F v m', Returns A st.mem (k.denote xs) v m' ∧ ∀ f, F ≤ f → ∀ dst,
       runCallWith M f st (some dst) .ccc k.out.ty k.name vals A.oracle =
         .inr (bindReg { st with mem := m' } dst v) := by
   obtain ⟨st', v, m', h1, h2, h3⟩ := lower_runs A k hm ha hb hr
-    (st := { mem := st.mem, globals := st.globals }) rfl ho hpl
+    (st := { mem := st.mem, globals := st.globals }) rfl ho (K.check_body hc)
   obtain ⟨F, h⟩ := Runs.call hc hM h1 h3
   exact ⟨F, v, m', h2, h⟩
 
@@ -510,13 +512,13 @@ theorem lower_into_correct (A : Allocator) (k : K) (M : LLVMModule) (hc : k.chec
     (hM : Hosts M k) {xs : List Arg} {vals : List LLVMVal} (st : ExecState) (hm : WF st.mem)
     (ha : ArgsRep st.mem k.params xs vals) (hb : k.inBounds xs = true)
     (hr : A.Room (k.used xs) st.mem) (ho : k.out.isInto = true) {p : BitVec 64}
-    (hl : Lent st.mem xs vals p (k.outSize xs)) (hpl : k.body.plain = true := by rfl) :
+    (hl : Lent st.mem xs vals p (k.outSize xs)) :
     ∃ F m', Fills st.mem (k.denote xs) p (k.outSize xs) m' ∧ ∀ f, F ≤ f → ∀ dst,
       runCallWith M f st (some dst) .ccc k.out.ty k.name
         (vals ++ [.ptr p, .bits .i64 (k.outSize xs)]) A.oracle =
         .inr (bindReg { st with mem := m' } dst (.ptr p)) := by
   obtain ⟨st', m', h1, h2, h3⟩ := lower_into_runs A k hm ha hb hr
-    (st := { mem := st.mem, globals := st.globals }) rfl ho hl hpl
+    (st := { mem := st.mem, globals := st.globals }) rfl ho hl (K.check_body hc)
   obtain ⟨F, h⟩ := Runs.call hc hM h1 h3
   exact ⟨F, m', h2, h⟩
 
@@ -534,13 +536,12 @@ theorem lowerModule_hosts {k : K} (hc : k.check = true) : Hosts (lowerModule k) 
 /-- The same for a whole program: `execFn` on the module `lowerModule k`, in empty memory. -/
 theorem lower_exec (A : Allocator) (k : K) (hc : k.check = true) {xs : List Arg}
     {vals : List LLVMVal} (ha : ArgsRep {} k.params xs vals) (hb : k.inBounds xs = true)
-    (hr : A.Room (k.used xs) {}) (ho : k.out.isInto = false := by rfl)
-    (hpl : k.body.plain = true := by rfl) :
+    (hr : A.Room (k.used xs) {}) (ho : k.out.isInto = false := by rfl) :
     ∃ F v m', Returns A {} (k.denote xs) v m' ∧ ∀ f, F ≤ f →
       execFn (lowerModule k) (lower k) vals f A.oracle = .returned (some v) := by
   have hm : WF ({} : ByteMem) := ⟨fun _ h => (List.not_mem_nil h).elim, List.Pairwise.nil⟩
-  obtain ⟨st', v, m', h1, h2, h3⟩ := lower_runs A k hm ha hb hr 
-    (st := { mem := {}, globals := [] }) rfl ho hpl
+  obtain ⟨st', v, m', h1, h2, h3⟩ := lower_runs A k hm ha hb hr
+    (st := { mem := {}, globals := [] }) rfl ho (K.check_body hc)
   obtain ⟨entry, rest, h4, F, h5⟩ := h3.start
   refine ⟨F + 1, v, m', h2, fun f hf => ?_⟩
   obtain ⟨g, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩

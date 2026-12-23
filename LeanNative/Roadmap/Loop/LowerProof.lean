@@ -692,25 +692,4 @@ theorem correct_while (fuel : Exp .i64) (c : Exp .i1) {body : Stmt} (ih : Correc
   rw [hitems]
   exact .br here.head (h3 res hr)
 
-/-- Statements without vectors. -/
-def Stmt.plain : Stmt → Bool
-  | .seq a b | .ite _ a b => a.plain && b.plain
-  | .for_ _ _ _ _ body | .alloc _ _ body | .while_ _ _ body => body.plain
-  | .vset .. | .vload .. | .vstore .. | .lane .. => false
-  | _ => true
-
-/-- The lowering of statements is correct. -/
-theorem lowerS_ok : ∀ s : Stmt, s.plain = true → Correct s
-  | .skip, _ => correct_skip
-  | .seq a b, h => have h := Bool.and_eq_true_iff.mp h
-    correct_seq (lowerS_ok a h.1) (lowerS_ok b h.2)
-  | .set w x e, _ => correct_set w x e
-  | .load w x src off, _ => correct_load w x src off
-  | .store w b off e, _ => correct_store w b off e
-  | .ite c a b, h => have h := Bool.and_eq_true_iff.mp h
-    correct_ite c (lowerS_ok a h.1) (lowerS_ok b h.2)
-  | .for_ x lo hi step body, h => correct_for x lo hi step (lowerS_ok body h)
-  | .alloc b size body, h => correct_alloc b size (lowerS_ok body h)
-  | .while_ fuel c body, h => correct_while fuel c (lowerS_ok body h)
-
 end LeanNative.Loop

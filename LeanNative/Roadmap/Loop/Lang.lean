@@ -425,13 +425,16 @@ end K
 
 /-! ## The static checker -/
 
+/-- Numbers of lanes that are accepted: lane indices are 64-bit constants in the code. -/
+def laneCount (n : Nat) : Bool := n != 0 && decide (n < 2 ^ 32)
+
 /-- No vector without lanes, and shuffle masks in range. -/
 def VExp.check : {n : Nat} → {w : IntWidth} → VExp n w → Bool
-  | n, _, .splat _ | n, _, .var _ => n != 0
+  | n, _, .splat _ | n, _, .var _ => laneCount n
   | _, _, .bin _ a b => a.check && b.check
   | _, _, .sel _ a b t e => a.check && b.check && t.check && e.check
   | n, _, .shuffle (m := m) mask a b =>
-    n != 0 && mask.length == n && mask.all (· < 2 * m) && a.check && b.check
+    laneCount n && mask.length == n && mask.all (· < 2 * m) && a.check && b.check
 
 def Stmt.check : Stmt → Bool
   | .load w _ _ _ | .store w _ _ _ => w != .i1
