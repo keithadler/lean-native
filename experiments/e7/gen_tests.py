@@ -165,3 +165,52 @@ sea("near6_start",FG+"\n\n"+LB.replace("q 0","q 1"))
 sea("near7_index",FG.replace("then i else","then i + 1 else")+"\n\n"+LB)
 sea("refuse1_implemented_by",'''def other (keys : Array UInt32) (q : UInt32) (i : Nat) : Nat := keys.size + q.toNat + i
 '''+FG+"\nattribute [implemented_by other] firstGE\n\n"+LB)
+
+# ---- stages
+def smain2(t,vals):
+    v="\n".join(f"  | {k} => {e}" for k,e in enumerate(vals))
+    return f'''def value (kind : Nat) (s i : UInt64) : {t} :=
+  match kind with
+{v}
+  | _ => {vals[0]}
+
+def main : IO Unit := do
+  for kind in List.range {len(vals)} do
+    for n in sizes do
+      for s in [1, 2, 3] do
+        let a : Array {t} := (Array.range n).map fun i => value kind s i.toUInt64
+        IO.println s!"{{kind}} {{n}} {{s}} {{id (solve a)}}"'''
+u32=["(mix (s * 77 + i)).toUInt32","4294967295","0","(i % 8).toUInt32","if i % 2 == 0 then 4294967295 else 2147483648","1431655765 + (rnd s i 4).toUInt32"]
+def sta(name,prog,t="UInt32",vals=u32): put("stages",name,prog,smain2(t,vals))
+P='''def solve (a : Array UInt32) : UInt64 :=
+  (((a.map fun x => x * 3 + 1).filter fun (x : UInt32) => x &&& 5 != 0).map fun (x : UInt32) => x ^^^ (x >>> 7)).foldl
+    (fun acc x => acc + x.toUInt64) 0'''
+sta("orig",P)
+sta("variant1",'''/-- other names, constants and predicate, intermediate values bound with `let` -/
+def solve (input : Array UInt32) : UInt64 :=
+  let scaled := input.map fun v => v * 7 + 9
+  let kept := scaled.filter fun (v : UInt32) => v &&& 12 != 4 && v > 1000
+  let mixed := kept.map fun (v : UInt32) => v ^^^ (v <<< 3)
+  mixed.foldl (fun total v => total + v.toUInt64) 100''')
+sta("variant2",'''/-- other types, functions with a name, an operator that depends on the order -/
+def high (x : Int64) : UInt64 := x.toUInt64 >>> 5
+def step (h : UInt64) (x : UInt32) : UInt64 := (h ^^^ x.toUInt64) * 0x100000001b3
+def solve (a : Array Int64) : UInt64 :=
+  (((a.map high).filter fun x => decide (x > 1000)).map fun x => x.toUInt32).foldl step 0xcbf29ce484222325''',t="Int64",vals=["(mix (s * 77 + i)).toInt64","-1","9223372036854775807","-9223372036854775808","(rnd s i 70000).toInt64"])
+sta("near1_index",P.replace("a.map fun x => x * 3 + 1","a.mapIdx fun i x => x * 3 + i.toUInt32"))
+sta("near2_stop",P.replace("x.toUInt64) 0","x.toUInt64) 0 (stop := 5)"))
+sta("near3_right",P.replace(".foldl",".foldr").replace("fun acc x => acc +","fun x acc => 3 * acc +"))
+sta("near4_reverse",P.replace("x >>> 7)).foldl","x >>> 7)).reverse.foldl").replace("acc + x","3 * acc + x"))
+sta("near5_filter_range",'''def solve (a : Array UInt32) : UInt64 :=
+  (((a.map fun x => x * 3 + 1).filter (fun x => x &&& 5 != 0) 3).map fun (x : UInt32) => x ^^^ (x >>> 7)).foldl
+    (fun acc x => acc + x.toUInt64) 0''')
+sta("refuse1_implemented_by",'''def slow (x : UInt32) : UInt32 := x + 1
+@[implemented_by slow] def el (x : UInt32) : UInt32 := x * 3 + 1
+'''+P.replace("fun x => x * 3 + 1","el"))
+sta("refuse2_in_let",'''def slow (x : UInt32) : UInt32 := x + 1
+@[implemented_by slow] def el (x : UInt32) : UInt32 := x * 3 + 1
+def solve (a : Array UInt32) : UInt64 :=
+  let one := a.map el
+  let two := one.filter fun (x : UInt32) => x &&& 5 != 0
+  let three := two.map fun (x : UInt32) => x ^^^ (x >>> 7)
+  three.foldl (fun acc x => acc + x.toUInt64) 0''')

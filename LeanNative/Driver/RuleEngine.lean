@@ -29,7 +29,8 @@ def ruleTable : List Name := [
   `LeanNative.Rules.Divisors.rule,
   `LeanNative.Rules.Subarray.rule,
   `LeanNative.Rules.Buckets.rule,
-  `LeanNative.Rules.Search.rule
+  `LeanNative.Rules.Search.rule,
+  `LeanNative.Rules.Stages.rule
 ]
 
 def rulesModule : Name := `LeanNative.Rewrite.Rules
@@ -51,6 +52,9 @@ partial def expose (e : Expr) : MetaM Expr := do
   let e ← instantiateMVars e
   match e with
   | .mdata _ b => expose b
+  | .fvar x => match ← x.getValue? with
+    | some v => expose v
+    | none => return e
   | .letE _ _ v b _ => expose (b.instantiate1 v)
   | _ =>
     if e.isHeadBetaTarget then expose e.headBeta
@@ -270,6 +274,14 @@ structure Search where
   refusals : Array String := #[]
   matchNs : Nat := 0
 
+/-- Put the values of `let` variables into `e`, so that the check for overridden constants sees them. -/
+def letValues (e : Expr) : MetaM Expr :=
+  Meta.transform e (pre := fun e => do
+    let .fvar x := e | return .continue
+    match ← x.getValue? with
+    | some v => return .visit v
+    | none => return .continue)
+
 /-- Look for rule instances in `body` from the outside in and return `(new body, proof of body = new body)`.
 Guards stay with the term they belong to: `if guard then fast else term`. -/
 def rewriteBody (body : Expr) (st : IO.Ref Search) : MetaM (Option (Expr × Expr)) := do
@@ -281,7 +293,7 @@ def rewriteBody (body : Expr) (st : IO.Ref Search) : MetaM (Option (Expr × Expr
       | .miss => pure ()
       | .refused why => st.modify fun s => { s with refusals := s.refusals.push s!"{r}: {why}" }
       | .hit h =>
-        for c in ← programConsts e do
+        for c in ← programConsts (← letValues e) do
           if let some why ← overridden? c then
             st.modify fun s => { s with refusals := s.refusals.push s!"{r}: {why}" }
             return .continue
@@ -303,6 +315,21 @@ def rewriteBody (body : Expr) (st : IO.Ref Search) : MetaM (Option (Expr × Expr
   if (← st.get).hits.isEmpty then return none
   return some (r.expr, ← r.getProof)
 
+/-- The same below leading `let`s. The matcher sees their values (`expose`), so steps with names of their own match as
+well; a `let` whose variable is no longer used is dropped by the compiler. -/
+partial def rewriteSteps (body : Expr) (st : IO.Ref Search) : MetaM (Option (Expr × Expr)) := do
+  match body with
+  | .mdata _ b => rewriteSteps b st
+  | .letE n t v b _ =>
+    let v' ← rewriteBody v st
+    withLetDecl n t v fun x => do
+      let b := b.instantiate1 x
+      match v', ← rewriteSteps b st with
+      | none, none => return none
+      | none, some (new, pf) => return some (← mkLetFVars #[x] new (usedLetOnly := false), ← mkLetFVars #[x] pf (usedLetOnly := false))
+      | some _, _ => rewriteBody (← mkLetFVars #[x] b (usedLetOnly := false)) st
+  | _ => rewriteBody body st
+
 def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
 /-- Try to replace `f`. All changes to the environment are undone if anything fails. -/
@@ -318,7 +345,7 @@ def processDecl (f : Name) : CoreM Unit := do
   try
     let res ← Meta.MetaM.run' <| withOptions (fun o => o.setBool `linter.all false) do
       lambdaTelescope info.value fun xs body => do
-        let some (new, pf) ← rewriteBody body st | return none
+        let some (new, pf) ← rewriteSteps body st | return none
         let hits := (← st.get).hits
         if let some why ← overridden? f then
           say s!"not rewritten, {why}"; return none
