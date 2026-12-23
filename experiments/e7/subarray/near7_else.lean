@@ -31,7 +31,7 @@ def value (kind : Nat) (s i : UInt64) : Int32 :=
 
 def main : IO Unit := do
   for kind in List.range 8 do
-    for n in sizes do
+    for n in sizes ++ [2047, 2048, 2049, 4101, 8190, 8191, 8192, 8193, 8201, 10007] do
       for s in [1, 2, 3] do
         let a : Array Int32 := (Array.range n).map fun i => value kind s i.toUInt64
         IO.println s!"{kind} {n} {s} {id (solve a)}"

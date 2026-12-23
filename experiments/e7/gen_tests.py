@@ -24,7 +24,7 @@ def submain(t,vals,f="solve"):
 
 def main : IO Unit := do
   for kind in List.range {len(vals)} do
-    for n in sizes do
+    for n in sizes ++ [2047, 2048, 2049, 4101, 8190, 8191, 8192, 8193, 8201, 10007] do
       for s in [1, 2, 3] do
         let a : Array {t} := (Array.range n).map fun i => value kind s i.toUInt64
         IO.println s!"{{kind}} {{n}} {{s}} {{id ({f} a)}}"'''

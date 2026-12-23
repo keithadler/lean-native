@@ -2,7 +2,8 @@
 # Best sum of a contiguous part: all pairs of end points to one pass
 
 The naive form tries every start and every end. The fast form keeps the best sum that ends at the current element
-and takes eight elements at once when two sums over them show that nothing else can happen.
+and takes eight elements at once when two sums over them show that nothing else can happen; an array that fits in the
+cache is cut into eight parts that are summarised together.
 The equation needs that no partial sum wraps: the elements are below `2^35` in size (side condition, proved from the
 source) and there are at most `2^28` of them (tested at run time).
 -/
@@ -534,16 +535,407 @@ theorem blockLoop_eq (f : α → Int64) (a : Array α) (n : USize) (hn : n.toNat
       rw [ih _ _ _ (by omega) (by rw [e8]; exact hc'), e8]
     · rw [dite_eq_right h, kadaneLoop_eq]
 
-/-- The fast form. The size test succeeds on every real array. -/
+/-! ## Eight parts at a time
+
+Used for arrays that fit in the cache. The array is cut into eight parts of the same length. One loop goes through all of
+them, each with its own sum, best prefix, lowest start and best sum, so the eight elements of a step form one vector (the
+arguments are grouped by kind, the order in which clang looks for vectors). Then the parts are joined one by one, and the
+simple loop takes the remaining elements. -/
+
+@[inline] def smaller (b x : Int64) : Int64 := if x < b then x else b
+
+/-- What is known of a part: sum, best sum of a prefix, lowest prefix sum before the last element, best sum. -/
+structure Lane where
+  s : Int64
+  p : Int64
+  m : Int64
+  b : Int64
+
+def Lane.step (l : Lane) (x : Int64) : Lane :=
+  ⟨l.s + x, larger l.p (l.s + x), smaller l.m l.s, larger l.b (l.s + x - smaller l.m l.s)⟩
+
+/-- The part from `base` after `j` elements. -/
+def run (f : α → Int64) (a : Array α) (b0 : Int64) (base : Nat) : Nat → Lane
+  | 0 => ⟨0, 0, 0, b0⟩
+  | j + 1 => if h : base + j < a.size then (run f a b0 base j).step (f a[base + j]) else run f a b0 base j
+
+theorem part_idx {a : Array α} {n i m j : USize} (hn : n.toNat = a.size) (hm : i.toNat + 8 * m.toNat ≤ a.size)
+    (h : j < m) (k : Nat) (hk : k < 8) :
+    (i + USize.ofNat k * m + j).toNat = i.toNat + k * m.toNat + j.toNat ∧ i.toNat + k * m.toNat + j.toNat < a.size := by
+  have hj := USize.lt_iff_toNat_lt.mp h
+  have h1 : k * m.toNat ≤ 7 * m.toNat := Nat.mul_le_mul_right _ (by omega)
+  have hs := n.toNat_lt_size
+  unfold USize.size at hs
+  have hk' : (USize.ofNat k).toNat = k := by
+    rw [USize.toNat_ofNat']; exact Nat.mod_eq_of_lt (by rcases System.Platform.numBits_eq with e | e <;> rw [e] <;> omega)
+  have h2 : (USize.ofNat k * m).toNat = k * m.toNat := by
+    rw [USize.toNat_mul, hk']; exact Nat.mod_eq_of_lt (by omega)
+  have h3 : (i + USize.ofNat k * m).toNat = i.toNat + k * m.toNat := by
+    rw [USize.toNat_add, h2]; exact Nat.mod_eq_of_lt (by omega)
+  refine ⟨?_, by omega⟩
+  rw [USize.toNat_add, h3]; exact Nat.mod_eq_of_lt (by omega)
+
+theorem part_lt {a : Array α} {n i m j : USize} (hn : n.toNat = a.size) (hm : i.toNat + 8 * m.toNat ≤ a.size)
+    (h : j < m) (k : Nat) (hk : k < 8) : (i + USize.ofNat k * m + j).toNat < a.size := by
+  have := part_idx hn hm h k hk; omega
+
+@[specialize] def joinEnd (mx : Int64 → Int64 → Int64) (c s m : Int64) : Int64 := mx (c + s) (s - m)
+@[specialize] def joinBest (mx : Int64 → Int64 → Int64) (r b c p : Int64) : Int64 := mx (mx r b) (c + p)
+
+/-- Joins one part to what comes before it: `c` is the best sum ending here, `r` the best sum. The two values are functions
+of their own because Lean copies what follows a conditional. -/
+@[inline] def joinOne (s p m b : Int64) (next : Int64 → Int64 → Int64) (c r : Int64) : Int64 :=
+  next (joinEnd larger c s m) (joinBest larger r b c p)
+
+/-- Joins the parts to what comes before them. -/
+@[inline] def join (next : Int64 → Int64 → Int64) (c r : Int64)
+    (b0 b1 b2 b3 b4 b5 b6 b7 m0 m1 m2 m3 m4 m5 m6 m7 p0 p1 p2 p3 p4 p5 p6 p7 s0 s1 s2 s3 s4 s5 s6 s7 : Int64) : Int64 :=
+  joinOne s0 p0 m0 b0 (joinOne s1 p1 m1 b1 (joinOne s2 p2 m2 b2 (joinOne s3 p3 m3 b3 (
+    joinOne s4 p4 m4 b4 (joinOne s5 p5 m5 b5 (joinOne s6 p6 m6 b6 (joinOne s7 p7 m7 b7 next))))))) c r
+
+@[specialize] def parts (f : α → Int64) (a : Array α) (n : USize) (hn : n.toNat = a.size) (i m : USize)
+    (hm : i.toNat + 8 * m.toNat ≤ a.size) (next : Int64 → Int64 → Int64) (c r : Int64) (j : USize)
+    (b0 b1 b2 b3 b4 b5 b6 b7 m0 m1 m2 m3 m4 m5 m6 m7 p0 p1 p2 p3 p4 p5 p6 p7 s0 s1 s2 s3 s4 s5 s6 s7 : Int64) : Int64 :=
+  if h : j < m then
+    let x0 := f (a.uget (i + USize.ofNat 0 * m + j) (part_lt hn hm h 0 (by decide)))
+    let x1 := f (a.uget (i + USize.ofNat 1 * m + j) (part_lt hn hm h 1 (by decide)))
+    let x2 := f (a.uget (i + USize.ofNat 2 * m + j) (part_lt hn hm h 2 (by decide)))
+    let x3 := f (a.uget (i + USize.ofNat 3 * m + j) (part_lt hn hm h 3 (by decide)))
+    let x4 := f (a.uget (i + USize.ofNat 4 * m + j) (part_lt hn hm h 4 (by decide)))
+    let x5 := f (a.uget (i + USize.ofNat 5 * m + j) (part_lt hn hm h 5 (by decide)))
+    let x6 := f (a.uget (i + USize.ofNat 6 * m + j) (part_lt hn hm h 6 (by decide)))
+    let x7 := f (a.uget (i + USize.ofNat 7 * m + j) (part_lt hn hm h 7 (by decide)))
+    let m0 := smaller m0 s0
+    let m1 := smaller m1 s1
+    let m2 := smaller m2 s2
+    let m3 := smaller m3 s3
+    let m4 := smaller m4 s4
+    let m5 := smaller m5 s5
+    let m6 := smaller m6 s6
+    let m7 := smaller m7 s7
+    let s0 := s0 + x0
+    let s1 := s1 + x1
+    let s2 := s2 + x2
+    let s3 := s3 + x3
+    let s4 := s4 + x4
+    let s5 := s5 + x5
+    let s6 := s6 + x6
+    let s7 := s7 + x7
+    let p0 := larger p0 s0
+    let p1 := larger p1 s1
+    let p2 := larger p2 s2
+    let p3 := larger p3 s3
+    let p4 := larger p4 s4
+    let p5 := larger p5 s5
+    let p6 := larger p6 s6
+    let p7 := larger p7 s7
+    let b0 := larger b0 (s0 - m0)
+    let b1 := larger b1 (s1 - m1)
+    let b2 := larger b2 (s2 - m2)
+    let b3 := larger b3 (s3 - m3)
+    let b4 := larger b4 (s4 - m4)
+    let b5 := larger b5 (s5 - m5)
+    let b6 := larger b6 (s6 - m6)
+    let b7 := larger b7 (s7 - m7)
+    parts f a n hn i m hm next c r (j + 1) b0 b1 b2 b3 b4 b5 b6 b7 m0 m1 m2 m3 m4 m5 m6 m7 p0 p1 p2 p3 p4 p5 p6 p7 s0 s1 s2 s3 s4 s5 s6 s7
+  else join next c r b0 b1 b2 b3 b4 b5 b6 b7 m0 m1 m2 m3 m4 m5 m6 m7 p0 p1 p2 p3 p4 p5 p6 p7 s0 s1 s2 s3 s4 s5 s6 s7
+termination_by m.toNat - j.toNat
+decreasing_by
+  have h1 := USize.lt_iff_toNat_lt.mp h
+  have h2 := m.toNat_lt_size
+  have h3 : (j + 1).toNat = j.toNat + 1 := by
+    rw [USize.toNat_add, USize.toNat_one]; exact Nat.mod_eq_of_lt (by unfold USize.size at h2; omega)
+  omega
+
+/-- Length of the parts when `d` elements are left. -/
+@[inline] def width (d : USize) : USize := d / USize.ofNat 8
+
+theorem width_le (d : USize) : 8 * (width d).toNat ≤ d.toNat := by
+  have h8 : (USize.ofNat 8).toNat = 8 := by
+    rw [USize.toNat_ofNat']; rcases System.Platform.numBits_eq with e | e <;> rw [e] <;> rfl
+  unfold width
+  rw [USize.toNat_div, h8]; omega
+
+theorem chunk_idx {n i : USize} (h : i ≤ n ∧ USize.ofNat 0 < width (n - i)) :
+    i.toNat + 8 * (width (n - i)).toNat ≤ n.toNat ∧ 0 < (width (n - i)).toNat ∧
+      (i + USize.ofNat 8 * width (n - i)).toNat = i.toNat + 8 * (width (n - i)).toNat := by
+  have h1 := USize.le_iff_toNat_le.mp h.1
+  have h2 := width_le (n - i)
+  have h3 := USize.lt_iff_toNat_lt.mp h.2
+  rw [USize.toNat_sub_of_le _ _ h.1] at h2
+  have h8 : (USize.ofNat 8).toNat = 8 := by
+    rw [USize.toNat_ofNat']; rcases System.Platform.numBits_eq with e | e <;> rw [e] <;> rfl
+  have hs := n.toNat_lt_size
+  unfold USize.size at hs
+  refine ⟨by omega, by omega, ?_⟩
+  have h4 : (USize.ofNat 8 * width (n - i)).toNat = 8 * (width (n - i)).toNat := by
+    rw [USize.toNat_mul, h8]; exact Nat.mod_eq_of_lt (by omega)
+  rw [USize.toNat_add, h4]; exact Nat.mod_eq_of_lt (by omega)
+
+@[inline] def eightParts (f : α → Int64) (b0 : Int64) (a : Array α) (n : USize) (hn : n.toNat = a.size) (i : USize)
+    (c r : Int64) : Int64 :=
+  if h : i ≤ n ∧ USize.ofNat 0 < width (n - i) then
+    parts f a n hn i (width (n - i)) (hn ▸ (chunk_idx h).1)
+      (fun c r => kadaneLoop f a n hn (i + USize.ofNat 8 * width (n - i)) c r) c r 0
+      b0 b0 b0 b0 b0 b0 b0 b0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+  else kadaneLoop f a n hn i c r
+
+/-- The fast form. The first test succeeds on every real array. -/
 @[inline] def bestSum (f : α → Int64) (b0 : Int64) (a : Array α) : Int64 :=
-  if h : a.usize.toNat = a.size then blockLoop f a a.usize h 0 0 b0 else kadaneNat f a 0 0 b0
+  if h : a.usize.toNat = a.size ∧ 0 < a.size then
+    if a.usize < USize.ofNat 8192 then
+      let x := f (a[0]'h.2)
+      eightParts f b0 a a.usize h.1 1 x (larger b0 x)
+    else blockLoop f a a.usize h.1 0 0 b0
+  else kadaneNat f a 0 0 b0
+
+/-! ### The parts are correct -/
+
+
+theorem larger_toInt (b x : Int64) : (larger b x).toInt = max b.toInt x.toInt := by
+  unfold larger
+  split
+  · rename_i h; have := Int64.lt_iff_toInt_lt.mp h; omega
+  · rename_i h; have := mt Int64.lt_iff_toInt_lt.mpr h; omega
+
+theorem smaller_toInt (b x : Int64) : (smaller b x).toInt = min b.toInt x.toInt := by
+  unfold smaller
+  split
+  · rename_i h; have := Int64.lt_iff_toInt_lt.mp h; omega
+  · rename_i h; have := mt Int64.lt_iff_toInt_lt.mpr h; omega
+
+theorem sub_exact {x y : Int64} (h1 : -2 ^ 63 ≤ x.toInt - y.toInt) (h2 : x.toInt - y.toInt < 2 ^ 63) :
+    (x - y).toInt = x.toInt - y.toInt := by
+  rw [Int64.toInt_sub]; exact Int.bmod_eq_of_le (by omega) (by omega)
+
+structure Lane.Ok (f : α → Int64) (a : Array α) (b0 : Int64) (base j : Nat) (l : Lane) : Prop where
+  s : l.s.toInt = pre f a (base + j) - pre f a base
+  p : (∃ e, base ≤ e ∧ e ≤ base + j ∧ l.p.toInt = pre f a e - pre f a base) ∧
+    ∀ e, base ≤ e → e ≤ base + j → pre f a e - pre f a base ≤ l.p.toInt
+  m : (∃ t, base ≤ t ∧ (t < base + j ∨ j = 0 ∧ t = base) ∧ l.m.toInt = pre f a t - pre f a base) ∧
+    ∀ t, base ≤ t → t < base + j → l.m.toInt ≤ pre f a t - pre f a base
+  b : IsBest f a b0 (fun s e => base ≤ s ∧ s < e ∧ e ≤ base + j) l.b
+
+theorem run_ok (f : α → Int64) (a : Array α) (b0 : Int64) (hf : Fits f a) (base j : Nat) (h : base + j ≤ a.size) :
+    (run f a b0 base j).Ok f a b0 base j := by
+  induction j with
+  | zero =>
+    refine ⟨by simp [run], ⟨⟨base, by omega, by omega, by simp [run]⟩, fun e h1 h2 => ?_⟩,
+      ⟨⟨base, by omega, by omega, by simp [run]⟩, fun e h1 h2 => by omega⟩,
+      ⟨Int.le_refl _, Or.inl rfl, fun s e hd => by omega⟩⟩
+    have : e = base := by omega
+    subst this; simp [run]
+  | succ j ih =>
+    have ih := ih (by omega)
+    have hlt : base + j < a.size := by omega
+    have hrun : run f a b0 base (j + 1) = (run f a b0 base j).step (f a[base + j]) := by
+      conv => lhs; unfold run
+      rw [dite_eq_left hlt]
+    rw [hrun]
+    generalize run f a b0 base j = l at ih
+    obtain ⟨hs, ⟨⟨e, e1, e2, e3⟩, hp⟩, ⟨⟨t, t1, t2, t3⟩, hm⟩, hb⟩ := ih
+    have hx := pre_succ f a (base + j) hlt
+    have hfit := hf base (base + j + 1) (by omega) (by omega)
+    have hs' : (l.s + f a[base + j]).toInt = pre f a (base + j + 1) - pre f a base := by
+      rw [toInt_add_of_fits (by omega) (by omega)]; omega
+    have hm' : (∃ t, base ≤ t ∧ t < base + j + 1 ∧ (smaller l.m l.s).toInt = pre f a t - pre f a base) ∧
+        ∀ t, base ≤ t → t < base + j + 1 → (smaller l.m l.s).toInt ≤ pre f a t - pre f a base := by
+      rw [smaller_toInt]
+      refine ⟨?_, fun u h1 h2 => ?_⟩
+      · by_cases hc : l.m.toInt ≤ l.s.toInt
+        · exact ⟨t, t1, by omega, by omega⟩
+        · exact ⟨base + j, by omega, by omega, by omega⟩
+      · by_cases hu : u = base + j
+        · subst hu; omega
+        · have := hm u h1 (by omega); omega
+    refine ⟨hs', ⟨?_, fun u h1 h2 => ?_⟩, ?_, ?_⟩
+    · show ∃ e, _ ∧ _ ∧ (larger l.p (l.s + f a[base + j])).toInt = _
+      rw [larger_toInt]
+      by_cases hc : (l.s + f a[base + j]).toInt ≤ l.p.toInt
+      · exact ⟨e, e1, by omega, by omega⟩
+      · exact ⟨base + j + 1, by omega, by omega, by omega⟩
+    · show _ ≤ (larger l.p (l.s + f a[base + j])).toInt
+      rw [larger_toInt]
+      by_cases hu : u = base + j + 1
+      · subst hu; omega
+      · have := hp u h1 (by omega); omega
+    · obtain ⟨⟨t, t1, t2, t3⟩, hm⟩ := hm'
+      exact ⟨⟨t, t1, Or.inl t2, t3⟩, hm⟩
+    · obtain ⟨⟨t, t1, t2, t3⟩, hm⟩ := hm'
+      have hfit := hf t (base + j + 1) (by omega) (by omega)
+      have hd : (l.s + f a[base + j] - smaller l.m l.s).toInt = pre f a (base + j + 1) - pre f a t := by
+        rw [sub_exact (by omega) (by omega)]; omega
+      refine hb.step (fun s e hd => ⟨hd.1, hd.2.1, by omega⟩) ⟨t, base + j + 1, ⟨t1, t2, by omega⟩, hd⟩
+        (fun s e hd' => ?_)
+      by_cases he : e = base + j + 1
+      · right; have := hm s hd'.1 (by omega); rw [he]; omega
+      · left; exact ⟨hd'.1, hd'.2.1, by omega⟩
+
+/-- State between two parts. -/
+def Joined (f : α → Int64) (a : Array α) (b0 : Int64) (i : Nat) (c r : Int64) : Prop :=
+  ((∃ s, s < i ∧ c.toInt = pre f a i - pre f a s) ∧ ∀ s, s < i → pre f a i - pre f a s ≤ c.toInt) ∧
+    IsBest f a b0 (fun s e => s < e ∧ e ≤ i) r
+
+theorem joined_next {f : α → Int64} {a : Array α} {b0 : Int64} (hf : Fits f a) {i m : Nat} (hm : 0 < m)
+    (h : i + m ≤ a.size) {l : Lane} (hl : l.Ok f a b0 i m) {c r : Int64} (hj : Joined f a b0 i c r) :
+    Joined f a b0 (i + m) (larger (c + l.s) (l.s - l.m)) (larger (larger r l.b) (c + l.p)) := by
+  obtain ⟨hs, ⟨⟨u, u1, u2, u3⟩, hmax⟩, ⟨⟨t, t1, t2, t3⟩, hmin⟩, hb⟩ := hl
+  obtain ⟨⟨⟨v, v1, v2⟩, hc⟩, hr⟩ := hj
+  have f1 := hf t (i + m) (by omega) h
+  have f2 := hf v (i + m) (by omega) h
+  have f3 := hf v u (by omega) (by omega)
+  have e1 : (l.s - l.m).toInt = pre f a (i + m) - pre f a t := by rw [sub_exact (by omega) (by omega)]; omega
+  have e2 : (c + l.s).toInt = pre f a (i + m) - pre f a v := by
+    rw [toInt_add_of_fits (by omega) (by omega)]; omega
+  have e3 : (c + l.p).toInt = pre f a u - pre f a v := by
+    rw [toInt_add_of_fits (by omega) (by omega)]; omega
+  refine ⟨⟨?_, fun s hs' => ?_⟩, ?_⟩
+  · rw [larger_toInt]
+    by_cases hx : (l.s - l.m).toInt ≤ (c + l.s).toInt
+    · exact ⟨v, by omega, by omega⟩
+    · exact ⟨t, by omega, by omega⟩
+  · rw [larger_toInt]
+    by_cases hx : s < i
+    · have := hc s hx; omega
+    · have := hmin s (by omega) hs'; omega
+  · have k1 : IsBest f a b0 (fun s e => (s < e ∧ e ≤ i) ∨ (i ≤ s ∧ s < e ∧ e ≤ i + m)) (larger r l.b) := by
+      rcases hb.2.1 with hb0 | ⟨s, e, hd, he⟩
+      · have : larger r l.b = r := larger_of_le (by rw [hb0]; exact hr.1)
+        rw [this]
+        refine ⟨hr.1, ?_, fun s e hd => ?_⟩
+        · rcases hr.2.1 with h | ⟨s, e, hd, he⟩
+          · exact Or.inl h
+          · exact Or.inr ⟨s, e, Or.inl hd, he⟩
+        · rcases hd with hd | hd
+          · exact hr.2.2 s e hd
+          · have := hb.2.2 s e hd; have := hr.1; rw [hb0] at *; omega
+      · refine hr.step (fun s e hd => Or.inl hd) ⟨s, e, Or.inr hd, he⟩ (fun s e hd => ?_)
+        rcases hd with hd | hd
+        · exact Or.inl hd
+        · exact Or.inr (hb.2.2 s e hd)
+    refine k1.step (fun s e hd => by omega) ⟨v, u, ⟨by omega, by omega⟩, e3⟩ (fun s e hd => ?_)
+    by_cases hx : e ≤ i
+    · exact Or.inl (Or.inl ⟨hd.1, hx⟩)
+    · by_cases hy : i ≤ s
+      · exact Or.inl (Or.inr ⟨hy, hd.1, hd.2⟩)
+      · right
+        have := hc s (by omega); have := hmax e (by omega) hd.2; omega
+
+theorem joinOne_eq {f : α → Int64} {a : Array α} {b0 : Int64} (hf : Fits f a) {m : Nat} (hm : 0 < m) (i k : Nat)
+    (h : i + k * m + m ≤ a.size) {l : Lane} (hl : l.Ok f a b0 (i + k * m) m) {next : Int64 → Int64 → Int64} {v : Int64}
+    (hv : ∀ c r, Joined f a b0 (i + (k + 1) * m) c r → next c r = v) (c r : Int64)
+    (hj : Joined f a b0 (i + k * m) c r) : joinOne l.s l.p l.m l.b next c r = v := by
+  refine hv _ _ ?_
+  rw [Nat.succ_mul, ← Nat.add_assoc]
+  exact joined_next hf hm h hl hj
+
+theorem run_succ (f : α → Int64) (a : Array α) (b0 : Int64) (base j : Nat) (x : α) (h : base + j < a.size)
+    (hx : x = a[base + j]) : run f a b0 base (j + 1) = (run f a b0 base j).step (f x) := by
+  conv => lhs; unfold run
+  rw [dite_eq_left h, hx]
+
+theorem parts_eq (f : α → Int64) (a : Array α) (b0 : Int64) (n : USize) (hn : n.toNat = a.size) (i m : USize)
+    (hm : i.toNat + 8 * m.toNat ≤ a.size) (next : Int64 → Int64 → Int64) (c r : Int64) (d : Nat) (j : USize)
+    (hd : m.toNat - j.toNat = d) (hj : j.toNat ≤ m.toNat) :
+    parts f a n hn i m hm next c r j
+      (run f a b0 (i.toNat + 0 * m.toNat) j.toNat).b (run f a b0 (i.toNat + 1 * m.toNat) j.toNat).b (run f a b0 (i.toNat + 2 * m.toNat) j.toNat).b (run f a b0 (i.toNat + 3 * m.toNat) j.toNat).b
+      (run f a b0 (i.toNat + 4 * m.toNat) j.toNat).b (run f a b0 (i.toNat + 5 * m.toNat) j.toNat).b (run f a b0 (i.toNat + 6 * m.toNat) j.toNat).b (run f a b0 (i.toNat + 7 * m.toNat) j.toNat).b
+      (run f a b0 (i.toNat + 0 * m.toNat) j.toNat).m (run f a b0 (i.toNat + 1 * m.toNat) j.toNat).m (run f a b0 (i.toNat + 2 * m.toNat) j.toNat).m (run f a b0 (i.toNat + 3 * m.toNat) j.toNat).m
+      (run f a b0 (i.toNat + 4 * m.toNat) j.toNat).m (run f a b0 (i.toNat + 5 * m.toNat) j.toNat).m (run f a b0 (i.toNat + 6 * m.toNat) j.toNat).m (run f a b0 (i.toNat + 7 * m.toNat) j.toNat).m
+      (run f a b0 (i.toNat + 0 * m.toNat) j.toNat).p (run f a b0 (i.toNat + 1 * m.toNat) j.toNat).p (run f a b0 (i.toNat + 2 * m.toNat) j.toNat).p (run f a b0 (i.toNat + 3 * m.toNat) j.toNat).p
+      (run f a b0 (i.toNat + 4 * m.toNat) j.toNat).p (run f a b0 (i.toNat + 5 * m.toNat) j.toNat).p (run f a b0 (i.toNat + 6 * m.toNat) j.toNat).p (run f a b0 (i.toNat + 7 * m.toNat) j.toNat).p
+      (run f a b0 (i.toNat + 0 * m.toNat) j.toNat).s (run f a b0 (i.toNat + 1 * m.toNat) j.toNat).s (run f a b0 (i.toNat + 2 * m.toNat) j.toNat).s (run f a b0 (i.toNat + 3 * m.toNat) j.toNat).s
+      (run f a b0 (i.toNat + 4 * m.toNat) j.toNat).s (run f a b0 (i.toNat + 5 * m.toNat) j.toNat).s (run f a b0 (i.toNat + 6 * m.toNat) j.toNat).s (run f a b0 (i.toNat + 7 * m.toNat) j.toNat).s =
+    join next c r
+      (run f a b0 (i.toNat + 0 * m.toNat) m.toNat).b (run f a b0 (i.toNat + 1 * m.toNat) m.toNat).b (run f a b0 (i.toNat + 2 * m.toNat) m.toNat).b (run f a b0 (i.toNat + 3 * m.toNat) m.toNat).b
+      (run f a b0 (i.toNat + 4 * m.toNat) m.toNat).b (run f a b0 (i.toNat + 5 * m.toNat) m.toNat).b (run f a b0 (i.toNat + 6 * m.toNat) m.toNat).b (run f a b0 (i.toNat + 7 * m.toNat) m.toNat).b
+      (run f a b0 (i.toNat + 0 * m.toNat) m.toNat).m (run f a b0 (i.toNat + 1 * m.toNat) m.toNat).m (run f a b0 (i.toNat + 2 * m.toNat) m.toNat).m (run f a b0 (i.toNat + 3 * m.toNat) m.toNat).m
+      (run f a b0 (i.toNat + 4 * m.toNat) m.toNat).m (run f a b0 (i.toNat + 5 * m.toNat) m.toNat).m (run f a b0 (i.toNat + 6 * m.toNat) m.toNat).m (run f a b0 (i.toNat + 7 * m.toNat) m.toNat).m
+      (run f a b0 (i.toNat + 0 * m.toNat) m.toNat).p (run f a b0 (i.toNat + 1 * m.toNat) m.toNat).p (run f a b0 (i.toNat + 2 * m.toNat) m.toNat).p (run f a b0 (i.toNat + 3 * m.toNat) m.toNat).p
+      (run f a b0 (i.toNat + 4 * m.toNat) m.toNat).p (run f a b0 (i.toNat + 5 * m.toNat) m.toNat).p (run f a b0 (i.toNat + 6 * m.toNat) m.toNat).p (run f a b0 (i.toNat + 7 * m.toNat) m.toNat).p
+      (run f a b0 (i.toNat + 0 * m.toNat) m.toNat).s (run f a b0 (i.toNat + 1 * m.toNat) m.toNat).s (run f a b0 (i.toNat + 2 * m.toNat) m.toNat).s (run f a b0 (i.toNat + 3 * m.toNat) m.toNat).s
+      (run f a b0 (i.toNat + 4 * m.toNat) m.toNat).s (run f a b0 (i.toNat + 5 * m.toNat) m.toNat).s (run f a b0 (i.toNat + 6 * m.toNat) m.toNat).s (run f a b0 (i.toNat + 7 * m.toNat) m.toNat).s := by
+  induction d generalizing j with
+  | zero =>
+    have e : j.toNat = m.toNat := by omega
+    unfold parts
+    rw [dite_eq_right (fun h => by have := USize.lt_iff_toNat_lt.mp h; omega), e]
+  | succ d ih =>
+    have h : j < m := USize.lt_iff_toNat_lt.mpr (by omega)
+    have h3 : (j + 1).toNat = j.toNat + 1 := by
+      have h2 := m.toNat_lt_size
+      rw [USize.toNat_add, USize.toNat_one]; exact Nat.mod_eq_of_lt (by unfold USize.size at h2; omega)
+    have ih := ih (j + 1) (by omega) (by omega)
+    have get (k : Nat) (hk : k < 8) := run_succ f a b0 (i.toNat + k * m.toNat) j.toNat
+      (a.uget (i + USize.ofNat k * m + j) (part_lt hn hm h k hk)) (part_idx hn hm h k hk).2
+      (by show a[(i + USize.ofNat k * m + j).toNat]'_ = _
+          congr 1; exact (part_idx hn hm h k hk).1)
+    rw [h3, get 0 (by decide), get 1 (by decide), get 2 (by decide), get 3 (by decide), get 4 (by decide), get 5 (by decide), get 6 (by decide), get 7 (by decide)] at ih
+    rw [← ih]
+    conv => lhs; unfold parts
+    rw [dite_eq_left h]
+    rfl
+
+theorem finish_eq {f : α → Int64} {a : Array α} {b0 : Int64} (hf : Fits f a) {i : Nat} {c r : Int64}
+    (hi : i ≤ a.size) (hj : Joined f a b0 i c r) : kadaneNat f a i c r = kadaneNat f a 0 0 b0 :=
+  (kadaneNat_isBest f a b0 hf i c r hi (Or.inr hj.1) hj.2).unique
+    (kadaneNat_isBest f a b0 hf 0 0 b0 (Nat.zero_le _) (Or.inl ⟨rfl, rfl⟩)
+      ⟨Int.le_refl _, Or.inl rfl, fun s e hd => by omega⟩) (fun s e => Iff.rfl)
+
+theorem eightParts_eq (f : α → Int64) (b0 : Int64) (a : Array α) (hf : Fits f a) (n : USize) (hn : n.toNat = a.size)
+    (i : USize) (c r : Int64) (hi : i.toNat ≤ a.size) (hj : Joined f a b0 i.toNat c r) :
+    eightParts f b0 a n hn i c r = kadaneNat f a 0 0 b0 := by
+  unfold eightParts
+  by_cases h : i ≤ n ∧ USize.ofNat 0 < width (n - i)
+  · rw [dite_eq_left h]
+    obtain ⟨h1, h0, h8⟩ := chunk_idx h
+    rw [hn] at h1
+    have e := parts_eq f a b0 n hn i (width (n - i)) h1
+      (fun c r => kadaneLoop f a n hn (i + USize.ofNat 8 * width (n - i)) c r) c r _ 0 rfl (by simp)
+    rw [USize.toNat_zero] at e
+    refine Eq.trans e ?_
+    generalize width (n - i) = m at *
+    have le (k : Nat) (hk : k < 8) : i.toNat + k * m.toNat + m.toNat ≤ a.size := by
+      have : (k + 1) * m.toNat ≤ 8 * m.toNat := Nat.mul_le_mul_right _ (by omega)
+      rw [Nat.succ_mul] at this; omega
+    have ok (k : Nat) (hk : k < 8) := run_ok f a b0 hf (i.toNat + k * m.toNat) m.toNat (le k hk)
+    unfold join
+    refine joinOne_eq hf h0 i.toNat 0 (le 0 (by decide)) (ok 0 (by decide))
+      (joinOne_eq hf h0 i.toNat 1 (le 1 (by decide)) (ok 1 (by decide))
+      (joinOne_eq hf h0 i.toNat 2 (le 2 (by decide)) (ok 2 (by decide))
+      (joinOne_eq hf h0 i.toNat 3 (le 3 (by decide)) (ok 3 (by decide))
+      (joinOne_eq hf h0 i.toNat 4 (le 4 (by decide)) (ok 4 (by decide))
+      (joinOne_eq hf h0 i.toNat 5 (le 5 (by decide)) (ok 5 (by decide))
+      (joinOne_eq hf h0 i.toNat 6 (le 6 (by decide)) (ok 6 (by decide))
+      (joinOne_eq hf h0 i.toNat 7 (le 7 (by decide)) (ok 7 (by decide)) (fun c r hj => ?_)))))))) c r
+      (by rw [Nat.zero_mul]; exact hj)
+    show kadaneLoop f a n hn _ c r = _
+    rw [kadaneLoop_eq, h8]
+    exact finish_eq hf h1 hj
+  · rw [dite_eq_right h, kadaneLoop_eq]
+    exact finish_eq hf hi hj
 
 theorem bestSum_eq (f : α → Int64) (b0 : Int64) (a : Array α)
-    (bound : ∀ x, -34359738368 ≤ (f x).toInt ∧ (f x).toInt < 34359738368) (hsize : a.size ≤ 268435456) :
-    bestSum f b0 a = kadaneG f b0 a := by
+    (bound : ∀ x, -34359738368 ≤ (f x).toInt ∧ (f x).toInt < 34359738368) (hsize : a.size ≤ 268435456)
+    (hf : Fits f a) : bestSum f b0 a = kadaneG f b0 a := by
   rw [kadaneG_eq]; unfold bestSum
   split
-  · rw [blockLoop_eq f a _ _ bound hsize _ 0 0 b0 (Nat.le_refl _) (by simp), USize.toNat_zero]
+  · rename_i h
+    split
+    · have h1 : (1 : USize).toNat = 1 := USize.toNat_one
+      have hp : pre f a 1 = pre f a 0 + (f a[0]).toInt := pre_succ f a 0 h.2
+      have h0 : pre f a 0 = 0 := rfl
+      refine eightParts_eq f b0 a hf a.usize h.1 1 _ _ (by omega) ?_
+      rw [h1]
+      refine ⟨⟨⟨0, by omega, by omega⟩, fun s hs => ?_⟩, ?_⟩
+      · have : s = 0 := by omega
+        subst this; omega
+      · refine IsBest.step (D := fun _ _ => False) ⟨Int.le_refl _, Or.inl rfl, fun s e hd => hd.elim⟩
+          (fun s e hd => hd.elim) ⟨0, 1, by omega, by omega⟩ (fun s e hd => Or.inr ?_)
+        have hs : s = 0 := by omega
+        have he : e = 1 := by omega
+        subst hs; subst he; omega
+    · rw [blockLoop_eq f a _ _ bound hsize _ 0 0 b0 (Nat.le_refl _) (by simp), USize.toNat_zero]
   · rfl
 
 /-- A helper with the recursion equation of `bestFromG` is `bestFromG`. -/
@@ -568,8 +960,9 @@ theorem rule {f : α → Int64} {b0 : Int64} {a : Array α} {g : Array α → Na
   have e : a.size.fold (fun i _ best => g a i 0 best) b0 = maxSubG f b0 a := by
     unfold maxSubG; simp only [helper_eq unfold₁]
   have hsize := of_decide_eq_true guard
-  rw [e, bestSum_eq f b0 a bound hsize]
-  exact maxSubG_eq_kadaneG f b0 a (fits_of_size f (-34359738368) 34359738367 (fun x => (bound x).1)
-    (fun x => by have := (bound x).2; omega) 268435456 (by decide) (by decide) (by decide) (by decide) a hsize)
+  have hf : Fits f a := fits_of_size f (-34359738368) 34359738367 (fun x => (bound x).1)
+    (fun x => by have := (bound x).2; omega) 268435456 (by decide) (by decide) (by decide) (by decide) a hsize
+  rw [e, bestSum_eq f b0 a bound hsize hf]
+  exact maxSubG_eq_kadaneG f b0 a hf
 
 end LeanNative.Rules.Subarray
