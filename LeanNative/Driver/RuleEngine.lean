@@ -28,7 +28,8 @@ namespace LeanNative.Driver.RuleEngine
 def ruleTable : List Name := [
   `LeanNative.Rules.Divisors.rule,
   `LeanNative.Rules.Subarray.rule,
-  `LeanNative.Rules.Buckets.rule
+  `LeanNative.Rules.Buckets.rule,
+  `LeanNative.Rules.Search.rule
 ]
 
 def rulesModule : Name := `LeanNative.Rewrite.Rules
@@ -71,8 +72,12 @@ partial def matchTerm (pat e : Expr) : MetaM Bool := do
       return ← withReducibleAndInstances <| isDefEq fn e
     let mut body := e
     for a in args.reverse do
-      let a ← instantiateMVars a
-      if a.hasExprMVar then return false
+      let mut a ← instantiateMVars a
+      if a.hasExprMVar then
+        -- `?post (?g x 0)`: `?g` can only be a recursive helper of the program
+        unless a.isApp && a.getAppFn.isMVar do return false
+        let some t ← helperCall? a body | return false
+        a := t
       let ty ← instantiateMVars (← inferType a)
       let abs ← withReducibleAndInstances <| kabstract (← zetaAll body) (← zetaAll a)
       body := .lam `x ty abs .default
@@ -97,6 +102,27 @@ partial def matchTerm (pat e : Expr) : MetaM Bool := do
     else return false
   | _, _ => withReducibleAndInstances <| isDefEq pat e
 where
+  helperCall? (a body : Expr) : MetaM (Option Expr) := do
+    let env ← getEnv
+    let mut cands : Array Expr := #[]
+    let mut todo := [body]
+    while true do
+      let t :: more := todo | break
+      todo := more
+      if let .const c _ := t.getAppFn then
+        if t.isApp && !t.hasLooseBVars && (env.getModuleIdxFor? c).isNone then
+          if (← getUnfoldEqnFor? c).isSome then cands := cands.push t
+      todo := (match t with
+        | .app .. => t.getAppArgs.toList
+        | .lam _ _ b _ => [b]
+        | .letE _ _ v b _ => [v, b]
+        | .mdata _ b | .proj _ _ b => [b]
+        | _ => []) ++ todo
+    for t in cands do
+      let saved ← saveState
+      if ← matchTerm a t then return some (← instantiateMVars a)
+      saved.restore
+    return none
   zetaAll (e : Expr) : MetaM Expr := do
     Core.betaReduce (← zetaReduce (← instantiateMVars e))
 

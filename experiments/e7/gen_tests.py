@@ -101,3 +101,67 @@ buc("near6_double",CN.replace("c + 1 else","c * 2 + 1 else")+"\n\n"+HI)
 buc("refuse1_implemented_by",'''def other (a : ByteArray) (b : UInt8) : UInt32 := a.size.toUInt32 + b.toUInt32
 @[implemented_by other]
 '''+CN+"\n\n"+HI)
+# ---- search
+CK='''def sortedFrom (a : Array KEY) (i : Nat) (done : ∀ j, j < i → (h : j + 1 < a.size) → a[j] LE a[j + 1]) :
+    Option (PLift (∀ j, (h : j + 1 < a.size) → a[j] LE a[j + 1])) :=
+  if h : i + 1 < a.size then
+    if hle : a[i] LE a[i + 1] then
+      sortedFrom a (i + 1) fun j hj hs => by
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hlt | rfl
+        · exact done j hlt hs
+        · exact hle
+    else none
+  else some ⟨fun j hs => done j (by omega) hs⟩
+
+structure Input where
+  keys : Array KEY
+  queries : Array KEY
+  sorted : ∀ i, (h : i + 1 < keys.size) → keys[i] LE keys[i + 1]
+'''
+def smain(t="UInt32",le="≤",proof=True):
+    rev=".reverse" if le=="≥" else ""
+    mk=("match sortedFrom keys 0 (fun _ h => absurd h (Nat.not_lt_zero _)) with\n          | none => IO.println \"not sorted\"\n          | some ⟨h⟩ => " if proof else "")
+    conv="" if t=="UInt64" else f".to{t}"
+    inp="⟨keys, queries, h⟩" if proof else "⟨keys, queries⟩"
+    return f'''def main : IO Unit := do
+  for n in sizes do
+    for q in [0, 1, 2, 11, 12, 13, 24, 25, 40] do
+      for kind in [0, 1, 2, 3] do
+        let m : UInt64 := [4294967296, 7, 1, 2 * n.toUInt64 + 1][kind]!
+        let keys := (((Array.range n).map fun i => (rnd 1 i.toUInt64 m){conv}).qsort (· < ·)){rev}
+        let queries := (Array.range q).map fun i => if i % 5 == 0 then keys.getD (i * 7 % (n + 1)) 3 else if i == 1 then 0 else if i == 2 then 4294967295 else (rnd 2 i.toUInt64 (m + 2)){conv}
+        {mk}IO.println s!"{{n}} {{q}} {{kind}} {{id (solve {inp})}}"'''
+def sea(name,prog,t="UInt32",le="≤",proof=True,ck=None):
+    put("search",name,(CK if ck is None else ck).replace("KEY",t).replace("LE",le)+"\n"+prog,smain(t,le,proof))
+FG='''def firstGE (keys : Array UInt32) (q : UInt32) (i : Nat) : Nat :=
+  if h : i < keys.size then
+    if keys[i] ≥ q then i else firstGE keys q (i + 1)
+  else keys.size'''
+LB="def solve (x : Input) : Array UInt32 := x.queries.map fun q => (firstGE x.keys q 0).toUInt32"
+sea("orig",FG+"\n\n"+LB)
+sea("variant1",'''/-- upper bound: other names, argument order, comparison and result -/
+def above (pos : Nat) (limit : UInt32) (xs : Array UInt32) : Nat :=
+  if h : pos < xs.size then
+    if limit < xs[pos] then pos else above (pos + 1) limit xs
+  else xs.size
+
+def solve (inp : Input) : Array Nat := inp.queries.map fun v => 3 * above 0 v inp.keys + 1''')
+sea("variant2",'''/-- descending 64-bit keys, a predicate with arithmetic, Bool test -/
+def hit (d : Array UInt64) (v : UInt64) (k : Nat) : Nat :=
+  if h : k < d.size then
+    if d[k] / 16 ≤ v then k else hit d v (k + 1)
+  else d.size
+
+def solve (x : Input) : Array Bool := x.queries.map fun q => hit x.keys q 0 % 2 == 0''',t="UInt64",le="≥")
+sea("near1_unsorted",FG+"\n\n"+LB,ck='''structure Input where
+  keys : Array KEY
+  queries : Array KEY
+''',proof=False)
+sea("near2_wrong_direction",FG+"\n\n"+LB,le="≥")
+sea("near3_equal",FG.replace("≥ q","= q")+"\n\n"+LB)
+sea("near4_wraps",FG.replace("keys[i] ≥","keys[i] + 5 ≥")+"\n\n"+LB)
+sea("near5_stride",FG.replace("(i + 1)","(i + 2)")+"\n\n"+LB)
+sea("near6_start",FG+"\n\n"+LB.replace("q 0","q 1"))
+sea("near7_index",FG.replace("then i else","then i + 1 else")+"\n\n"+LB)
+sea("refuse1_implemented_by",'''def other (keys : Array UInt32) (q : UInt32) (i : Nat) : Nat := keys.size + q.toNat + i
+'''+FG+"\nattribute [implemented_by other] firstGE\n\n"+LB)

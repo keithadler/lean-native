@@ -1,6 +1,7 @@
 import LeanNative.Rewrite.Divisors
 import LeanNative.Rewrite.Subarray
 import LeanNative.Rewrite.Buckets
+import LeanNative.Rewrite.Search
 /-! Library of proved program equations read by `LeanNative.Driver.RuleEngine`. One import per theorem file. -/
 
 namespace LeanNative.Rules
