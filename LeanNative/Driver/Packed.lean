@@ -1,0 +1,88 @@
+import Lean
+
+namespace LeanNative.Algorithm.Packed
+
+-- Lower a private ByteArray to byte accesses. The pointer never escapes its
+-- owning scope. No per-store ensure_exclusive; no aliasing/alignment casts.
+private def header := "\n/* E2 generated */\n"
+private def word (bytes : Nat) :=
+  let t := s!"uint{8*bytes}_t"
+  let indices := List.range bytes
+  let read := String.intercalate " | " <| indices.map fun i => s!"(({t})p[{i}] << {8*i})"
+  let write := String.join <| indices.map fun i => s!"p[{i}] = (uint8_t)(x >> {8*i}); "
+  "static inline " ++ t ++ " rd(const uint8_t *p){ return " ++ read ++ "; }\n" ++
+  "static inline void wr(uint8_t *p," ++ t ++ " x){ " ++ write ++ "}\n"
+
+private def loop (var stop body : String) (start := "0") (stride := "1") :=
+  s!"for(size_t {var}={start}; {var}<{stop}; {var}+={stride})" ++ "{\n" ++ body ++ "\n}\n"
+
+private def owned (name count : String) :=
+  s!"lean_object *o_{name}=lean_alloc_sarray(1,{count},{count});\nuint8_t *{name}=lean_sarray_cptr(o_{name});\n"
+
+-- Emit the tensor product of `levels` signed two-point reductions in registers.
+private def group (levels : Nat) : String := Id.run do
+  let width := 2^levels
+  let mut code := ""
+  for j in [0:width] do
+    code := code ++ s!"uint32_t a{j}=rd(buf+4*(i+{j}*h));\n"
+  for k in [0:levels] do
+    for j in [0:width] do
+      unless j.testBit k do
+        let l := j+2^k
+        code := code ++ "{ " ++ s!"uint32_t t=a{j}; a{j}+=a{l}; a{l}=t-a{l};" ++ " }\n"
+  for j in [0:width] do
+    code := code ++ s!"wr(buf+4*(i+{j}*h),a{j});\n"
+  return loop "base" "n" (loop "i" "base+h" code "base") "0" s!"{width}*h"
+
+def butterfly (expr : String) (bias : Nat) : String :=
+  let load := "uint32_t x=lean_unbox_uint32(src[i]); wr(buf+4*i," ++ expr ++ ");"
+  let save := s!"dst[i]=lean_box_uint32(rd(buf+4*i)+{bias.toUInt32}u);"
+  let stages := "size_t h=1;for(;h<=n/4;h*=4){\n" ++ group 2 ++ "}\nif(h<n){\n" ++ group 1 ++ "}\n"
+  header ++ word 4 ++ "lean_object *e2_apply(lean_object *input){\n" ++
+    "size_t n=lean_array_size(input); lean_object **src=lean_array_cptr(input);\n" ++
+    owned "buf" "4*n" ++ loop "i" "n" load ++ stages ++
+    "lean_object *result=lean_alloc_array(n,n); lean_object **dst=lean_array_cptr(result);\n" ++
+    loop "i" "n" save ++ "lean_dec_ref(o_buf); return result;\n}\n"
+
+private def planes (inputs : List String) : String := Id.run do
+  let mut code := ""
+  for j in [0:inputs.length.log2+1] do code := code ++ s!"uint64_t s{j}=0;\n"
+  for (x,k) in inputs.zipIdx do
+    code := code ++ "{ uint64_t carry=" ++ x ++ ";\n"
+    for j in [0:(k+1).log2] do
+      code := code ++ s!"uint64_t next{j}=s{j}&carry; s{j}^=carry; carry=next{j};\n"
+    code := code ++ s!"s{(k+1).log2}^=carry;" ++ "}\n"
+  return code
+
+private def isCount (width k : Nat) :=
+  String.intercalate " & " <| (List.range width).map fun j =>
+    (if k.testBit j then "" else "~") ++ s!"s{j}"
+
+private def cell (neighbors : List String) (a b : Nat) (prev next : String) :=
+  let width := neighbors.length.log2+1
+  let load := fun y x => s!"rd(src+8*({y}+{x}))"
+  let inputs := neighbors.map fun term => Id.run do
+    let mut t := term
+    for y in ["row", "above", "below"] do
+      for x in ["x", "prev", "nextCol"] do
+        t := t.replace s!"v[{y} + {x}]!" (load y (if x == "prev" then prev else if x == "nextCol" then next else x))
+    return (((t.replace "<<<" "<<").replace ">>>" ">>").replace "|||" "|")
+  planes inputs ++ s!"wr(dst+8*(row+x),({isCount width a}) | (({isCount width b}) & {load "row" "x"}));\n"
+
+def stencil (k : Nat) (neighbors : List String) (a b : Nat) : String :=
+  let check := loop "i" "lean_sarray_size(g)" "bad|=p[i];"
+  let vectors := "typedef unsigned char bytes64 __attribute__((ext_vector_type(64)));\ntypedef _Bool bits64 __attribute__((ext_vector_type(64)));\n"
+  let pack := loop "i" "count" "bytes64 x; __builtin_memcpy(&x,p+64*i,64); bits64 m=__builtin_convertvector(x,bits64); wr(src+8*i,__builtin_bit_cast(uint64_t,m));"
+  let unpack := loop "i" "count" "bits64 m=__builtin_bit_cast(bits64,rd(src+8*i)); bytes64 x=__builtin_convertvector(m,bytes64); __builtin_memcpy(out+64*i,&x,64);"
+  let row := "size_t row=y*w,above=(y?y-1:n-1)*w,below=(y+1==n?0:y+1)*w;\n" ++
+    "{size_t x=0;" ++ cell neighbors a b "(w-1)" "(w==1?0:1)" ++ "}\n" ++
+    loop "x" "w-1" (cell neighbors a b "(x-1)" "(x+1)") "1" ++
+    "if(w>1){size_t x=w-1;" ++ cell neighbors a b "(x-1)" "0" ++ "}\n"
+  let generation := loop "y" "n" row ++ "uint8_t *tmp=src;src=dst;dst=tmp;"
+  header ++ word 8 ++ vectors ++ "uint8_t e2_binary(lean_object *g){const uint8_t *p=lean_sarray_cptr(g); uint8_t bad=0;\n" ++
+    check ++ "return bad<=1;}\nlean_object *e2_apply(size_t n,lean_object *g){\n" ++
+    "size_t w=n/64,count=w*n;const uint8_t *p=lean_sarray_cptr(g);\n" ++
+    owned "src" "8*count" ++ owned "dst" "8*count" ++ pack ++ loop "t" (toString k) generation ++
+    owned "out" "n*n" ++ unpack ++ "lean_dec_ref(o_src);lean_dec_ref(o_dst);return o_out;}\n"
+
+end LeanNative.Algorithm.Packed

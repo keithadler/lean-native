@@ -711,7 +711,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         let cands := if enableDataflow then dataflowCandidates env "" else []
         let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
           enableDataflow cands
-        return (closedMod, recp, cOut)
+        return (closedMod, recp, cOut ++ LeanNative.Algorithm.emitted.getState env)
 
 /-- The `ingest-check` CLI gate: ingest `filePath` (or `--from-olean <modName>`, choosing the input
     through `withIngestInput` exactly as `classifyAndEmitSource` does) and run
@@ -887,6 +887,9 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         constReadWrappers nativeMod
       let initSym := extractModuleInitSym effectiveStockC
       IO.FS.writeFile stockCPath effectiveStockC
+      let packed := effectiveStockC.contains "/* E2 generated */"
+      if packed && (← IO.getEnv "LEAN_NATIVE_E2_DUMP") == some "1" then
+        IO.FS.writeFile (outBin ++ ".e2.c") effectiveStockC
       IO.FS.writeFile mainWrapperPath (
         "#include <lean/lean.h>\n" ++
         "extern void lean_initialize_runtime_module(void);\n" ++
@@ -920,7 +923,8 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         "}\n"
       )
       stockHasMain := (effectiveStockC.splitOn "\nint main(").length > 1 || effectiveStockC.startsWith "int main("
-      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", stockObj])
+      let extra := if packed then #["-march=native"] else #[]
+      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ extra ++ #[stockCPath, "-o", stockObj])
       if !stockHasMain then
         let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[mainWrapperPath, "-o", mainObj])
       linkInputs := if stockHasMain then #[stockObj] else #[mainObj, stockObj]
