@@ -40,6 +40,8 @@ partial def bound (sc : Scope) : Exp → Option Nat
   | .bin .mul .nat a b => do
     let v := (← bound sc a) * (← bound sc b)
     guard (v < natLimit); some v
+  -- only in `lastIndex`; a zero count wraps upward, or guards a loop that does not run
+  | .bin .sub .nat a _ => bound sc a
   | .bin _ .nat _ _ => none
   | _ => some (2 ^ 64)
 
@@ -406,7 +408,7 @@ def parentDecl (p : Plan) (ns : List Need) (refs : List ArrRef) (f : String) (W 
         start (List.range W) [] fun r =>
           match p.outer with
           | .reduce .. => k r
-          | .build .. => .rcDec out 1 <$> k out
+          | .build .. => k out
     match p.outer with
     | .reduce .. => run 0
     | .build .. => newOut p env n run
