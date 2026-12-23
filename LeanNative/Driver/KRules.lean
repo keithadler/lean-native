@@ -66,4 +66,68 @@ def ranges (f : E .d → E .d) (init : Nat) : Program :=
       .loop 2 (len * 8) .size 1 (seq [.bind 0 (mx cur 0 + val i), .bind 1 (mx best cur)])]
     result := .scalar best }
 
+private def planes (inputs : List Q) (alive : Q) (a b : Nat) : S × Q := Id.run do
+  let mut code := []
+  let mut column := inputs
+  let mut id := 30
+  let mut birth : Q := .lit (2^64-1)
+  let mut keep := alive
+  for j in [0:4] do
+    let mut next := []
+    for _ in [0:8] do
+      let x::y::rest := column | break
+      let z := rest.headD 0
+      code := code ++ [S.bind id (x ^^^ y ^^^ z), .bind (id+1) ((x &&& y) ||| ((x ^^^ y) &&& z))]
+      column := rest.drop 1 ++ [E.var id]
+      next := next ++ [(E.var (id+1) : Q)]
+      id := id+2
+    let v := column.headD 0
+    let inv := v ^^^ .lit (2^64-1)
+    birth := birth &&& (if a.testBit j then v else inv)
+    keep := keep &&& (if b.testBit j then v else inv)
+    column := next
+  return (seq code, birth ||| keep)
+
+private def cell (src dst above row below x : Q) (a b : Nat) (single : Bool) : S :=
+  let load := fun y => (E.load (src + 8*y) : Q)
+  let neighbors := [above,row,below].zipIdx.flatMap fun (y,j) =>
+    let v := load (y+x)
+    let left := (v <<< 1) ||| (load (if single then y+x else y+x-1) >>> 63)
+    let right := (v >>> 1) ||| (load (if single then y+x else y+x+1) <<< 63)
+    if j == 1 then [left,right] else [left,v,right]
+  let (code,out) := planes neighbors (load (row+x)) a b
+  .seq code (.store (dst + 8*(row+x)) out)
+
+def grid (steps a b : Nat) : Program :=
+  let n : Q := .arg
+  let w : Q := n >>> 6
+  let pitch := w+2
+  let one : Q := .bin .eq w 1
+  let bytes : Q := 8 * .sel one (n+2) (n*pitch)
+  let src : Q := .var 0
+  let dst : Q := .var 1
+  let x : Q := .var 2
+  let y : Q := .var 3
+  let row := y*pitch+1
+  let above := E.sel (.bin .eq y 0) (n-1) (y-1) * pitch + 1
+  let below := E.sel (.bin .eq (y+1) n) 0 (y+1) * pitch + 1
+  let halo := fun (p r len : Q) => seq [
+    .store (p+8*(r-1)) (.load (p+8*(r+len-1)) : Q), .store (p+8*(r+len)) (.load (p+8*r) : Q)]
+  let pack := fun (atIndex pos : Q) => S.store (8*pos) (.gatherBits (64*atIndex))
+  let swap := seq [.bind 6 src, .bind 0 dst, .bind 1 (.var 6 : Q)]
+  let small := seq [.loop 2 0 n 1 (pack x (x+1)), halo 0 1 n,
+    .loop 7 0 (.lit steps) 1 (seq [.loop 2 0 n 1 (cell src dst 0 1 2 x a b true), halo dst 1 n, swap])]
+  let large := seq [.loop 3 0 n 1 (seq [.loop 2 0 w 1 (pack (y*w+x) (row+x)), halo 0 row w]),
+    .loop 7 0 (.lit steps) 1 (seq [.loop 3 0 n 1 (seq [
+      .loop 2 0 w 1 (cell src dst above row below x a b false), halo dst row w]), swap])]
+  let compact := S.store (dst+8*(y*w+x)) (.load (src+8*(row+x)) : Q)
+  let bad : E .b := .var 8
+  { check := seq [.bind 8 (0 : E .b), .loop 2 0 .size 1 (.bind 8 (bad ||| .byte x))]
+    guard := (.bin .lt 0 n) &&& (.bin .lt n (.lit (2^31))) &&& (.bin .eq (n &&& 63) 0) &&&
+      (.bin .eq (n*n) .size) &&& (.bin .lt (.cast false bad) 2)
+    scratch := bytes*2
+    body := seq [.bind 0 (0 : Q), .bind 1 bytes, .branch one small large,
+      .branch one (.bind 1 (src+8)) (.loop 3 0 n 1 (.loop 2 0 w 1 compact))]
+    result := .bits 2 (.load (dst+8*x)) }
+
 end LeanNative.K

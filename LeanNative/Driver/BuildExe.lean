@@ -728,8 +728,9 @@ def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plan : Algorithm.Plan) : Op
   guard ((d.params.zip slow.params).all fun (p,q) => !p.borrow || q.borrow)
   let ll ← lowerModuleChecked m arch
   let fn ← ll.fns.find? (·.name == sym)
-  let owned := (fn.params.zip d.params).any fun (p,q) => p.ty == .ptr 0 && !q.borrow
-  let releaseSlow := (d.params.zip slow.params).any fun (p,q) => !p.borrow && q.borrow
+  if d.params.length == 2 then guard (d.params.head!.borrow == slow.params.head!.borrow)
+  let owned := fn.params.getLast!.ty == .ptr 0 && !d.params.getLast!.borrow
+  let releaseSlow := owned && slow.params.getLast!.borrow
   let fast := K.lower k fn old owned releaseSlow
   let ptr := Backend.LLVMAst.LLVMType.ptr 0
   let vt := Backend.LLVMAst.LLVMType.vec 8 (.int .i64)

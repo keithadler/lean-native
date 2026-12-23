@@ -236,41 +236,8 @@ def ETwoStep (n : Nat) (g : ByteArray) : ByteArray :=
     out.push (if c == {a} || (c == {b} && g.get! (y * n + x) == 1) then 1 else 0)) out)
     (ByteArray.emptyWithCapacity (n * n))
 def ETwoRoot (n : Nat) (g : ByteArray) : ByteArray := Nat.fold {k} (fun _ _ g => ETwoStep n g) g\n"
-  let neighbors := ["above","row","below"].flatMap fun y =>
-    let center := s!"v[{y} + x]!"
-    let l := s!"(({center} <<< 1) ||| (v[{y} + prev]! >>> 63))"
-    let r := s!"(({center} >>> 1) ||| (v[{y} + nextCol]! <<< 63))"
-    if y == "row" then [l,r] else [l,center,r]
-  let width := neighbors.length.log2 + 1
-  let bits := s!"({isCount width a}) ||| (({isCount width b}) &&& v[row + x]!)"
   return ⟨"bit-stencil", pat, [(`ETwoRoot,n), (`ETwoNear,near), (`ETwoStep,step)], fun dest old =>
-    s!"def {dest} (n : Nat) (g : ByteArray) : ByteArray := Id.run do
-  if n == 0 || n % 64 != 0 || g.size != n*n then return {old} n g
-  let w := n / 64
-  let mut v : Array UInt64 := Array.emptyWithCapacity (n*w)
-  for j in [0:n*w] do
-    let mut word : UInt64 := 0
-    for bit in [0:64] do
-      let c := g.get! (j*64+bit)
-      if c > 1 then return {old} n g
-      word := word ||| (c.toUInt64 <<< bit.toUInt64)
-    v := v.push word
-  for _ in [0:{k}] do
-    let mut out : Array UInt64 := Array.emptyWithCapacity (n*w)
-    for y in [0:n] do
-      let above := (y+n-1) % n * w
-      let row := y*w
-      let below := (y+1) % n * w
-      for x in [0:w] do
-        let prev := if x == 0 then w-1 else x-1
-        let nextCol := if x+1 == w then 0 else x+1
-{countPlanes neighbors}        out := out.push ({bits})
-    v := out
-  let mut result := ByteArray.emptyWithCapacity (n*n)
-  for word in v do
-    for bit in [0:64] do
-      result := result.push ((word >>> bit.toUInt64).toUInt8 &&& 1)
-  return result\n", none⟩
+    s!"@[noinline] def {dest} (n : Nat) (g : ByteArray) : ByteArray := {old} n g\n", some (K.grid k a b)⟩
 
 def rewrite (env : Environment) (src file : String) (mod : Name) : IO Environment := do
   for (n,_) in (Compiler.LCNF.impureExt.getState env).toList do

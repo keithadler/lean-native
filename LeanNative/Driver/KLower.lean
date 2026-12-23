@@ -64,6 +64,13 @@ private def expr {w : W} : E w → M Operand
     let v ← reg fun r => .lshr r false .i64 raw (c 1)
     reg fun r => .trunc r .i64 v .i32
   | .byte i => do readAt (← gep (← get).src (← expr i)) .i8
+  | .gatherBits i => do
+    let p ← gep (← get).src (← expr i)
+    let ty := LLVMType.vec 64 (.int .i8)
+    let v ← reg fun r => .load r false ty p 1
+    let bits ← reg fun r => .bitcast r ty v (.vec 512 (.int .i1))
+    let mask ← reg fun r => .shufflevector r 512 512 (.int .i1) bits .poison ((List.range 64).map (·*8))
+    reg fun r => .bitcast r (.vec 64 (.int .i1)) mask (.int .i64)
   | .load i => do readAt (← gep (← get).mem (← expr i)) (width w)
   | @E.cast u _ sign x => do
     let v ← expr x
@@ -189,15 +196,25 @@ private def output (bytes owned : Bool) : M Operand := do
 
 private def build (k : Program) (fn : LLVMFn) (fallback : String) (owned releaseSlow : Bool) : M Unit := do
   let args := fn.params.map fun p => (p.ty, Operand.reg p.name)
+  let mut tag := c 1
   for (ty,v) in args do
     if ty == ptr then
+      if args.length == 2 && v == args.head!.2 then
+        let bits ← reg fun r => .ptrtoint r 0 v .i64
+        tag ← reg fun r => .and_ r .i64 bits (c 1)
+        let arg ← reg fun r => .lshr r false .i64 bits (c 1)
+        modify fun s => { s with arg }
+        continue
       let n ← readAt (← gep v (c 8))
       let src ← gep v (c 24)
       modify fun s => { s with len := n, input := v, src := src }
     else
       let x ← if ty == .int .i32 then reg fun r => .zext r .i32 v .i64 else pure v
       modify fun s => { s with arg := x }
-  finish (.condBr (← test (← expr k.guard)) "fast" "fallback") "fallback"
+  stmt k.check
+  let good ← expr k.guard
+  let accept ← reg fun r => .and_ r .i64 tag good
+  finish (.condBr (← test accept) "fast" "fallback") "fallback"
   let slow ← reg fun r => .call (some r) fn.retTy fallback args
   if releaseSlow then release (← get).input
   finish (.ret (some (fn.retTy,slow))) "fast"
@@ -224,6 +241,20 @@ private def build (k : Program) (fn : LLVMFn) (fallback : String) (owned release
         let t ← reg fun r => .shl r .none .i64 v (c 1)
         let raw ← reg fun r => .or_ r .i64 t (c 1)
         emit (.store false (.int .i64) raw (← gep dst (← expr (.var i : Q)) .i64) 8)
+      pure o
+    | .bits i x => do
+      let o ← output true owned
+      let dst ← gep o (c 24)
+      let count ← reg fun r => .lshr r false .i64 n (c 6)
+      loop i (c 0) count (c 1) do
+        let word ← expr x
+        let mask ← reg fun r => .bitcast r (.int .i64) word (.vec 64 (.int .i1))
+        let spread := (List.range 512).map fun j => if j%8 == 0 then j/8 else 64
+        let bits ← reg fun r => .shufflevector r 64 64 (.int .i1) mask .constZero spread
+        let v ← reg fun r => .bitcast r (.vec 512 (.int .i1)) bits (.vec 64 (.int .i8))
+        let idx ← expr (.var i : Q)
+        let off ← reg fun r => .shl r .none .i64 idx (c 6)
+        emit (.store false (.vec 64 (.int .i8)) v (← gep dst off) 1)
       pure o
     | .bytes i x => do
       let o ← output true owned

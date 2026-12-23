@@ -13,6 +13,7 @@ inductive E : W → Type where
   | lane (r j : Nat) : E .q
   | slot (i : E .q) : E .d
   | byte (i : E .q) : E .b
+  | gatherBits (i : E .q) : E .q
   | load {w} (i : E .q) : E w
   | cast {u w} (signed : Bool) (x : E u) : E w
   | bin {w} (op : Op) (x y : E w) : E w
@@ -54,8 +55,10 @@ inductive Result where
   | scalar (x : Q)
   | array (index : Nat) (x : E .d)
   | bytes (index : Nat) (x : E .b)
+  | bits (index : Nat) (x : Q)
 
 structure Program where
+  check : S := .skip
   guard : Q
   scratch : Q
   body : S
@@ -89,6 +92,8 @@ def eval (a : Input) (s : State) {w : W} : E w → Nat
   | .lane r j => ((s.vectors.lookup r).getD #[])[j]?.getD 0
   | .slot i => (a.slots[eval a s i]?.getD 0).toNat
   | .byte i => (a.bytes[eval a s i]?.getD 0).toNat
+  | .gatherBits i => (List.range 64).foldl (fun x j =>
+      x ||| (((a.bytes[eval a s i+j]?.getD 0).toNat &&& 1) <<< j)) 0
   | .load i => (List.range (w.bits/8)).foldl (fun x j =>
       x + ((s.mem[eval a s i+j]?.getD 0).toNat <<< (8*j))) 0
   | @E.cast u _ sign x =>
@@ -143,11 +148,13 @@ def exec (a : Input) (s : State) : S → State
     count.fold (fun j _ t => exec a (put t .q i (l+j*d)) body) s
 
 def denote (k : Program) (a : Input) : Option Value := do
-  guard (eval a {} k.guard != 0)
+  guard (eval a (exec a {} k.check) k.guard != 0)
   let s := exec a { mem := ByteArray.mk (Array.replicate (eval a {} k.scratch) 0) } k.body
   match k.result with
   | .scalar x => return .scalar (eval a s x).toUInt64
   | .array i x => return .array (Array.ofFn fun j : Fin a.size => (eval a (put s .q i j) x).toUInt32)
   | .bytes i x => return .bytes ⟨Array.ofFn fun j : Fin a.size => (eval a (put s .q i j) x).toUInt8⟩
+  | .bits i x => return .bytes ⟨Array.ofFn fun j : Fin a.size =>
+      ((eval a (put s .q i (j.val / 64)) x >>> (j.val % 64)) &&& 1).toUInt8⟩
 
 end LeanNative.K
