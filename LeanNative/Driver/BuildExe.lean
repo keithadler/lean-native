@@ -1040,8 +1040,12 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         if receipt.mode == .lnir then #[mainObj, lnirObj] ++ rtExtraLinkObjs
         else (if stockHasMain then #[] else #[mainObj]) ++ #[lnirObj] ++ rtExtraLinkObjs ++ #[stockObj]
 
+    -- with link-time optimisation the linker generates the code
+    let selectFlags := if cpuFlags.contains "-disable-cgp-select2branch" && ltoFlags.size > 0 then
+        #["-Wl,-mllvm,-x86-cmov-converter=false", "-Wl,-mllvm,-disable-cgp-select2branch"]
+      else #[]
     let linkArgs : Array String :=
-      #[optFlag] ++ cpuFlags ++ ltoFlags ++ linkInputs ++
+      #[optFlag] ++ cpuFlags ++ selectFlags ++ ltoFlags ++ linkInputs ++
       #[s!"-L{libLeanDir}", s!"-Wl,-rpath,{libLeanDir}", "-lleanshared", "-lm", "-lpthread", "-ldl", "-o", outBin]
     let _ ← runCheckedCmd clangBin linkArgs
     return (nativeMod, llOutPath, receipt)
