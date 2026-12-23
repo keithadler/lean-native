@@ -27,7 +27,7 @@ theorem correct_seq {a b : Stmt} (iha : Correct a) (ihb : Correct b) : Correct (
 theorem correct_set (w : IntWidth) (x : Nat) (e : Exp w) : Correct (.set w x e) := by
   intro G pm vm n l cur st s fn T r _ hs _ _ _ _
   obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok e hs.vb hs.vr
-  exact Goes.instrs r1 ((hs.regs f1 m1 le).setVar (w, x) op e1) f1
+  exact Goes.instrs r1 ((hs.regs f1 m1 le).setVar (.int w, x) (op.int w) e1) f1
 
 theorem byteSize_pos (w : IntWidth) : 0 < w.byteSize := by cases w <;> decide
 
@@ -65,8 +65,8 @@ theorem correct_load (w : IntWidth) (x : Nat) (src : Src) (off : Exp .i64) :
     simp only []
     rw [g2]
   · subst ho
-    exact ((hs1.regs (n' := c.n + 2) f3 rfl (Nat.le_add_right _ _)).need _).setVar (w, x)
-      (.reg _ (Nat.lt_succ_self _)) (eval_reg_bind _ _ _)
+    exact ((hs1.regs (n' := c.n + 2) f3 rfl (Nat.le_add_right _ _)).need _).setVar (.int w, x)
+      (.reg _ _ (Nat.lt_succ_self _)) (eval_reg_bind _ _ _)
 
 theorem correct_store (w : IntWidth) (b : Nat) (off : Exp .i64) (e : Exp w) :
     Correct (.store w b off e) := by
@@ -90,10 +90,10 @@ theorem correct_store (w : IntWidth) (b : Nat) (off : Exp .i64) (e : Exp w) :
   cases hk : G.lay b with
   | none => rw [hs.mi.none hk] at hb; omega
   | some k =>
-    have hm := hG.mem hk
-    have hsane := hG.wf.sane k hm.1
-    have hbase := base_toNat hsane
+    obtain ⟨hm, hwr, hlo, hhi⟩ := hG.mem hk
+    have hsane := hG.wf.sane _ hm
     obtain ⟨h1, h2, _⟩ := hs2.mi.priv hk
+    have hbase := base_area hG.wf hm hlo hhi (by omega)
     let c := lowerE vm off n
     let d := lowerE vm e c.n
     let a := BitVec.ofNat 64 ((BitVec.ofNat 64 k.base).toNat + o.toNat)
@@ -104,8 +104,8 @@ theorem correct_store (w : IntWidth) (b : Nat) (off : Exp .i64) (e : Exp w) :
       (ByteMem.initBytes (ByteMem.natToLEBytes w.byteSize (e.eval s.vars).toNat))) }
     have f4 : Frame d.n st2 st4 := Frame.bind st2 (.ptr a) (Nat.le_refl d.n)
     have hc : accessCheck st3.mem a w.byteSize 1 true = none :=
-      access_ok (m := st2.mem) (hs2.mi.wf hG) (hs2.mi.allocs ▸ hm.1) hw (by rw [ha]; omega)
-        (by rw [ha]; omega) _ (fun _ => hm.2)
+      access_ok (m := st2.mem) (hs2.mi.wf hG) (hs2.mi.allocs ▸ hm) hw (by rw [ha]; omega)
+        (by rw [ha]; omega) _ (fun _ => hwr)
     rw [hex]
     refine Goes.instrs (st' := st4) (fun rc => ?_) ?_ ((f1.trans f2 le1).trans f4
       (Nat.le_trans le1 le2))
@@ -250,7 +250,7 @@ theorem correct_for (x : Nat) (lo hi step : Exp .i64) {body : Stmt} (ih : Correc
   have here1 := here.right
   have hHvb : VBound t vmH := setRegs_bound hs3.vb vs (Nat.le_succ _)
   have sb := lowerS_static body (pm := pm) (l + 3) (l + 1)
-    ((hHvb.mono (Nat.le_succ t)).set (.i64, x) (.reg iv (by omega)))
+    ((hHvb.mono (Nat.le_succ t)).set (.i64, x) (.reg _ iv (by omega)))
   have hcur : cur ≠ cb.cur := by
     have h1 : cb.cur = l + 1 ∨ (l + 3 ≤ cb.cur ∧ cb.cur < cb.l) := sb.hcur
     omega
@@ -323,8 +323,8 @@ theorem step_calloc {A : Allocator} {rc : RunCall} (ok : CallOk A.oracle rc) (st
     (h : A.oracle "calloc" [.bits .i64 n, .bits .i64 1#64] st.mem = some ⟨some p, m'⟩) :
     stepInstrBy rc st (callocI d o) = .inr (bindReg { st with mem := m' } (rn d) p) := by
   have h1 : evalOperand st (.constInt .i64 1#64) = .bits .i64 1#64 := rfl
-  simp only [stepInstrBy, callocI, List.map_cons, List.map_nil, oo.typed, ho,
-    (Op.const (n := 0) .i64 1#64).typed, h1]
+  simp only [stepInstrBy, callocI, List.map_cons, List.map_nil, fun w => oo.typed st w, ho,
+    fun w => (Op.const (n := 0) .i64 1#64).typed st w, h1]
   rw [ok _ _ _ _ _ _ (.inl rfl)]
   simp only [extCall, h]
 
@@ -332,7 +332,7 @@ theorem step_free {A : Allocator} {rc : RunCall} (ok : CallOk A.oracle rc) (st :
     {o : Operand} {m : Nat} (oo : Op m o) {p : BitVec 64} (ho : evalOperand st o = .ptr p)
     {m' : ByteMem} (h : A.oracle "free" [.ptr p] st.mem = some ⟨none, m'⟩) :
     stepInstrBy rc st (freeI o) = .inr { st with mem := m' } := by
-  simp only [stepInstrBy, freeI, List.map_cons, List.map_nil, oo.typed, ho]
+  simp only [stepInstrBy, freeI, List.map_cons, List.map_nil, oo.typedPtr, ho]
   rw [ok _ _ _ _ _ _ (.inr rfl)]
   simp only [extCall, h]
 
@@ -342,7 +342,7 @@ theorem Apart.ne {k k' : AllocBlock} (h : Apart k k') (hs : Sane k) (hs' : Sane 
   unfold Apart at h; omega
 
 /-- One more private buffer in scope. -/
-abbrev Geo.push (G : Geo) (b : Nat) (k : AllocBlock) (m : ByteMem) : Geo :=
+abbrev Geo.push (G : Geo) (b : Nat) (k : Area) (m : ByteMem) : Geo :=
   { G with m0 := m, lay := fun c => if c = b then some k else G.lay c }
 
 abbrev pushPtr (pm : Nat → Operand) (b : Nat) (o : Operand) : Nat → Operand :=
@@ -356,8 +356,8 @@ theorem alloc_enter {G : Geo} {pm : Nat → Operand} {vm : VMap} {n : Nat} {st1 
         some ⟨some (.ptr (BitVec.ofNat 64 k.base)), m'⟩ ∧ G.A.Heap k ∧ Sane k ∧
       (∀ k' ∈ G.m0.allocs, Apart k k') ∧ m'.allocs = k :: G.m0.allocs ∧
       (∀ k' ∈ G.m0.allocs, ∀ a, In a k' → m'.readByte a = st1.mem.readByte a) ∧
-      (G.push b k m').OK ∧
-      SRel (G.push b k m') (pushPtr pm b (reg n)) vm (n + 1)
+      (G.push b (whole k) m').OK ∧
+      SRel (G.push b (whole k) m') (pushPtr pm b (reg n)) vm (n + 1)
         (bindReg { st1 with mem := m' } (rn n) (.ptr (BitVec.ofNat 64 k.base)))
         (s.push b z.toNat) := by
   have wf1 := hs1.mi.wf hG
@@ -370,47 +370,48 @@ theorem alloc_enter {G : Geo} {pm : Nat → Operand} {vm : VMap} {n : Nat} {st1 
     (hold k' hk').ne hsane (hG.wf.sane k' hk')
   have hkeep' : ∀ k' ∈ G.m0.allocs, ∀ a, In a k' → m'.readByte a = st1.mem.readByte a :=
     fun k' hk' => hkeep k' (hs1.mi.allocs ▸ hk') trivial
-  let G' : Geo := G.push b k m'
-  have layb : G'.lay b = some k := ite_eq_left rfl
+  let G' : Geo := G.push b (whole k) m'
+  have layb : G'.lay b = some (whole k) := ite_eq_left rfl
   have layn : ∀ {c'}, c' ≠ b → G'.lay c' = G.lay c' := fun h => ite_eq_right h
   have hal' : m'.allocs = k :: G.m0.allocs := by rw [hal, hs1.mi.allocs]
   have hG' : G'.OK := by
-    refine ⟨⟨fun k' hk' => ?_, ?_⟩, fun {c' k'} h => ?_, fun {c1 c2 k'} h h' => ?_, fun {j} hj => ?_⟩
+    refine ⟨⟨fun k' hk' => ?_, ?_⟩, fun {c' k'} h => ?_, fun {c1 c2 k1 k2} h h' ee => ?_, fun {j} hj => ?_⟩
     · rcases List.mem_cons.mp (hal' ▸ hk') with rfl | hk'
       · exact hsane
       · exact hG.wf.sane _ hk'
     · show m'.allocs.Pairwise Apart
       rw [hal']; exact List.pairwise_cons.mpr ⟨hold, hG.wf.apart⟩
-    · show k' ∈ m'.allocs ∧ _
+    · show k'.blk ∈ m'.allocs ∧ _
       rw [hal']
       by_cases e : c' = b
       · subst e
         obtain rfl := Option.some.inj (layb.symm.trans h)
-        exact ⟨List.mem_cons_self .., hwr⟩
+        exact ⟨List.mem_cons_self .., hwr, Nat.le_refl _, Nat.le_refl _⟩
       · rw [layn e] at h
         exact ⟨List.mem_cons_of_mem _ (hG.mem h).1, (hG.mem h).2⟩
     · by_cases e1 : c1 = b <;> by_cases e2 : c2 = b
       · rw [e1, e2]
       · rw [e1] at h; rw [layn e2] at h'
         obtain rfl := Option.some.inj (layb.symm.trans h)
-        exact absurd rfl (hbne _ (hG.mem h').1)
+        exact absurd (congrArg AllocBlock.base ee.symm) (hbne _ (hG.mem h').1)
       · rw [e2] at h'; rw [layn e1] at h
         obtain rfl := Option.some.inj (layb.symm.trans h')
-        exact absurd rfl (hbne _ (hG.mem h).1)
-      · rw [layn e1] at h; rw [layn e2] at h'; exact hG.inj h h'
+        exact absurd (congrArg AllocBlock.base ee) (hbne _ (hG.mem h).1)
+      · rw [layn e1] at h; rw [layn e2] at h'; exact hG.inj h h' ee
     · obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hG.inp hj
-      refine ⟨?_, fun c' h => ?_, h3, h4, fun i hi => ?_, h6⟩
+      refine ⟨?_, fun c' r h => ?_, h3, h4, fun i hi => ?_, h6⟩
       · show G.ik j ∈ m'.allocs
         rw [hal']; exact List.mem_cons_of_mem _ h1
       · by_cases e : c' = b
         · subst e
-          have e2 := Option.some.inj (layb.symm.trans h)
-          exact hbne _ h1 (congrArg AllocBlock.base e2.symm)
-        · rw [layn e] at h; exact h2 c' h
+          obtain rfl := Option.some.inj (layb.symm.trans h)
+          exact fun e2 => hbne _ h1 (congrArg AllocBlock.base e2.symm)
+        · rw [layn e] at h; exact h2 c' r h
       · have hi : i < (G.inp j).size := hi
         have hin : In ((G.ip j).toNat + i) (G.ik j) := ⟨by omega, by omega⟩
         show m'.readByte _ = _
-        rw [hkeep' _ h1 _ hin, hs1.mi.kept _ h1 h2 _ hin]
+        rw [hkeep' _ h1 _ hin, hs1.mi.kept _ h1 _ hin fun b r hb hr =>
+          h2 b r hb (hG.eq_blk hb hr h1 hin)]
         exact h5 i hi
   let pm' : Nat → Operand := pushPtr pm b (reg n)
   let s2 := s.push b z.toNat
@@ -441,7 +442,8 @@ theorem alloc_enter {G : Geo} {pm : Nat → Operand} {vm : VMap} {n : Nat} {st1 
           simp only [s2, St.push, Bufs.get_put_ne _ _ e]
           obtain ⟨h1, h2, h3⟩ := hs1.mi.priv h
           refine ⟨h1, h2, fun i hi => ?_⟩
-          exact (hkeep' _ (hG.mem h).1 _ ⟨by omega, by omega⟩).trans (h3 i hi)
+          obtain ⟨g1, _, g2, g3⟩ := hG.mem h
+          exact (hkeep' _ g1 _ ⟨by omega, by omega⟩).trans (h3 i hi)
       · by_cases e : c' = b
         · subst e; rw [layb] at h; cases h
         · rw [layn e] at h
@@ -470,8 +472,8 @@ theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct bo
     alloc_enter hG hs1 b z hz63 huse
   have hbne : ∀ k' ∈ G.m0.allocs, k'.base ≠ k.base := fun k' hk' =>
     (hold k' hk').ne hsane (hG.wf.sane k' hk')
-  let G' : Geo := G.push b k m'
-  have layb : G'.lay b = some k := ite_eq_left rfl
+  let G' : Geo := G.push b (whole k) m'
+  have layb : G'.lay b = some (whole k) := ite_eq_left rfl
   have layn : ∀ {c'}, c' ≠ b → G'.lay c' = G.lay c' := fun h => ite_eq_right h
   let pm' : Nat → Operand := pushPtr pm b (reg c.n)
   let st2 := bindReg { st1 with mem := m' } (rn c.n) (.ptr (BitVec.ofNat 64 k.base))
@@ -502,28 +504,29 @@ theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct bo
     refine ⟨hs3.vb, hs3.vr.frame hs3.vb f4, fun h => ?_, fun hj => ?_, ?_⟩
     · exact ⟨(hs1.pb h).1.mono hle2, ((hs1.pb h).1.eval f14).trans (hs1.pb h).2⟩
     · exact hs3.ib hj
-    · refine ⟨?_, fun {c' k'} h => ?_, fun {c'} h => ?_, fun k' hk' hn a ha => ?_, hroom4⟩
+    · refine ⟨?_, fun {c' k'} h => ?_, fun {c'} h => ?_, fun k' hk' a ha hn => ?_, hroom4⟩
       · show m4.allocs = _
         rw [hal4, hs3.mi.allocs]
         show m'.allocs.filter _ = _
         rw [hal', List.filter_cons_of_neg (by simp), List.filter_eq_self]
         exact fun k' hk' => decide_eq_true (hbne k' hk')
-      · have hm := (hG.mem h).1
+      · obtain ⟨hm, _, g2, g3⟩ := hG.mem h
         by_cases e : c' = b
         · subst e
           simp only [Bufs.get_put_same]
           obtain ⟨h1, h2, h3⟩ := hs1.mi.priv h
           refine ⟨h1, h2, fun i hi => ?_⟩
-          have hin : In (k'.base + i) k' := ⟨by omega, by omega⟩
-          have hnl : ∀ b', G'.lay b' ≠ some k' := fun b' h' => by
+          have hin : In (k'.base + i) k'.blk := ⟨by omega, by omega⟩
+          have hnl : ∀ b' r', G'.lay b' = some r' → ¬ r'.Has (k'.base + i) := fun b' r' h' => by
             by_cases e : b' = c'
             · subst e
-              have e2 := Option.some.inj (layb.symm.trans h')
-              exact hbne _ hm (congrArg AllocBlock.base e2.symm)
-            · rw [layn e] at h'; exact e (hG.inj h' h)
-          refine (back _ hm _ hin).trans ((hs3.mi.kept k' ?_ hnl _ hin).trans
+              obtain rfl := Option.some.inj (layb.symm.trans h')
+              exact (hold _ hm).symm.not_in hin
+            · rw [layn e] at h'
+              exact hG.apart h h' (Ne.symm e) ⟨by omega, by omega⟩
+          refine (back _ hm _ hin).trans ((hs3.mi.kept k'.blk ?_ _ hin hnl).trans
             ((hkeep' _ hm _ hin).trans (h3 i hi)))
-          show k' ∈ m'.allocs
+          show k'.blk ∈ m'.allocs
           rw [hal']; exact List.mem_cons_of_mem _ hm
         · simp only [Bufs.get_put_ne _ _ e]
           obtain ⟨h1, h2, h3⟩ := hs3.mi.priv ((layn e).trans h)
@@ -532,30 +535,161 @@ theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct bo
       · by_cases e : c' = b
         · subst e; simp only [Bufs.get_put_same]; exact hs.mi.none h
         · simp only [Bufs.get_put_ne _ _ e]; exact hs3.mi.none ((layn e).trans h)
-      · refine (back _ hk' _ ha).trans ((hs3.mi.kept k' ?_ (fun b' h' => ?_) _ ha).trans
-          ((hkeep' _ hk' _ ha).trans (hs1.mi.kept k' hk' hn a ha)))
+      · refine (back _ hk' _ ha).trans ((hs3.mi.kept k' ?_ _ ha (fun b' r' h' => ?_)).trans
+          ((hkeep' _ hk' _ ha).trans (hs1.mi.kept k' hk' a ha hn)))
         · show k' ∈ m'.allocs
           rw [hal']; exact List.mem_cons_of_mem _ hk'
         · by_cases e : b' = b
           · subst e
-            have e2 := Option.some.inj (layb.symm.trans h')
-            exact hbne _ hk' (congrArg AllocBlock.base e2.symm)
-          · rw [layn e] at h'; exact hn b' h'
+            obtain rfl := Option.some.inj (layb.symm.trans h')
+            exact (hold _ hk').symm.not_in ha
+          · rw [layn e] at h'; exact hn b' r' h'
   refine ⟨st4, hs4, f1.trans f14 le, fun res hr => ?_⟩
   simp only [lowerS, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
     List.cons_append, List.nil_append]
   refine .instrs r1 (.ins (st' := st2) (fun rc ok => step_calloc ok st1 c.n op e1' hcall) ?_)
   exact run3 res (.ins (st' := st4) (fun rc ok => step_free ok st3 hp3.1 hp3.2 hfree) hr)
 
-/-- The lowering of statements is correct. -/
-theorem lowerS_ok : ∀ s : Stmt, Correct s
-  | .skip => correct_skip
-  | .seq a b => correct_seq (lowerS_ok a) (lowerS_ok b)
-  | .set w x e => correct_set w x e
-  | .load w x src off => correct_load w x src off
-  | .store w b off e => correct_store w b off e
-  | .ite c a b => correct_ite c (lowerS_ok a) (lowerS_ok b)
-  | .for_ x lo hi step body => correct_for x lo hi step (lowerS_ok body)
-  | .alloc b size body => correct_alloc b size (lowerS_ok body)
+/-- The jump back to a loop header: the registers of the phis are written again. -/
+theorem SRel.back {G : Geo} {pm : Nat → Operand} {vm vm' : VMap} {n m : Nat} {st st' : ExecState}
+    {s : St} (h : SRel G pm vm' m st s) (hvm : VBound n vm)
+    (hpb : ∀ {b k}, G.lay b = some k → Op n (pm b)) (hib : ∀ {j}, (G.inp j).size ≠ 0 → 2 * j < n)
+    {vs : List Var} (hs : ∀ v, v ∉ vs → vm' v = vm v) (hf : Frame n st st') (hm : st'.mem = st.mem) :
+    SRel G pm (vm.setRegs n vs) (n + vs.length)
+      (commitPhis st' (binds (fun v => evalOperand st (vm' v)) n vs)) s := by
+  have fc := hf.trans (commit_frame (fun v => evalOperand st (vm' v)) vs n st') (Nat.le_refl n)
+  have le := Nat.le_add_right n vs.length
+  refine ⟨setRegs_bound hvm vs (Nat.le_refl _), fun v => ?_, fun hb => ?_, fun hj => ?_, ?_⟩
+  · by_cases hv : v ∈ vs
+    · rw [commit_setRegs _ _ hv]; exact h.vr v
+    · rw [setRegs_notin hv, (hvm v).eval fc, ← hs v hv]; exact h.vr v
+  · exact ⟨(hpb hb).mono le, ((hpb hb).eval fc).trans (h.pb hb).2⟩
+  · exact ⟨Nat.lt_of_lt_of_le (hib hj) le, ((Op.reg _ (hib hj)).eval fc).trans (h.ib hj).2⟩
+  · rw [commit_mem, hm]; exact h.mi
+
+/-- The rounds of `while_`, entered at the header, after its phis. -/
+theorem while_ok {G : Geo} {pm : Nat → Operand} {vm : VMap} {fn : LLVMFn} {T : Terminator}
+    {body : Stmt} (ih : Correct body) (c : Exp .i1) (hG : G.OK) {l l0 n : Nat} {r : List Item}
+    {st0 : ExecState} {vs : List Var} (hvs : vs = body.assigned.eraseDups) (hl0 : l0 < l)
+    (hvm : VBound n vm) (hpb : ∀ {b k}, G.lay b = some k → Op n (pm b))
+    (hib : ∀ {j}, (G.inp j).size ≠ 0 → 2 * j < n) {vmH : VMap} (hvmH : vmH = vm.setRegs n vs)
+    {cc : ECode} (hcc : cc = lowerE vmH c (n + vs.length)) {cb : SCode}
+    (hcb : cb = lowerS body pm vmH cc.n (l + 3) (l + 1)) {hdr : List Item}
+    (hhdr : hdr = cc.is.map .ins ++ (.blk (.condBr cc.op (bn (l + 1)) (bn (l + 2))) (bn (l + 1)) []
+      :: (cb.items ++ (.blk (.br (bn l)) (bn (l + 2)) [] :: r))))
+    (here : Here fn T (.blk (.br (bn l)) (bn l)
+      (mkPhis vm cb.vm (bn l0) (bn cb.cur) n vs) :: hdr)) :
+    ∀ (N : Nat) (st : ExecState) (s : St), SRel G pm vmH (n + vs.length) st s → Frame n st0 st →
+      (whileLoop (fun t => truth (c.eval t.vars)) (body.exec G.inp) N s).ok = true →
+      (whileLoop (fun t => truth (c.eval t.vars)) (body.exec G.inp) N s).used ≤ G.R →
+      ∃ st', SRel G pm vmH cb.n st'
+          (whileLoop (fun t => truth (c.eval t.vars)) (body.exec G.inp) N s) ∧ Frame n st0 st' ∧
+        ∀ res, Runs G.A.oracle fn T r st' (l + 2) res → Runs G.A.oracle fn T hdr st l res := by
+  have hH : Target fn T l _ hdr := here.head
+  have here1 : Here fn T hdr := here.tail
+  rw [hhdr] at here1
+  have hB := here1.right.head
+  have hE := here1.right.tail.right.head
+  have hbody := here1.right.tail
+  have le0 := Nat.le_add_right n vs.length
+  have hbv : VBound (n + vs.length) vmH := by
+    rw [hvmH]; exact setRegs_bound hvm vs (Nat.le_refl _)
+  -- the end of the loop, when the test fails
+  have stop : ∀ (st : ExecState) (s : St), SRel G pm vmH (n + vs.length) st s → Frame n st0 st →
+      truth (c.eval s.vars) = false →
+      ∃ st', SRel G pm vmH cb.n st' s ∧ Frame n st0 st' ∧
+        ∀ res, Runs G.A.oracle fn T r st' (l + 2) res → Runs G.A.oracle fn T hdr st l res := by
+    intro st s hs hf hc
+    obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, _⟩ := lowerE_ok c hs.vb hs.vr
+    rw [← hcc] at r1 e1 le
+    have sb := lowerS_static body (pm := pm) (l + 3) (l + 1) (hbv.mono le)
+    rw [← hcb] at sb
+    refine ⟨jump st1 l [], hs.regs (st' := jump st1 l []) f1 m1 (Nat.le_trans le sb.hn),
+      (hf.trans f1 le0 : Frame n st0 st1), fun res hr => ?_⟩
+    rw [hhdr]
+    refine .instrs r1 (.condBr e1 (ph := []) (r := r) ?_ ?_)
+    · simp only [hc, Bool.false_eq_true, ite_false]; exact hE
+    · simp only [hc, Bool.false_eq_true, ite_false]; exact hr
+  intro N
+  induction N with
+  | zero =>
+    intro st s hs hf hok _
+    have hc : truth (c.eval s.vars) = false := by
+      have h := (Bool.and_eq_true_iff.mp hok).2
+      simpa using h
+    obtain ⟨st', h1, h2, h3⟩ := stop st s hs hf hc
+    exact ⟨st', h1.need _, h2, h3⟩
+  | succ N IH =>
+    intro st s hs hf hok hus
+    cases hc : truth (c.eval s.vars) with
+    | false =>
+      simp only [whileLoop, hc, Bool.false_eq_true, ite_false]
+      exact stop st s hs hf hc
+    | true =>
+      simp only [whileLoop, hc, ite_true] at hok hus ⊢
+      obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, _⟩ := lowerE_ok c hs.vb hs.vr
+      rw [← hcc] at r1 e1 le
+      have sb := lowerS_static body (pm := pm) (l + 3) (l + 1) (hbv.mono le)
+      rw [← hcb] at sb
+      have hlat := while_later (c := fun t => truth (c.eval t.vars)) (exec_later G.inp body) N
+        (body.exec G.inp s)
+      have hs2 := hs.regs (st' := jump st1 l []) f1 m1 le
+      obtain ⟨st3, hs3, f3, run3⟩ := ih hG hs2 (by omega : l + 1 < l + 3) (hlat.1 hok)
+        (Nat.le_trans hlat.2 hus) (by rw [← hcb]; exact hbody)
+      rw [← hcb] at hs3 run3
+      have hcur : l0 ≠ cb.cur := by
+        have h1 : cb.cur = l + 1 ∨ (l + 3 ≤ cb.cur ∧ cb.cur < cb.l) := sb.hcur
+        omega
+      have hj := jump_mk st3 (cur := cb.cur) (l := l0) (l' := cb.cur) vs n hvm sb.vb
+        (.inr ⟨rfl, hcur⟩)
+      simp only [Ne.symm hcur, ite_false] at hj
+      have hs5 := hs3.back (st' := { st3 with prevBlock := some (bn cb.cur) }) (n := n) (vs := vs)
+        hvm hpb hib (fun v hv => by
+          rw [sb.same v (fun h => hv (by rw [hvs, List.mem_eraseDups]; exact h)), hvmH,
+            setRegs_notin hv]) (fun _ _ => rfl) rfl
+      rw [← hvmH, ← hj] at hs5
+      have f5 : Frame n st0 (jump st3 cb.cur (mkPhis vm cb.vm (bn l0) (bn cb.cur) n vs)) := by
+        rw [hj]
+        exact ((hf.trans f1 le0).trans f3 (Nat.le_trans le0 le) : Frame n st0 st3).trans (b := st3)
+          (commit_frame _ vs n _) (Nat.le_refl _)
+      obtain ⟨st', h1, h2, h3⟩ := IH _ _ hs5 f5 hok hus
+      refine ⟨st', h1, h2, fun res hr => ?_⟩
+      have h4 := h3 res hr
+      rw [hhdr]
+      refine .instrs r1 (.condBr e1 (ph := [])
+        (r := cb.items ++ (.blk (.br (bn l)) (bn (l + 2)) [] :: r)) ?_ ?_)
+      · simp only [hc, ite_true]; exact hB
+      · simp only [hc, ite_true]; exact run3 res (.br hH h4)
+
+theorem correct_while (fuel : Exp .i64) (c : Exp .i1) {body : Stmt} (ih : Correct body) :
+    Correct (.while_ fuel c body) := by
+  intro G pm vm n l cur st s fn T r hG hs hl hok hus here
+  let vs := body.assigned.eraseDups
+  let vmH := vm.setRegs n vs
+  let cc := lowerE vmH c (n + vs.length)
+  let cb := lowerS body pm vmH cc.n (l + 3) (l + 1)
+  let hdr : List Item := cc.is.map .ins ++
+    (.blk (.condBr cc.op (bn (l + 1)) (bn (l + 2))) (bn (l + 1)) [] ::
+      (cb.items ++ (.blk (.br (bn l)) (bn (l + 2)) [] :: r)))
+  have hitems : (lowerS (.while_ fuel c body) pm vm n l cur).items ++ r =
+      .blk (.br (bn l)) (bn l) (mkPhis vm cb.vm (bn cur) (bn cb.cur) n vs) :: hdr := by
+    simp only [lowerS, List.append_assoc, List.cons_append, List.nil_append]; rfl
+  rw [hitems] at here
+  have hbv : VBound (n + vs.length) vmH := setRegs_bound hs.vb vs (Nat.le_refl _)
+  have le : n + vs.length ≤ cc.n := (lowerE_static c hbv).1
+  have sb := lowerS_static body (pm := pm) (l + 3) (l + 1) (hbv.mono le)
+  have hj := jump_mk st (cur := cur) (l := cur) (l' := cb.cur) vs n hs.vb sb.vb (.inl rfl)
+  simp only [ite_true] at hj
+  have hs1 := hs.back (st' := { st with prevBlock := some (bn cur) }) (n := n) (vs := vs) hs.vb
+    (fun hb => (hs.pb hb).1) (fun hj => (hs.ib hj).1) (fun _ _ => rfl) (fun _ _ => rfl) rfl
+  rw [← hj] at hs1
+  have f1 : Frame n st (jump st cur (mkPhis vm cb.vm (bn cur) (bn cb.cur) n vs)) := by
+    rw [hj]; exact commit_frame _ vs n _
+  obtain ⟨st', h1, h2, h3⟩ := while_ok ih c hG (vs := vs) rfl hl hs.vb (fun hb => (hs.pb hb).1)
+    (fun hj => (hs.ib hj).1) (vmH := vmH) rfl (cc := cc) rfl (cb := cb) rfl (hdr := hdr) rfl here
+    (fuel.eval s.vars).toNat _ s hs1 f1 hok hus
+  refine ⟨st', h1, h2, fun res hr => ?_⟩
+  rw [hitems]
+  exact .br here.head (h3 res hr)
 
 end LeanNative.Loop

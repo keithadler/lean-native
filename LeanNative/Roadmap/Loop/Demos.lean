@@ -95,4 +95,62 @@ def windowSums : K where
       .store .i64 0 (.bin .shl (v64 2) (c64 3)) (v64 3 - v64 5)])])
   out := .buf (.bin .shl (.bin .lshr (v64 0) (c64 3) - v64 1 + c64 1) (c64 3))
 
+/-- Prefix sums of the 64-bit words of a borrowed array, written into a buffer of the caller. The
+words after the last full one are never written, so they are zero. -/
+def prefixInto : K where
+  name := "k1_prefix_into"
+  params := [.bytes]
+  body := .for_ 1 (c64 0) (.bin .lshr (v64 0) (c64 3)) (c64 1) (block [
+    .load .i64 2 (.inp 0) (.bin .shl (v64 1) (c64 3)),
+    .set .i64 3 (v64 3 + v64 2),
+    .store .i64 0 (.bin .shl (v64 1) (c64 3)) (v64 3)])
+  out := .into (v64 0 + c64 8)
+
+/-- Set bits of the greatest common divisor, by Euclid's algorithm. The second number falls in every
+round, so it is itself fuel enough. -/
+def gcdBits : K where
+  name := "k1_gcd_bits"
+  params := [.word .i64, .word .i64]
+  body := .while_ (v64 1) (.cmp .ne (v64 1) (c64 0)) (block [
+    .set .i64 2 (.bin .urem (v64 0) (v64 1)), .set .i64 0 (v64 1), .set .i64 1 (v64 2)])
+  out := .word .i64 (.popcount (v64 0))
+
+/-! ## Lanes: 16 words of 32 bits, 512 bits -/
+
+def w32 (i : Nat) : VExp 16 .i32 := .var i
+
+/-- Rotate the lanes by `k`. -/
+def rot (k : Nat) (a : VExp 16 .i32) : VExp 16 .i32 :=
+  .shuffle ((List.range 16).map (· + k)) a a
+
+/-- The largest 32-bit word of a borrowed array: 16 lanes, then their maximum by three shuffles and
+a fourth, then the words that are left. -/
+def maxWord : K where
+  name := "k1_max_word"
+  params := [.bytes]
+  body := block [
+    .set .i64 1 (.bin .and_ (v64 0) (.lit (~~~ 63#64))),
+    .for_ 2 (c64 0) (v64 1) (c64 64) (block [
+      .vload 16 .i32 1 (.inp 0) (v64 2),
+      .vset 16 .i32 0 (.bin .umax (w32 0) (w32 1))]),
+    .vset 16 .i32 0 (.bin .umax (w32 0) (rot 8 (w32 0))),
+    .vset 16 .i32 0 (.bin .umax (w32 0) (rot 4 (w32 0))),
+    .vset 16 .i32 0 (.bin .umax (w32 0) (rot 2 (w32 0))),
+    .lane 16 .i32 0 (.bin .umax (w32 0) (rot 1 (w32 0))) 0,
+    .for_ 2 (v64 1) (.bin .and_ (v64 0) (.lit (~~~ 3#64))) (c64 4) (block [
+      .load .i32 1 (.inp 0) (v64 2),
+      .set .i32 0 (.sel (.cmp .ult (v32 0) (v32 1)) (v32 1) (v32 0))])]
+  out := .word .i32 (v32 0)
+
+/-- The 32-bit words `x` of a borrowed array, each changed to `(x << 3 ^ x) + c`, or `c` if
+`x < c`; 64 bytes a round, the rest stays zero. -/
+def mixWords : K where
+  name := "k1_mix_words"
+  params := [.bytes, .word .i32]
+  body := .for_ 2 (c64 0) (.bin .and_ (v64 0) (.lit (~~~ 63#64))) (c64 64) (block [
+    .vload 16 .i32 0 (.inp 0) (v64 2),
+    .vstore 16 .i32 0 (v64 2) (.sel .ult (w32 0) (.splat (v32 1)) (.splat (v32 1))
+      (.bin .add (.bin .xor (.bin .shl (w32 0) (.splat (.lit 3))) (w32 0)) (.splat (v32 1))))])
+  out := .into (v64 0)
+
 end LeanNative.Loop.Demo
