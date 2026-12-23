@@ -341,23 +341,25 @@ theorem Apart.ne {k k' : AllocBlock} (h : Apart k k') (hs : Sane k) (hs' : Sane 
   have := hs.1; have := hs'.1
   unfold Apart at h; omega
 
-theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct body) :
-    Correct (.alloc b size body) := by
-  intro G pm vm n l cur st s fn T r hG hs hl hok hus here
-  obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok size hs.vb hs.vr
-  have hs1 := hs.regs f1 m1 le
-  obtain ⟨z, hz⟩ : ∃ z : BitVec 64, z = size.eval s.vars := ⟨_, rfl⟩
-  have e1' : evalOperand st1 (lowerE vm size n).op = .bits .i64 z := by rw [hz]; exact e1
-  let c := lowerE vm size n
-  let s2 := s.push b z.toNat
-  let s3 := body.exec G.inp s2
-  have hex : (Stmt.alloc b size body).exec G.inp s =
-      { s3 with bufs := s3.bufs.put b (s.bufs.get b) } := by subst hz; rfl
-  rw [hex] at hok hus ⊢
-  have hlat := exec_later G.inp body s2
-  have hz63 : z.toNat < 2 ^ 63 :=
-    of_decide_eq_true (Bool.and_eq_true_iff.mp (hlat.1 hok)).2
-  have huse : s.used + allocCost z.toNat ≤ G.R := Nat.le_trans hlat.2 hus
+/-- One more private buffer in scope. -/
+abbrev Geo.push (G : Geo) (b : Nat) (k : AllocBlock) (m : ByteMem) : Geo :=
+  { G with m0 := m, lay := fun c => if c = b then some k else G.lay c }
+
+abbrev pushPtr (pm : Nat → Operand) (b : Nat) (o : Operand) : Nat → Operand :=
+  fun c => if c = b then o else pm c
+
+/-- `calloc` opens the scope of a private buffer. -/
+theorem alloc_enter {G : Geo} {pm : Nat → Operand} {vm : VMap} {n : Nat} {st1 : ExecState} {s : St}
+    (hG : G.OK) (hs1 : SRel G pm vm n st1 s) (b : Nat) (z : BitVec 64) (hz63 : z.toNat < 2 ^ 63)
+    (huse : s.used + allocCost z.toNat ≤ G.R) :
+    ∃ k m', G.A.oracle "calloc" [.bits .i64 z, .bits .i64 1#64] st1.mem =
+        some ⟨some (.ptr (BitVec.ofNat 64 k.base)), m'⟩ ∧ G.A.Heap k ∧ Sane k ∧
+      (∀ k' ∈ G.m0.allocs, Apart k k') ∧ m'.allocs = k :: G.m0.allocs ∧
+      (∀ k' ∈ G.m0.allocs, ∀ a, In a k' → m'.readByte a = st1.mem.readByte a) ∧
+      (G.push b k m').OK ∧
+      SRel (G.push b k m') (pushPtr pm b (reg n)) vm (n + 1)
+        (bindReg { st1 with mem := m' } (rn n) (.ptr (BitVec.ofNat 64 k.base)))
+        (s.push b z.toNat) := by
   have wf1 := hs1.mi.wf hG
   have hroom : G.A.Room (G.R - (s.used + allocCost z.toNat) + allocCost z.toNat) st1.mem :=
     G.A.room_mono hs1.mi.room (by omega)
@@ -368,7 +370,7 @@ theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct bo
     (hold k' hk').ne hsane (hG.wf.sane k' hk')
   have hkeep' : ∀ k' ∈ G.m0.allocs, ∀ a, In a k' → m'.readByte a = st1.mem.readByte a :=
     fun k' hk' => hkeep k' (hs1.mi.allocs ▸ hk') trivial
-  let G' : Geo := { G with m0 := m', lay := fun c' => if c' = b then some k else G.lay c' }
+  let G' : Geo := G.push b k m'
   have layb : G'.lay b = some k := ite_eq_left rfl
   have layn : ∀ {c'}, c' ≠ b → G'.lay c' = G.lay c' := fun h => ite_eq_right h
   have hal' : m'.allocs = k :: G.m0.allocs := by rw [hal, hs1.mi.allocs]
@@ -410,19 +412,20 @@ theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct bo
         show m'.readByte _ = _
         rw [hkeep' _ h1 _ hin, hs1.mi.kept _ h1 h2 _ hin]
         exact h5 i hi
-  let pm' : Nat → Operand := fun c' => if c' = b then reg c.n else pm c'
-  let st2 := bindReg { st1 with mem := m' } (rn c.n) (.ptr (BitVec.ofNat 64 k.base))
-  have f2 : Frame c.n st1 st2 := Frame.bind { st1 with mem := m' } _ (Nat.le_refl _)
-  have hle := Nat.le_succ c.n
-  have hs2 : SRel G' pm' vm (c.n + 1) st2 s2 := by
+  let pm' : Nat → Operand := pushPtr pm b (reg n)
+  let s2 := s.push b z.toNat
+  let st2 := bindReg { st1 with mem := m' } (rn n) (.ptr (BitVec.ofNat 64 k.base))
+  have f2 : Frame n st1 st2 := Frame.bind { st1 with mem := m' } _ (Nat.le_refl _)
+  have hle := Nat.le_succ n
+  have hs2 : SRel G' pm' vm (n + 1) st2 s2 := by
     refine ⟨hs1.vb.mono hle, hs1.vr.frame hs1.vb f2, fun {c' k'} h => ?_, fun hj => ?_, ?_⟩
     · by_cases e : c' = b
       · subst e
         obtain rfl := Option.some.inj (layb.symm.trans h)
-        simp only [pm', ite_true]
+        simp only [pm', pushPtr, ite_true]
         exact ⟨.reg _ (Nat.lt_succ_self _), eval_reg_bind _ _ _⟩
       · rw [layn e] at h
-        simp only [pm', e, ite_false]
+        simp only [pm', pushPtr, e, ite_false]
         exact ⟨(hs1.pb h).1.mono hle, ((hs1.pb h).1.eval f2).trans (hs1.pb h).2⟩
     · exact ⟨Nat.lt_of_lt_of_le (hs1.ib hj).1 hle,
         ((Op.reg _ (hs1.ib hj).1).eval f2).trans (hs1.ib hj).2⟩
@@ -444,6 +447,36 @@ theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct bo
         · rw [layn e] at h
           simp only [s2, St.push, Bufs.get_put_ne _ _ e]
           exact hs1.mi.none h
+  exact ⟨k, m', hcall, hheap, hsane, hold, hal', hkeep', hG', hs2⟩
+
+theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct body) :
+    Correct (.alloc b size body) := by
+  intro G pm vm n l cur st s fn T r hG hs hl hok hus here
+  obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok size hs.vb hs.vr
+  have hs1 := hs.regs f1 m1 le
+  obtain ⟨z, hz⟩ : ∃ z : BitVec 64, z = size.eval s.vars := ⟨_, rfl⟩
+  have e1' : evalOperand st1 (lowerE vm size n).op = .bits .i64 z := by rw [hz]; exact e1
+  let c := lowerE vm size n
+  let s2 := s.push b z.toNat
+  let s3 := body.exec G.inp s2
+  have hex : (Stmt.alloc b size body).exec G.inp s =
+      { s3 with bufs := s3.bufs.put b (s.bufs.get b) } := by subst hz; rfl
+  rw [hex] at hok hus ⊢
+  have hlat := exec_later G.inp body s2
+  have hz63 : z.toNat < 2 ^ 63 :=
+    of_decide_eq_true (Bool.and_eq_true_iff.mp (hlat.1 hok)).2
+  have huse : s.used + allocCost z.toNat ≤ G.R := Nat.le_trans hlat.2 hus
+  obtain ⟨k, m', hcall, hheap, hsane, hold, hal', hkeep', hG', hs2⟩ :=
+    alloc_enter hG hs1 b z hz63 huse
+  have hbne : ∀ k' ∈ G.m0.allocs, k'.base ≠ k.base := fun k' hk' =>
+    (hold k' hk').ne hsane (hG.wf.sane k' hk')
+  let G' : Geo := G.push b k m'
+  have layb : G'.lay b = some k := ite_eq_left rfl
+  have layn : ∀ {c'}, c' ≠ b → G'.lay c' = G.lay c' := fun h => ite_eq_right h
+  let pm' : Nat → Operand := pushPtr pm b (reg c.n)
+  let st2 := bindReg { st1 with mem := m' } (rn c.n) (.ptr (BitVec.ofNat 64 k.base))
+  have f2 : Frame c.n st1 st2 := Frame.bind { st1 with mem := m' } _ (Nat.le_refl _)
+  have hle := Nat.le_succ c.n
   simp only [lowerS, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
     List.cons_append, List.nil_append] at here
   obtain ⟨st3, hs3, f3, run3⟩ := ih hG' hs2 hl hok hus here.right.tail
@@ -453,7 +486,8 @@ theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct bo
   obtain ⟨m4, hfree, hal4, hkeep4, hroom4⟩ :=
     G.A.free st3.mem k _ (hs3.mi.wf hG') hk3 hheap hs3.mi.room
   have hpb : pm' b = reg c.n := ite_eq_left rfl
-  have hp3 := hs3.pb layb
+  have hp3 : Op cb.n (pm' b) ∧ evalOperand st3 (pm' b) = .ptr (BitVec.ofNat 64 k.base) :=
+    hs3.pb layb
   rw [hpb] at hp3
   let st4 : ExecState := { st3 with mem := m4 }
   have f4 : Frame cb.n st3 st4 := fun _ _ => rfl
