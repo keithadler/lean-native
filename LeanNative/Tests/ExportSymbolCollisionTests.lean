@@ -11,7 +11,9 @@ import LeanNative.Driver.Main
 `stock.c` every body carrying a native name. When the two coincide across declarations, a `hybrid`
 binary calls the wrong function. These checks drive the real CLI through `lean --run`:
 colliding modules are refused by every ingesting route, `lake-llvm` and non-colliding modules
-keep the answer of stock Lean.
+keep the answer of stock Lean. An export name that the toolchain library already defines is
+refused on every backend: stock `leanc` rejects it as a duplicate symbol, while the dynamic link
+of lean-native would let it replace the library function.
 -/
 
 namespace LeanNative.Tests.ExportSymbolCollision
@@ -35,6 +37,20 @@ private def externOf (exportAttr sym : String) : String :=
   s!"@[extern \"{sym}\"] opaque e : UInt64 → UInt64\n" ++
   "def main : IO Unit := IO.println s!\"e={e 5} g={g 5}\"\n"
 
+private def exportImported (sym : String) : String :=
+  s!"@[export {sym}] def mine (n : Nat) : List Nat := [n + 1000]\n" ++
+  "def main : IO Unit := IO.println s!\"mine={mine 3} range={List.range 3}\"\n"
+
+/-- `h` has a body, but its `@[extern]` name is the symbol of the native `p.g`: stock runs `p.g`. -/
+private def externBody : String :=
+  "@[noinline] def p.g (x : UInt64) : UInt64 := x * 100\n" ++
+  "@[extern \"l_p_g\"] def h (x : UInt64) : UInt64 := x + 1\n" ++
+  "def main : IO Unit := IO.println s!\"h={h 5}\"\n"
+
+private def externRuntime : String :=
+  "@[extern \"lean_nat_gcd\"] opaque mygcd : @& Nat → @& Nat → Nat\n" ++
+  "def main : IO Unit := IO.println s!\"mine={mygcd 12 18} gcd={Nat.gcd 12 18}\"\n"
+
 private def check : IO Unit := do
   let lean := ((← resolveLeanSysroot) / "bin" / "lean").toString
   IO.FS.withTempDir fun dir => do
@@ -53,10 +69,10 @@ private def check : IO Unit := do
       let o ← cli args env
       unless o.exitCode != 0 && (o.stderr.splitOn (diag sym)).length > 1 do
         throw <| IO.userError s!"{what}: expected refusal `{diag sym}`: {describe o}"
-    let refusedBuild (name sym text : String) : IO Unit := do
+    let refusedBuild (name sym text : String) (backend : String := "hybrid") : IO Unit := do
       let src ← source name text
       let bin := p s!"{name}.bin"
-      let o ← cli #["build-exe", src, "--backend=hybrid", "-o", bin]
+      let o ← cli #["build-exe", src, s!"--backend={backend}", "-o", bin]
       let ran ← if ← (System.FilePath.mk bin).pathExists then
           pure s!" and the binary printed {(← IO.Process.output { cmd := bin }).stdout}" else pure ""
       unless o.exitCode != 0 && ran.isEmpty && (o.stderr.splitOn (diag sym)).length > 1 do
@@ -83,6 +99,15 @@ private def check : IO Unit := do
     runs "OwnMangledName" (fG "l_f") "hybrid" "f=500 g=6\n"
     runs "ExternExported" (externOf "@[export zz_g] " "zz_g") "hybrid" "e=6 g=6\n"
     runs "ExternUnexported" (externOf "" "l_g") "hybrid" "e=6 g=6\n"
+
+    -- An export name that the linked toolchain library defines: a Lean function, then a C one.
+    for backend in ["hybrid", "lake-llvm"] do
+      refusedBuild "ImportedDecl" "l_List_range" (exportImported "l_List_range") backend
+      refusedBuild "ImportedFold" "l_Nat_fold" (exportImported "l_Nat_fold") backend
+      refusedBuild "ImportedRuntime" "lean_apply_1" (exportImported "lean_apply_1") backend
+      -- Controls: an `@[extern]` only calls its symbol, so these agree with stock Lean.
+      runs "ExternBody" externBody backend "h=500\n"
+      runs "ExternRuntime" externRuntime backend "mine=6 gcd=6\n"
 
     -- The other ingesting routes refuse as well, on source and on `--from-olean`.
     let src ← source "Routes" (fH "l_f")
