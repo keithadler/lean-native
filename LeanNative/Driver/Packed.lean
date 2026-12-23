@@ -85,4 +85,38 @@ def stencil (k : Nat) (neighbors : List String) (a b : Nat) : String :=
     owned "src" "8*count" ++ owned "dst" "8*count" ++ pack ++ loop "t" (toString k) generation ++
     owned "out" "n*n" ++ unpack ++ "lean_dec_ref(o_src);lean_dec_ref(o_dst);return o_out;}\n"
 
+def scan (expr : String) (init : Nat) :=
+  let step := "uint32_t x=lean_unbox_uint32(src[i]); int64_t v=(int32_t)(" ++ expr ++
+    "); cur=(cur>0?cur:0)+v; best=cur>best?cur:best;"
+  header ++ "uint64_t e2_apply(lean_object *a){\n" ++
+    "size_t n=lean_array_size(a); lean_object **src=lean_array_cptr(a);\n" ++
+    s!"int64_t cur=0,best=(int64_t){init.toUInt64}ULL;\n" ++ loop "i" "n" step ++ "return (uint64_t)best;}\n"
+
+def search (stride leaf : Nat) :=
+  let child (cols up down bit : String) :=
+    s!"visit(mask,{cols}|{bit},({up}|{bit})<<{stride},({down}|{bit})>>{stride})"
+  let weight := s!"{leaf.toUInt64}ULL"
+  let each := "while(free){uint64_t bit=free & -free; free &= free-1; total+=" ++
+    child "cols" "up" "down" "bit" ++ ";}\n"
+  -- The column reflection involution exchanges the two shift directions.
+  -- Apply it only at the empty board, where the leaf weight is constant.
+  header ++ "static uint64_t visit(uint64_t mask,uint64_t cols,uint64_t up,uint64_t down){\n" ++
+    "uint64_t left=mask & ~cols,free=left & ~(up|down),total=0;\n" ++
+    "if(!(left & (left-1)))return (uint64_t)__builtin_popcountll(free)*" ++ weight ++ ";\n" ++
+    each ++ "return total;}\nuint64_t e2_apply(uint32_t n){if(n<2)return " ++ weight ++ ";\n" ++
+    "uint64_t mask=(1ULL<<n)-1,total=0;\n" ++
+    loop "j" "n/2" ("uint64_t bit=1ULL<<j;total+=" ++ child "0ULL" "0ULL" "0ULL" "bit" ++ ";") ++
+    "total*=2;if(n&1){uint64_t bit=1ULL<<(n/2);total+=" ++ child "0ULL" "0ULL" "0ULL" "bit" ++ ";}return total;}\n"
+
+def tree (m c : UInt32) (flip : Bool) :=
+  let (l,r) := if flip then (1,0) else (0,1)
+  header ++ "lean_object *e2_apply(lean_object *t){\n" ++
+    "unsigned tag=lean_ptr_tag(t); int unique=lean_is_exclusive(t);\n" ++
+    "if(!tag){uint32_t v=lean_ctor_get_uint32(t,0);\n" ++
+    "if(!unique){lean_dec_ref(t);t=lean_alloc_ctor(0,0,4);}\n" ++
+    s!"lean_ctor_set_uint32(t,0,v*{m}u+{c}u);return t;" ++ "}\n" ++
+    s!"lean_object *a=lean_ctor_get(t,{l}),*b=lean_ctor_get(t,{r});\n" ++
+    "if(!unique){lean_inc_ref(a);lean_inc_ref(b);lean_dec_ref(t);t=lean_alloc_ctor(tag,2,0);}\n" ++
+    "lean_ctor_set(t,0,e2_apply(a));lean_ctor_set(t,1,e2_apply(b));return t;}\n"
+
 end LeanNative.Algorithm.Packed

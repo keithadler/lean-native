@@ -65,6 +65,7 @@ private def scan (env : Environment) (n : Name) (body : Expr) : Option Rule := d
 def ETwoRoot (a : Array Int32) : Int64 :=
   a.size.fold (fun i _ b => ETwoInner a i 0 b) {init}\n"
   let m ← element (clean wide.appArg!) "a[i]"
+  let word := (← element (clean wide.appArg!) "x" true).replace "^^^" "^"
   return ⟨"suffix-max", p, [(`ETwoRoot,n), (`ETwoInner,worker), (`ETwoInner._unary,recName)], fun dest old =>
     s!"def {dest} (a : Array Int32) : Int64 :=
   if a.size > 4294967295 then {old} a else loop 0 0 {init}
@@ -72,7 +73,11 @@ where loop (i : Nat) (ending best : Int64) : Int64 :=
   if h : i < a.size then
     let t := ending + Int32.toInt64 ({m})
     loop (i + 1) (if t > 0 then t else 0) (if t > best then t else best)
-  else best\n", none⟩
+  else best\n", some fun dest old =>
+    (s!"@[extern \"e2_apply\"] def ETwoOwned (a : @& Array Int32) : Int64 := {old} a
+def {dest} (a : Array Int32) : Int64 :=
+  if a.size > 4294967295 || a.usize.toNat != a.size then {old} a else ETwoOwned a\n",
+      Packed.scan word init)⟩
 
 private def walsh (n : Name) (body : Expr) : Option Rule := do
   guard (body.isAppOfArity ``Nat.fold 4)
@@ -154,7 +159,10 @@ where search (mask : UInt64) : Nat → UInt64 → UInt64 → UInt64 → UInt64
       let bit := free &&& (0 - free)
       free := free ^^^ bit
       total := total + search mask r (cols ||| bit) ((up ||| bit) <<< {stride}) ((down ||| bit) >>> {stride})
-    return total\n", none⟩
+    return total\n", some fun dest old =>
+    (s!"@[extern \"e2_apply\"] def ETwoOwned (n : UInt32) : UInt64 := {old} n
+def {dest} (n : {i}) : {o} := if n > 32 then {old} n else ETwoOwned n\n",
+      Packed.search stride leaf)⟩
 
 -- Exponentiate the affine map in the literal's ring, including k=0.
 private def power (k : Nat) (a b : UInt32) : UInt32 × UInt32 := Id.run do
@@ -201,7 +209,9 @@ private def trees (env : Environment) (n : Name) (body : Expr) : Option Rule := 
   return ⟨"mirror-power", pat, [(`ETwoRoot,n)] ++ workers `ETwoPass pass, fun dest _ =>
     let fn := "ETwoMap" ++ dest
     let rhs := if k == 0 then "t" else fn ++ " t"
-    emit fn m.toNat c.toNat (k % 2 == 1) ++ s!"def {dest} (t : {i}) : {o} := {rhs}\n", none⟩
+    emit fn m.toNat c.toNat (k % 2 == 1) ++ s!"def {dest} (t : {i}) : {o} := {rhs}\n", some fun dest old =>
+    (s!"@[extern \"e2_apply\"] def ETwoOwned (t : {i}) : {o} := {old} t
+def {dest} (t : {i}) : {o} := ETwoOwned t\n", Packed.tree m c (k % 2 == 1))⟩
 
 -- A bit-plane counter. At most k bits of carry are live after 2^k-1 inputs.
 private def countPlanes (inputs : List String) : String := Id.run do
