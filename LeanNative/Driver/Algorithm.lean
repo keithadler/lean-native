@@ -70,12 +70,49 @@ where loop (i : Nat) (ending best : Int64) : Int64 :=
     loop (i + 1) (if t > 0 then t else 0) (if t > best then t else best)
   else best\n"⟩
 
+private def walsh (n : Name) (body : Expr) : Option Rule := do
+  guard (body.isAppOfArity ``Nat.fold 4)
+  let .lam _ _ (.lam _ _ (.lam _ _ push _) _) _ := body.getAppArgs[2]! | none
+  guard (push.isAppOfArity ``Array.push 3 && push.appArg!.isAppOfArity ``Nat.fold 4)
+  let fold := push.appArg!
+  let .lam _ _ (.lam _ _ (.lam _ _ sign _) _) _ := fold.getAppArgs[2]! | none
+  guard (sign.isAppOfArity ``ite 5 && sign.getAppArgs[1]!.isAppOfArity ``Eq 3)
+  let parity ← sign.getAppArgs[1]!.getAppArgs[1]!.getAppFn.constName?
+  guard (sign.appArg!.isAppOfArity ``HAdd.hAdd 6)
+  let term ← element sign.appArg!.appArg! "a[j]"
+  let bias ← num fold.appArg!
+  let shifts := String.join <| [32,16,8,4,2,1].map fun k => s!"  let x := x ^^^ (x >>> {k})\n"
+  let pat := "def ETwoParity (x : UInt64) : Bool :=\n" ++ shifts ++ s!"  x &&& 1 == 1
+def ETwoRoot (a : Array UInt32) : Array UInt32 :=
+  a.size.fold (fun i _ out => out.push (a.size.fold (fun j _ acc =>
+    if ETwoParity (i.toUInt64 &&& j.toUInt64) then acc - {term} else acc + {term}) {bias}))
+    (Array.emptyWithCapacity a.size)\n"
+  let x ← element sign.appArg!.appArg! "x"
+  let start := if x == "x" then "a" else s!"a.map (fun x => {x})"
+  let finish := if bias == 0 then "v" else s!"v.map (fun x => x + {bias})"
+  return ⟨"parity-fold", pat, [(`ETwoRoot,n), (`ETwoParity,parity)], fun dest old =>
+    s!"def {dest} (a : Array UInt32) : Array UInt32 :=
+  let n := a.size
+  if n == 0 || n > 18446744073709551615 || n &&& (n - 1) != 0 then {old} a else Id.run do
+    let mut v := {start}
+    for level in [0:n.log2] do
+      let half := 1 <<< level
+      for block in [0:n >>> (level + 1)] do
+        let base := block <<< (level + 1)
+        for i in [base:base+half] do
+          let j := i + half
+          let u := v[i]!
+          let w := v[j]!
+          v := v.set! i (u + w)
+          v := v.set! j (u - w)
+    return {finish}\n"⟩
+
 def rewrite (env : Environment) (src file : String) (mod : Name) : IO Environment := do
   for (n,_) in (Compiler.LCNF.impureExt.getState env).toList do
     unless n.getPrefix.isAnonymous do continue
     let some e := value env n | continue
     let .lam _ _ body _ := clean e | continue
-    let some r := scan env n body | continue
+    let some r := scan env n body <|> walsh n body | continue
     let some loc := declRangeExt.find? env n | continue
     let map := src.toFileMap
     let a := map.ofPosition loc.range.pos
