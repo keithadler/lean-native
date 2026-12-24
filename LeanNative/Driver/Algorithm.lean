@@ -366,7 +366,7 @@ def plans (base env : Environment) : IO (List Plan) := do
   let crc := match (← IO.getEnv "LEAN_NATIVE_E2_CRC").bind (·.toNat?) with
     | none | some 0 => CrcFold.tailKernel
     | some 1 => CrcFold.eightKernel
-    | some d => CrcFold.streamKernel d
+    | some d => if d ≥ 1000000 then CrcFold.groupKernel (d/1000000) (d%1000000) else CrcFold.streamKernel d
   let mut hits := []
   for (n,_) in (Compiler.LCNF.impureExt.getState env).toList do
     unless n.getPrefix.isAnonymous do continue

@@ -113,4 +113,27 @@ def eightKernel : K :=
       set 3 (foldV 64 (v 2) (v 3)),set 3 (foldV 32 (v 3) (slide 4 (v 3))),
       set 3 (foldV 16 (v 3) (slide 2 (v 3))),set 3 (reducePair (v 3)),.lane 8 .i64 2 (v 3) 1,
       .for_ 1 fullBytes (q 0) (c 1) tailByte]) }
+/-- UNPROVED experiment: `g` groups of four vectors, `256*g` bytes per step, in blocks of `256*(g*m+g-1)` bytes.
+A shorter input has no block and takes the path of `tailKernel`. -/
+def groupKernel (g m : Nat) : K :=
+  let ids := List.range 4
+  let gs := (List.range (g-1)).map (·+1)
+  let at_ := fun (i r j : Nat) => Exp.bin .add (q i) (c (r+64*j))
+  let size := 256*(g*m+g-1)
+  let step := fun (d r a : Nat) => (ids.map fun j => Stmt.vload 8 .i64 (4+j) (.inp 0) (at_ 1 r j)) ++
+    (ids.map fun j => set (a+j) (foldV d (v (a+j)) (v (4+j))))
+  let reg := fun i => if i = 0 then 0 else 4+4*i
+  let inner := block ((List.range g).flatMap fun i => step (256*g) (256*i) (reg i))
+  let outer := block ((gs.flatMap fun i => ids.map fun j => Stmt.vload 8 .i64 (reg i+j) (.inp 0) (at_ 5 (256*(i-1)) j)) ++
+    [.for_ 1 (.bin .add (q 5) (c (256*(g-1)))) (.bin .add (q 5) (c size)) (c (256*g)) inner] ++
+    (gs.flatMap fun i => ids.map fun j => set j (foldV 256 (v j) (v (reg i+j)))))
+  let mid : Q := .bin .sub (q 0) (.bin .urem (.bin .sub (q 0) (c 256)) (c size))
+  let init : V := .shuffle [0,8,8,8,8,8,8,8] (spl 0xffffffff) (spl 0)
+  { tailKernel with body := block ((ids.map fun i => Stmt.vload 8 .i64 i (.inp 0) (c (64*i))) ++ [
+      set 0 (.bin .xor (v 0) init),.for_ 5 (c 256) mid (c size) outer,
+      .for_ 1 mid fullBytes (c 256) (block (step 256 0 0)),
+      set 2 (foldV 128 (v 0) (v 2)),set 3 (foldV 128 (v 1) (v 3)),
+      set 3 (foldV 64 (v 2) (v 3)),set 3 (foldV 32 (v 3) (slide 4 (v 3))),
+      set 3 (foldV 16 (v 3) (slide 2 (v 3))),set 3 (reducePair (v 3)),.lane 8 .i64 2 (v 3) 1,
+      .for_ 1 fullBytes (q 0) (c 1) tailByte]) }
 end LeanNative.CrcFold
