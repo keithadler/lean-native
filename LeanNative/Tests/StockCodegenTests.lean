@@ -26,6 +26,16 @@ open Lean Compiler LCNF
     if d.name == `sumSquares then return { d with value := .code (.return d.params[0]!.fvarId) } else return d)
 "
 
+/-- A pass is put into the compiler's state while `sumSquares` is compiled, and taken out again. It changes
+    every declaration whose name starts with `target`. -/
+private def restored (target : String) := "import Lean
+open Lean Compiler LCNF
+run_cmd modifyEnv fun env => passManagerExt.setState env ([], { builtinPassManager with
+  monoPasses := builtinPassManager.monoPasses.push <| .mkPerDeclaration `changes .mono fun d =>
+    if (toString d.name).startsWith \"" ++ target ++ "\" then
+      return { d with value := .code (.return (d.params.find? (·.type.isConstOf ``UInt64)).get!.fvarId) } else return d })
+" ++ fn ++ "run_cmd modifyEnv fun env => passManagerExt.setState env ([], builtinPassManager)\n"
+
 private def folder := "import Lean
 open Lean Compiler LCNF Simp
 def subFolder : ConstantFold.Folder := fun args => return some (.const ``UInt64.sub [] args)
@@ -44,6 +54,8 @@ private def localCsimp := traced ++ "section\nattribute [local csimp] range_my" 
 private def programs : List (String × String × Nat × String) :=
   [ ("Plain", "import Lean\n" ++ fn ++ main', 1, "30\n")
   , ("Pass", pass ++ fn ++ main', 0, "5\n")
+  , ("PassRestored", restored "sumSquares" ++ main', 0, "5\n")
+  , ("HelperRestored", restored "List.foldl" ++ main', 0, "0\n")
   , ("Folder", folder ++ fn ++ main', 0, "18446744073709551586\n")
   , ("Csimp", csimp ++ main', 0, "replaced\n30\n")
   , ("LocalCsimp", localCsimp ++ main', 0, "replaced\n30\n") ]
@@ -73,23 +85,33 @@ private def exercise (dir : System.FilePath) : IO Unit := do
   let counted (name : String) (r : IO.Process.Output) (want : Nat) : IO Unit := do
     unless r.stderr.contains s!"dataflow_rewritten={want} " do
       failed.modify (s!"{name}: want dataflow_rewritten={want}, got {r.stderr.take 300}" :: ·)
-  for (name, src, rewritten, expected) in programs do
-    IO.FS.writeFile (path s!"{name}.lean") src
-    let r ← build [path s!"{name}.lean"] name
-    counted name r rewritten
+  let compile (mod : String) (src : String) : IO Unit := do
+    IO.FS.writeFile (path s!"{mod}.lean") src
+    let r ← IO.Process.output {
+      cmd := lean, env := env, cwd := some dir
+      args := #["-o", path s!"{mod}.olean", s!"{mod}.lean"] }
+    unless r.exitCode == 0 do throw <| IO.userError s!"{mod}: {r.stdout}{r.stderr}"
+  let printed (name : String) (r : IO.Process.Output) (expected : String) : IO Unit := do
     if r.exitCode != 0 then
       failed.modify (s!"{name}: build failed: {r.stderr.take 600}" :: ·)
     else
       let run ← IO.Process.output { cmd := path name, args := #["5"] }
       unless run.stderr ++ run.stdout == expected do
         failed.modify (s!"{name}: printed {repr (run.stderr ++ run.stdout)}, stock prints {repr expected}" :: ·)
+  for (name, src, rewritten, expected) in programs do
+    IO.FS.writeFile (path s!"{name}.lean") src
+    let r ← build [path s!"{name}.lean"] name
+    counted name r rewritten
+    printed name r expected
+  -- The stored code of `PassRestored` has a variable whose number the compiler hands out again.
+  for (name, src, rewritten, expected) in programs do
+    if name == "Plain" || name.endsWith "Restored" then
+      let mod := name ++ "Olean"
+      compile mod src
+      let r ← build ["--from-olean", mod] mod
+      counted mod r rewritten
+      printed mod r expected
   for (name, dep, rest, rewritten) in imported do
-    let compile (mod : String) (src : String) : IO Unit := do
-      IO.FS.writeFile (path s!"{mod}.lean") src
-      let r ← IO.Process.output {
-        cmd := lean, env := env, cwd := some dir
-        args := #["-o", path s!"{mod}.olean", s!"{mod}.lean"] }
-      unless r.exitCode == 0 do throw <| IO.userError s!"{mod}: {r.stdout}{r.stderr}"
     compile s!"{name}Dep" dep
     compile name (s!"import {name}Dep\n" ++ rest)
     counted name (← build [path s!"{name}.lean"] name) rewritten

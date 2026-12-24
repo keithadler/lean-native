@@ -123,7 +123,7 @@ exercised.
 ### Nullary constant reads and project FFI calls
 
 `LeanNative/IR/LCNFIngest.lean`, 823 lines\
-`LeanNative/Driver/BuildExe.lean`, 1039 lines
+`LeanNative/Driver/BuildExe.lean`, 1090 lines
 
 - **Does:** A call to a nullary non-extern constant becomes a call to `__lnir_const_<sym>`, and
   `BuildExe.constReadWrappers` appends `LEAN_EXPORT <cType> __lnir_const_<sym>(void) { return <expr>; }`
@@ -133,7 +133,9 @@ exercised.
   plays no part. The same test exempts toolchain modules from the library symbol collision check.
   `BuildExe.withImportedOlean` also invokes `unsafe Lean.enableInitializersExecution` before
   `Lean.importModules` when hydrating impure LCNF from pre-elaborated `.olean` artifacts
-  (`--from-olean` / `LEAN_NATIVE_USE_PREBUILT_OLEAN=1`).
+  (`--from-olean` / `LEAN_NATIVE_USE_PREBUILT_OLEAN=1`), and
+  `BuildExe.stockCandidates` does so before it imports the toolchain's modules alone, to compile a
+  dataflow candidate again with the toolchain's own passes.
 - **Trusted:**
   - `<expr>` is the expression `EmitC.emitLeanFunReference` emits for the constant: the
     `const lean_object*` of a simple ground value, `lean_<ty>_once(&sym, &sym_once, _init_sym)` for a
