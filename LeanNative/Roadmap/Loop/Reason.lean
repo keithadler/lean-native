@@ -40,6 +40,12 @@ theorem add (ha : EvN env a x) (hb : EvN env b y) (h : x + y < 2 ^ 64) :
   unfold EvN at ha hb
   rw [BitVec.toNat_add, ha, hb]; exact Nat.mod_eq_of_lt h
 
+theorem mul (ha : EvN env a x) (hb : EvN env b y) (h : x * y < 2 ^ 64) :
+    EvN env (.bin .mul a b) (x * y) := by
+  show (a.eval env * b.eval env).toNat = _
+  unfold EvN at ha hb
+  rw [BitVec.toNat_mul, ha, hb]; exact Nat.mod_eq_of_lt h
+
 theorem shl {k : Nat} (ha : EvN env a x) (hk : k < 64) (h : x * 2 ^ k < 2 ^ 64) :
     EvN env (.bin .shl a (.lit (BitVec.ofNat 64 k))) (x * 2 ^ k) := by
   show (a.eval env <<< ((BitVec.ofNat 64 k).toNat % 64)).toNat = _
@@ -56,6 +62,28 @@ theorem lshr {k : Nat} (ha : EvN env a x) (hk : k < 64) :
     BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ha]
 
 theorem to {n : Nat} (h : EvN env a x) (e : x = n) : EvN env a n := e ▸ h
+
+theorem sub (ha : EvN env a x) (hb : EvN env b y) (h : y ≤ x) :
+    EvN env (.bin .sub a b) (x - y) := by
+  show (a.eval env - b.eval env).toNat = _
+  unfold EvN at ha hb
+  have hx := (a.eval env).isLt
+  have : b.eval env ≤ a.eval env := by rw [BitVec.le_def, ha, hb]; exact h
+  rw [BitVec.toNat_sub_of_le this, ha, hb]
+
+theorem sel {c : Exp .i1} {p : Prop} [Decidable p] (hc : truth (c.eval env) = decide p)
+    (ha : EvN env a x) (hb : EvN env b y) : EvN env (.sel c a b) (if p then x else y) := by
+  show (if truth (c.eval env) then a.eval env else b.eval env).toNat = _
+  unfold EvN at ha hb
+  rw [hc]; by_cases h : p <;> simp [h, ha, hb]
+
+theorem eq (ha : EvN env a x) (hb : EvN env b y) :
+    truth ((Exp.cmp .eq a b).eval env) = decide (x = y) := by
+  unfold EvN at ha hb
+  show truth (BitVec.ofBool (a.eval env == b.eval env)) = _
+  rw [show (a.eval env == b.eval env) = decide (x = y) by
+    rw [← ha, ← hb, Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq, BitVec.toNat_inj]]
+  cases decide (x = y) <;> rfl
 
 theorem ult (ha : EvN env a x) (hb : EvN env b y) :
     truth ((Exp.cmp .ult a b).eval env) = decide (x < y) := by
@@ -137,7 +165,6 @@ theorem readLE_writeLE (b : ByteArray) (off n v : Nat) (hs : off + n ≤ b.size)
 theorem pow_bytes {w : IntWidth} (hw : w ≠ .i1) : 256 ^ w.byteSize = 2 ^ w.bits := by
   have h : w.bits = 8 * w.byteSize := by cases w <;> first | exact absurd rfl hw | rfl
   rw [h, Nat.pow_mul]
-
 
 /-- Word `i` of `b`, a sequence of words of width `w`. -/
 def rd (w : IntWidth) (b : ByteArray) (i : Nat) : BitVec w.bits :=
@@ -345,12 +372,20 @@ theorem loop_ind {f : Nat → St → St} {R : St → Prop} (hf : ∀ i s, R s �
   | zero => exact h
   | succ n ih => exact ih _ _ (hf _ _ h)
 
-theorem while_frame {α : Type} (g : St → α) (c : St → Bool) (f : St → St)
-    (hf : ∀ s, g (f s) = g s) (hn : ∀ s p, g (s.need p) = g s) (n : Nat) (s : St) :
-    g (whileLoop c f n s) = g s := by
+theorem while_ind {c : St → Bool} {f : St → St} {R : St → Prop} (hf : ∀ s, R s → R (f s))
+    (hn : ∀ s p, R s → R (s.need p)) (n : Nat) (s : St) (h : R s) : R (whileLoop c f n s) := by
   induction n generalizing s with
-  | zero => exact hn s _
-  | succ n ih => rw [whileLoop]; split; exact (ih _).trans (hf _); rfl
+  | zero => exact hn _ _ h
+  | succ n ih =>
+    rw [whileLoop]; split
+    · exact ih _ (hf _ h)
+    · exact h
+
+theorem writeWords_size (b : ByteArray) (o n : Nat) (l : List Nat) :
+    (writeWords b o n l).size = b.size := by
+  induction l generalizing b o with
+  | nil => rfl
+  | cons v l ih => rw [writeWords, ih, size_writeLE]
 
 theorem exec_vars (inp : Nat → ByteArray) (c : Stmt) {v : Var} (hv : v ∉ c.assigned) (s : St) :
     (c.exec inp s).vars.get v = s.vars.get v := by
@@ -359,12 +394,11 @@ theorem exec_vars (inp : Nat → ByteArray) (c : Stmt) {v : Var} (hv : v ∉ c.a
   | seq a b iha ihb =>
     simp only [Stmt.assigned, List.mem_append, not_or] at hv
     exact (ihb hv.2 _).trans (iha hv.1 _)
-  | set | load | vload | vset | lane =>
-    simp only [Stmt.exec, St.setVar, St.need]
+  | set w x e =>
+    exact setVar_ne _ _ (fun e => hv (by simp [Stmt.assigned, e]))
+  | load w x src off =>
     exact Env.get_set_ne _ _ (fun e => hv (by simp [Stmt.assigned, e]))
-  | store | vstore => simp only [Stmt.exec]; split <;> rfl
-  | while_ fuel cond body ih =>
-    exact while_frame (fun t => t.vars.get v) _ (body.exec inp) (ih hv) (fun _ _ => rfl) _ s
+  | store w b off e => simp only [Stmt.exec]; split <;> rfl
   | ite c a b iha ihb =>
     simp only [Stmt.assigned, List.mem_append, not_or] at hv
     simp only [Stmt.exec]; split
@@ -379,17 +413,20 @@ theorem exec_vars (inp : Nat → ByteArray) (c : Stmt) {v : Var} (hv : v ∉ c.a
       exact loop_ind (R := fun t => t.vars.get v = s.vars.get v)
         (fun i t ht => (ih hv' _).trans ((setVar_ne _ _ e).trans ht)) _ _ _ _ rfl
   | alloc b size body ih => exact ih hv _
+  | while_ n c body ih =>
+    exact while_ind (R := fun t => t.vars.get v = s.vars.get v)
+      (fun t ht => (ih hv _).trans ht) (fun _ _ h => h) _ _ rfl
+  | vset | vload | lane => exact Env.get_set_ne _ _ (fun e => hv (by simp [Stmt.assigned, e]))
+  | vstore => simp only [Stmt.exec]; split <;> rfl
 
 theorem exec_bufs (inp : Nat → ByteArray) (c : Stmt) {b : Nat} (hb : b ∉ c.writes) (s : St) :
     (c.exec inp s).bufs.get b = s.bufs.get b := by
   induction c generalizing s with
-  | skip | set | load | vload | vset | lane => rfl
-  | while_ fuel cond body ih =>
-    exact while_frame (fun t => t.bufs.get b) _ (body.exec inp) (ih hb) (fun _ _ => rfl) _ s
+  | skip | set | load | vset | vload | lane => rfl
   | seq _ _ iha ihb =>
     simp only [Stmt.writes, List.mem_append, not_or] at hb
     exact (ihb hb.2 _).trans (iha hb.1 _)
-  | store w b' off e | vstore _ w b' off e =>
+  | store w b' off e =>
     have hne : b ≠ b' := fun e => hb (by simp [Stmt.writes, e])
     simp only [Stmt.exec]; split
     · simp only [Bufs.get, Array.getD_eq_getD_getElem?, Array.getElem?_modify,
@@ -410,17 +447,24 @@ theorem exec_bufs (inp : Nat → ByteArray) (c : Stmt) {b : Nat} (hb : b ∉ c.w
     · subst e; rw [Bufs.get_put_same]
     · rw [Bufs.get_put_ne _ _ e, ih (fun h => hb (by simp [Stmt.writes, h, e]))]
       exact Bufs.get_put_ne _ _ e
+  | while_ n c body ih =>
+    exact while_ind (R := fun t => t.bufs.get b = s.bufs.get b)
+      (fun t ht => (ih hb _).trans ht) (fun _ _ h => h) _ _ rfl
+  | vstore n w b' off e =>
+    have hne : b ≠ b' := fun e => hb (by simp [Stmt.writes, e])
+    simp only [Stmt.exec]; split
+    · simp only [Bufs.get, Array.getD_eq_getD_getElem?, Array.getElem?_modify,
+        ite_eq_right (Ne.symm hne)]
+    · rfl
 
 theorem exec_used (inp : Nat → ByteArray) (c : Stmt) (h : c.allocs = false) (s : St) :
     (c.exec inp s).used = s.used := by
   induction c generalizing s with
-  | skip | set | load | vload | vset | lane => rfl
-  | while_ fuel cond body ih =>
-    exact while_frame St.used _ (body.exec inp) (ih h) (fun _ _ => rfl) _ s
+  | skip | set | load | vset | vload | lane => rfl
   | seq _ _ iha ihb =>
     simp only [Stmt.allocs, Bool.or_eq_false_iff] at h
     exact (ihb h.2 _).trans (iha h.1 _)
-  | store | vstore => simp only [Stmt.exec]; split <;> rfl
+  | store => simp only [Stmt.exec]; split <;> rfl
   | ite c _ _ iha ihb =>
     simp only [Stmt.allocs, Bool.or_eq_false_iff] at h
     simp only [Stmt.exec]; split
@@ -431,6 +475,10 @@ theorem exec_used (inp : Nat → ByteArray) (c : Stmt) (h : c.allocs = false) (s
       (R := fun t => t.used = s.used)
       (fun i t ht => (ih h _).trans ht) _ _ _ _ rfl
   | alloc => cases h
+  | while_ n c body ih =>
+    exact while_ind (R := fun t => t.used = s.used)
+      (fun t ht => (ih h _).trans ht) (fun _ _ h => h) _ _ rfl
+  | vstore => simp only [Stmt.exec]; split <;> rfl
 
 /-! ## Loops -/
 
@@ -577,5 +625,72 @@ theorem trip_mul {q d : Nat} (hd : 0 < d) : trip 0 (q * d) d = q := by
 theorem trip_one (n : Nat) : trip 0 n 1 = n := by
   have := trip_mul (q := n) (d := 1) (by omega)
   rwa [Nat.mul_one] at this
+
+/-! ## Straight-line code
+
+On code made of `set` alone the variables can be a function. `Stmt.regs` then computes: for a closed
+program and a variable function `r`, `c.regs r v` reduces to an expression in the values of `r`. -/
+
+/-- The variables as a function. -/
+abbrev RegFile := (v : Var) → v.1.Val
+
+def RegFile.set (r : RegFile) (v : Var) (b : v.1.Val) : RegFile :=
+  fun u => if h : u = v then h ▸ b else r u
+
+def Exp.evalR (r : RegFile) : {w : IntWidth} → Exp w → BitVec w.bits
+  | _, .lit v => v
+  | w, .var i => r (.int w, i)
+  | _, .bin op a b => op.eval (a.evalR r) (b.evalR r)
+  | _, .cmp op a b => BitVec.ofBool (op.eval (a.evalR r) (b.evalR r))
+  | _, .sel c a b => if truth (c.evalR r) then a.evalR r else b.evalR r
+  | _, .conv signed w' a =>
+    if signed then (a.evalR r).signExtend w'.bits else (a.evalR r).setWidth w'.bits
+  | _, .popcount a => BitVec.ofNat 64 (ones (a.evalR r))
+
+theorem Exp.eval_eq (env : Env) {w : IntWidth} (e : Exp w) : e.eval env = e.evalR env.get := by
+  induction e with
+  | lit => rfl
+  | var => rfl
+  | bin _ _ _ ha hb => simp only [Exp.eval, Exp.evalR, ha, hb]
+  | cmp op _ _ ha hb =>
+    show BitVec.ofBool (op.eval _ _) = BitVec.ofBool (op.eval _ _)
+    rw [ha, hb]
+  | sel _ _ _ hc ha hb => simp only [Exp.eval, Exp.evalR, ha, hb, hc]
+  | conv _ _ _ ha => simp only [Exp.eval, Exp.evalR, ha]
+  | popcount _ ha => simp only [Exp.eval, Exp.evalR, ha]; rfl
+
+theorem Env.get_set (env : Env) (v : Var) (b : v.1.Val) :
+    (env.set v b).get = RegFile.set env.get v b := by
+  funext u
+  unfold RegFile.set
+  by_cases h : u = v
+  · subst h; rw [dite_eq_left rfl]; exact Env.get_set_same _ _ _
+  · rw [dite_eq_right h]; exact Env.get_set_ne _ _ h
+
+/-- Only `set`. -/
+def Stmt.straight : Stmt → Bool
+  | .skip | .set _ _ _ => true
+  | .seq a b => a.straight && b.straight
+  | _ => false
+
+def Stmt.regs : Stmt → RegFile → RegFile
+  | .seq a b, r => b.regs (a.regs r)
+  | .set w x e, r => r.set (.int w, x) (e.evalR r)
+  | _, r => r
+
+/-- Straight-line code changes the variables as `Stmt.regs` says, and nothing else. -/
+theorem exec_straight (inp : Nat → ByteArray) : ∀ (c : Stmt), c.straight = true → ∀ s : St,
+    (c.exec inp s).vars.get = c.regs s.vars.get ∧ (c.exec inp s).ok = s.ok ∧
+      (c.exec inp s).bufs = s.bufs
+  | .skip, _, _ => ⟨rfl, rfl, rfl⟩
+  | .set w x e, _, s => ⟨by
+      show (s.vars.set (.int w, x) (e.eval s.vars)).get = _
+      rw [Env.get_set, Exp.eval_eq]; rfl, rfl, rfl⟩
+  | .seq a b, h, s => by
+    simp only [Stmt.straight, Bool.and_eq_true] at h
+    have ha := exec_straight inp a h.1 s
+    have hb := exec_straight inp b h.2 (a.exec inp s)
+    rw [ha.1] at hb
+    exact ⟨hb.1, hb.2.1.trans ha.2.1, hb.2.2.trans ha.2.2⟩
 
 end LeanNative.Loop
