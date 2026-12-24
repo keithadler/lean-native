@@ -247,7 +247,7 @@ def EX (k : Vector UInt32 8) (n : Vector UInt32 3) (msg : ByteArray) : ByteArray
     Nat.fold 64 (fun i h out => out.push (msg.get! (64 * b + i) ^^^ EY s ⟨i, h⟩)) out)
     (ByteArray.emptyWithCapacity msg.size)\n"
   return ⟨"stream-fold",pat,[(`ES,alias),(`ER,rot),(`EQ,quarter),(`ED,dbl),(`EI,init),(`EB,blk),(`EY,byte),(`EX,n)],
-    { abi := .stream, kernel := KRules.stream ⟨constants,schedule,rotations.map Prod.snd,rounds,start⟩ },[]⟩
+    { abi := .stream, kernel := KRules.streamAll ⟨constants,schedule,rotations.map Prod.snd,rounds,start⟩ },[]⟩
 
 /-- Snapshot the toolchain's Init before loading the user's imports. In particular
 neither LEAN_PATH nor the input module's extension state supplies pattern syntax. -/
