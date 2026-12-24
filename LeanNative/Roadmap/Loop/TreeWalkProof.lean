@@ -310,14 +310,15 @@ theorem round_ok (w : Walk) {s : ExecState} {p c root : Ptr} {v : BitVec 64} (hm
 /-- Objects that were not live before. -/
 def New (m : ByteMem) (q : Ptr) : Prop := ∀ k ∈ m.allocs, k.base ≠ q.toNat
 
-/-- **What is assumed of `stock`**, the code as Lean compiled it, for one tree `t`, from memories with the live
-blocks `al`: it returns the result, somewhere, and touches only the objects of its argument. -/
+/-- **What is assumed of `stock`**, the code as Lean compiled it, for one tree `t` whose root has other owners,
+from memories with the live blocks `al`: it returns the result, somewhere; it touches only the objects of its
+argument (their counts), and the argument is still the tree `t` for its other owners. -/
 def StockOk (M : LLVMModule) (O : Oracle) (gl : List (GlobalSym × BitVec 64)) (stock : GlobalSym)
     (f : Chain → Chain) (al : List AllocBlock) (nx : Nat) (t : Chain) : Prop :=
   ∀ (st : ExecState) (c : Ptr) (fs : List Ptr) (dst : RegName), WF st.mem → st.mem.allocs = al → st.mem.nextAlloc = nx →
-    st.globals = gl → Rep st.mem t c fs → ∃ d m' fs',
+    st.globals = gl → Rep st.mem t c fs → (∃ n v c', n ≠ 1 ∧ Cell st.mem c n v c') → ∃ d m' fs',
       Calls M O st (some dst) ptrTy stock [.ptr c] (bindReg { st with mem := m' } dst (.ptr d)) ∧
-      Rep m' (f t) d fs' ∧ Touch fs st.mem m' ∧ (∀ q ∈ fs', q ∈ fs ∨ New st.mem q) ∧ WF m'
+      Rep m' (f t) d fs' ∧ Rep m' t c fs ∧ Touch fs st.mem m' ∧ (∀ q ∈ fs', q ∈ fs ∨ New st.mem q) ∧ WF m'
 
 /-- The result `y` is at `p`, in the cells `ps` themselves, which still have one owner each, and in `fs'`. -/
 structure Result (m m' : ByteMem) (y : Chain) (p : Ptr) (ps fs' : List Ptr) (tl : Tail) : Prop where
@@ -326,6 +327,8 @@ structure Result (m m' : ByteMem) (y : Chain) (p : Ptr) (ps fs' : List Ptr) (tl 
   touch : Touch (ps ++ Tail.ptrs tl) m m'
   fresh : ∀ q ∈ fs', q ∈ Tail.ptrs tl ∨ New m q
   wf : WF m'
+  /-- The other owners of a shared rest still see it as it was. -/
+  others : ∀ t c fs, tl = some (t, c, fs) → Rep m' t c fs
   none : tl = none → fs' = [] ∧ m'.allocs = m.allocs ∧ m'.nextAlloc = m.nextAlloc
 
 theorem New.not_cell {m : ByteMem} {q : Ptr} (h : New m q) {n v c} : ¬ Cell m q n v c := fun hc => by
@@ -369,7 +372,7 @@ theorem loop_ok (w : Walk) {M : LLVMModule} {O : Oracle} {m : ByteMem} {x : Chai
     rw [← r.mem] at hc' al tc
     refine ⟨s'.mem, [], Ends.cond (b' := Walk.done) rfl (.of_all r.run) r.test rfl rfl
       (done_ok w (s := { s' with prevBlock := some "loop" }) r.root), .node hc' .leaf (by simp), ?_, tc, by simp,
-      hm.same al.1, fun _ => ⟨rfl, al⟩⟩
+      hm.same al.1, (fun _ _ _ h => by cases h), fun _ => ⟨rfl, al⟩⟩
     intro q hq
     obtain rfl := List.mem_singleton.mp hq
     exact ⟨_, _, hc'⟩
@@ -397,8 +400,9 @@ theorem loop_ok (w : Walk) {M : LLVMModule} {O : Oracle} {m : ByteMem} {x : Chai
     have m2 : t2.mem = s1.mem := f2.mem
     have k2 : ∀ {j v}, j < w.n + 5 → evalOperand s1 (reg j) = v → evalOperand t2 (reg j) = v :=
       fun hj e => frame_reg (s := t1) (s' := s2) f2.frame hj e
-    obtain ⟨d, m3, fs', call, rep, tch, fr, wf3⟩ := hS t c fs rfl t2 c fs (rn (w.n + 7)) (m2 ▸ hm1)
+    obtain ⟨d, m3, fs', call, rep, old, tch, fr, wf3⟩ := hS t c fs rfl t2 c fs (rn (w.n + 7)) (m2 ▸ hm1)
       (by rw [m2]; exact al.1) (by rw [m2]; exact al.2) (f2.globals.trans r.globals) (m2 ▸ hr1)
+      ⟨n, v', c', hn, m2 ▸ hd1⟩
     rw [m2] at tch fr
     have hc3 := hc1.congr hm1 tch hp
     have hpf : p ∉ fs' := fun h => (fr p h).elim hp fun h => h.not_cell hc1
@@ -419,7 +423,7 @@ theorem loop_ok (w : Walk) {M : LLVMModule} {O : Oracle} {m : ByteMem} {x : Chai
       past (t := { t2 with mem := m3 }) (k2 (by omega) r.root) (by omega)
     have cp' : ∀ q ∈ fs', q ∉ [p] := fun q hq e => hpf (List.mem_singleton.mp e ▸ hq)
     refine ⟨t4.mem, fs', ?_, .node hc4 (rep.congr wf3 tc4 cp') hpf, ?_, ?_, fun q hq => ?_,
-      wf3.same (store_allocs ..).1, fun h => by cases h⟩
+      wf3.same (store_allocs ..).1, (fun _ _ _ h => by cases h; exact old.congr wf3 tc4 cp), fun h => by cases h⟩
     · refine Ends.cond (b' := w.test) rfl (.of_all r.run) r.test rfl (by rw [even_test hd]; rfl) ?_
       refine Ends.cond (b' := w.shared) rfl (.of_all f2.run) b2 rfl rfl ?_
       refine Ends.jump (b' := Walk.done) (st' := t4) rfl ?_ rfl rfl
@@ -467,7 +471,7 @@ theorem loop_ok (w : Walk) {M : LLVMModule} {O : Oracle} {m : ByteMem} {x : Chai
     have hc' := hc1.congr hm1 res.touch hx
     have hpf : p ∉ ps ++ fs' := fun h => (List.mem_append.mp h).elim hp fun h =>
       (res.fresh p h).elim ht fun h => h.not_cell hc1
-    refine ⟨m', fs', ?_, .node hc' res.rep hpf, ?_, ?_, fun q hq => ?_, res.wf, fun e => ?_⟩
+    refine ⟨m', fs', ?_, .node hc' res.rep hpf, ?_, ?_, fun q hq => ?_, res.wf, res.others, fun e => ?_⟩
     · refine Ends.cond (b' := w.test) rfl (.of_all r.run) r.test rfl (by rw [even_test hd1]; rfl) ?_
       refine Ends.cond (b' := w.loop w.phis) rfl (.of_all f2.run) b2 rfl rfl ?_
       exact Ends.phis (ph.symm ▸ en)
