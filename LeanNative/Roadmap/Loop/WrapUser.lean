@@ -3,6 +3,7 @@ import LeanNative.Roadmap.Loop.WrapWords
 import LeanNative.Roadmap.Loop.WrapSearch
 import LeanNative.Roadmap.Loop.WrapCipher
 import LeanNative.Roadmap.Loop.WrapHistogram
+import LeanNative.Roadmap.Loop.WrapCRC
 import LeanNative.Roadmap.Loop.WrapGrid
 import LeanNative.Roadmap.Loop.WrapConsume
 
