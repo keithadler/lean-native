@@ -15,6 +15,7 @@ import LeanNative.IR.IngestValidate
 import LeanNative.Transform.Pipeline
 import LeanNative.Backend.LLVMLower
 import LeanNative.Driver.RuleEngine
+import LeanNative.Driver.TreeRule
 import LeanNative.Driver.BackendMode
 import LeanNative.Driver.ArtifactCache
 import LeanNative.Dataflow.Extract
@@ -707,7 +708,8 @@ structure Emitted where
 /-- The module with the kernels of `plans`, as text, and what was done with the plans that have a proved wrapper
 (`Wrapped.lean`): `wrap d` if all checks pass, otherwise the original function. If the module as a whole fails a
 check, it is emitted without these plans. -/
-partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan) (stockC : String) :
+partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan) (stockC : String)
+    (trees : List TreeRule.Plan := []) :
     Option Emitted := do
   let ll ← lowerModuleChecked m arch
   -- every word of the C text, so also a name the program gives to `extern` and does not define
@@ -759,16 +761,22 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
   let kernels := programs.map Loop.lower
   let added := (LoopABI.deps ++ Wrapped.externs).filter fun e => !ll.externs.any (·.name == e.name) && (wrappers ++ kernels).any fun f => f.blocks.any fun b =>
     b.body.any fun ins => match ins with | .call _ _ name .. => name == e.name | _ => false
-  let some out := (Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
+  let (all, walks, treeNotes) := TreeRule.place m trees used.toList { ll with
     externs := ll.externs ++ added
-    fns := kernels ++ wrappers ++ fns }).filter fun out => placed.all fun (_, w, k) => w.placed k out
+    fns := kernels ++ wrappers ++ fns }
+  notes := treeNotes ++ notes
+  let some out := (Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch all).filter fun out =>
+      placed.all (fun (_, w, k) => w.placed k out) && walks.all (·.placed out)
     | do
+      if !walks.isEmpty then
+        let r ← emitPlan m arch plans stockC
+        return { r with notes := "tree walks left out, Walk.placed or printer round trip" :: r.notes }
       guard (!placed.isEmpty)
       let r ← emitPlan m arch (plans.filter (!Wrapped.isProved ·.2)) stockC
       return { r with notes := ["all original functions kept, Desc.placed or printer round trip"] }
   guard (kernels.all fun f => out.fns.find? (·.name == f.name) == some f)
   guard (!out.fns.any fun f => f.name == "calloc" || f.name == "free")
-  return { text := Backend.LLVMAst.PP.ppModule out, notes, placed := placed.map (·.1) }
+  return { text := Backend.LLVMAst.PP.ppModule out, notes, placed := placed.map (·.1) ++ walks.map (·.top) }
 
 /-- Inspect and classify a `.lean` source file or pre-elaborated `--from-olean <Mod>` module under `mode`,
     falling back to `withElaboratedFile` when a candidate `.olean` is absent, stale, or fails before
@@ -777,7 +785,7 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
     (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false)
     (mutate : LNIR0.Module → LNIR0.Module := id) (enableDataflow : Bool := false)
-    (onPlan : List Algorithm.Plan → IO Unit := fun _ => pure ()) (useRules : Bool := false) :
+    (onPlan : List Algorithm.Plan → List TreeRule.Plan → IO Unit := fun _ _ => pure ()) (useRules : Bool := false) :
     IO (LNIR0.Module × BackendReceipt × String) :=
   withIngestInput filePath fromOlean?
     (fun validationStarted label targetMod => do
@@ -815,9 +823,10 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
             ["avx512f", "vpclmulqdq"].all (line.splitOn " " |>.contains ·)
           pure (plans.filter fun p => ok || p.2.abi != .crc)
         else pure plans
+        let trees ← if base.isSome then TreeRule.plans user (exported ++ plans.map (·.1)) else pure []
         -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
         let emitC := if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
-        let classify (plans : List Algorithm.Plan) := do
+        let classify (plans : List Algorithm.Plan) (trees : List TreeRule.Plan) := do
           let cOut ← emitC
           let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
           let engine ← if useRules then RuleEngine.engineCode.get else pure {}
@@ -831,17 +840,17 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           let initFallbacks := initFallbacks ++ ownDecls.map fun d => (d.name, "rules_engine_code")
           let cands := if enableDataflow then dataflowCandidates env "" else []
           let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
-            enableDataflow cands (protectedSyms := plans.map (·.1))
+            enableDataflow cands (protectedSyms := plans.map (·.1) ++ trees.map (·.sym))
           return (closedMod, recp, cOut)
-        let plans ← if !useRules then pure plans else do
+        let (plans, trees) ← if !useRules then pure (plans, trees) else do
           -- A function belongs to a kernel only if its proved wrapper passes every check of `emitPlan`, so build the
           -- module once without rules. What the wrapper refuses is offered to the rules.
           RuleEngine.engineCode.set {}
           let proved := plans.filter (Wrapped.isProved ·.2)
-          let taken ← if proved.isEmpty then pure [] else do
-            let (m, _, c) ← classify proved
+          let taken ← if proved.isEmpty && trees.isEmpty then pure [] else do
+            let (m, _, c) ← classify proved trees
             Lean.setEnv user
-            pure ((emitPlan m arch proved c).elim [] (·.placed))
+            pure ((emitPlan m arch proved c trees).elim [] (·.placed))
           let names := (Lean.Compiler.LCNF.impureExt.getState user).toList.map (·.1)
           let own (n : Lean.Name) : Bool := taken.contains (n.mangle "l_")
           let mut takenNames : Lean.NameSet := {}
@@ -864,11 +873,12 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           -- A plan without a theorem is used only for a function the rules left as it was.
           let rest := names.filter fun n => !changed.contains n && borrows user n == borrows env n
           let rest := rest.map (·.mangle "l_")
-          pure (plans.filter fun p => taken.contains p.1 || (!Wrapped.isProved p.2 && rest.contains p.1))
-        let syms := plans.map (·.1)
-        let (closedMod, recp, cOut) ← classify plans
-        if !plans.isEmpty then
-          onPlan plans
+          pure (plans.filter fun p => taken.contains p.1 || (!Wrapped.isProved p.2 && rest.contains p.1),
+            trees.filter fun p => taken.contains p.sym)
+        let syms := plans.map (·.1) ++ trees.map (·.sym)
+        let (closedMod, recp, cOut) ← classify plans trees
+        if !syms.isEmpty then
+          onPlan plans trees
           return (closedMod, { recp with provedDecls := recp.provedDecls.filter (!syms.contains ·), fullyProvedClosure := false }, cOut)
         return (closedMod, recp, cOut)
 

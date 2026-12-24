@@ -450,20 +450,22 @@ def runMain (args : List String) : IO UInt32 := do
         fromOlean?.isSome start (computeTargetDigest srcPath fromOlean?) stage4Out
       if built then return 0
       let build (useRules : Bool) := do
-        let planRef ← IO.mkRef (none : Option (List LeanNative.Algorithm.Plan))
+        let planRef ← IO.mkRef (none : Option (List LeanNative.Algorithm.Plan × List LeanNative.TreeRule.Plan))
         let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
-          (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p => planRef.set (some p))
+          (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p t => planRef.set (some (p, t)))
           (useRules := useRules)
         let (preLL?, cacheStats) ←
           if nativeMod.decls.isEmpty then
             pure (none, ({} : ArtifactCache.DeclCacheStats))
-          else if let some plan ← planRef.get then do
-            let some r := emitPlan nativeMod arch plan stockC | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
+          else if let some (plan, trees) ← planRef.get then do
+            let some r := emitPlan nativeMod arch plan stockC trees | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
             for n in r.notes do IO.eprintln s!"[K1] {n}"
             -- with rules, `plan` has only proved plans whose wrapper was placed before; the rules must not change that
             if useRules then
               if let some p := plan.find? fun p => Wrapped.isProved p.2 && !r.placed.contains p.1 then
                 throw <| IO.userError s!"the kernel of {p.1} does not fit into the module with the rules' functions"
+              if let some p := trees.find? (!r.placed.contains ·.sym) then
+                throw <| IO.userError s!"the walk of {p.name} does not fit into the module with the rules' functions"
             pure (some r.text, ({} : ArtifactCache.DeclCacheStats))
           else
             match ← ArtifactCache.emitCachedModuleLLVMExtAttr? nativeMod arch ltoMode with
