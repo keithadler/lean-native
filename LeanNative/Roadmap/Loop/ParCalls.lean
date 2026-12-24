@@ -1,4 +1,5 @@
 import LeanNative.Roadmap.Loop.Main
+import LeanNative.Backend.LLVMAst.EvalCall
 
 /-!
 # Calls
@@ -151,7 +152,7 @@ theorem Steps.call {st st' : ExecState} {dst : Option RegName} {ty : LLVMType} {
     Steps M O st [.call dst ty g args] st' := by
   obtain ⟨F, h⟩ := h
   refine ⟨F, fun f hf => ?_⟩
-  simp only [execInstrsBy, stepInstrBy, ha, ht, Bool.and_false, Bool.false_and, Bool.false_eq_true, ite_false, RC, h f hf]
+  simp only [execInstrsBy, stepInstrBy_call ht, ha, RC, h f hf]
 
 /-- The state after a call: `rv` goes to the destination. -/
 def back (st : ExecState) (dst : Option RegName) (ty : LLVMType) (rv : Option LLVMVal) (m : ByteMem) :

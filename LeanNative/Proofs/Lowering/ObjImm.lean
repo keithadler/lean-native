@@ -1,3 +1,4 @@
+import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.ObjRel
 
 /-!
@@ -29,7 +30,7 @@ theorem immLit_instr_sim {oracle : Oracle} (hS : ShimOwn oracle) (mod_ : LLVMMod
   obtain ⟨lv, horc, hrel⟩ := (hS.2.2.2.1) φ st.mem (BitVec.ofNat 64 tag) (by rw [htn]; omega)
   rw [htn] at hrel
   refine ⟨lv, ?_, hrel⟩
-  simp only [immCall, stepInstrBy, List.map]
+  rw [immCall, stepInstrBy_call rfl]; simp only [List.map]
   simp [runCallWith, intrinsicResult, hnf, evalTypedOperand, evalOperand, horc]
 
 end LeanNative.Proofs.Lowering.ObjRel

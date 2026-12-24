@@ -1,3 +1,4 @@
+import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.ObjScalar
 
 /-!
@@ -144,7 +145,7 @@ theorem ssetCall_step {oracle : Oracle} (hS : ShimSSet oracle) (mod_ : LLVMModul
   refine ⟨σ', ?_, hrd, hna, hfr⟩
   have hc : evalTypedOperand st (.int .i32) (.constInt .i32 (BitVec.ofNat 32 off)) =
       .bits .i32 (BitVec.ofNat 32 off) := rfl
-  simp only [stepInstrBy, List.map, hd, hv, hc]
+  simp only [stepInstrBy_callVoid, List.map, hd, hv, hc]
   simp [runCallWith, hsym, hint, hnf, horc]
 
 end LeanNative.Proofs.Lowering.ObjRel
