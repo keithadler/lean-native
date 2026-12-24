@@ -42,9 +42,11 @@ def buildKernels (m : LNIR0.Module) (recp : BackendReceipt) (stockC : String)
   let inputs ← IO.mkRef (#[] : Array Input)
   try
     let staged := (stage / name).toString
+    let csv := (stage / "attributes.csv").toString
+    IO.FS.writeFile csv (noMemset (threads.flatMap fun (_, s, _) => (kernelChains s).flatten))
     try
       let _ ← buildExecutableFromClassified m recp stockC staged arch optFlag "off" (some text)
-        (fun paths => do inputs.set (← inputSymbols paths)) noMemset
+        (fun paths => do inputs.set (← inputSymbols paths)) (noMemsetFlags csv)
     catch ex =>
       IO.eprintln s!"{ex}"
       return .error "link"

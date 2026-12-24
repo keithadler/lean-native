@@ -123,9 +123,15 @@ def threadStackOk (dump : String) (chain : List String) : Bool :=
   | none => false
 
 /-- Clang writes a loop that clears a buffer as a call of `memset` from -O1 up. In a program that binds lazily the
-    first such call runs the loader on the stack of the thread, about 3200 bytes. With this flag the loop stays a
-    loop. Nothing relies on the flag: a call that is still there is refused by `stackOk`. -/
-def noMemset : Array String := #["-mllvm", "-disable-loop-idiom-memset"]
+    first such call runs the loader on the stack of the thread, about 3200 bytes. With this attribute the loop stays
+    a loop, in the functions that run on a thread only: the sequential kernel beside them keeps its `memset`, which is
+    about 10% of `walsh_hadamard` at 8 MiB. The lines are for `-forceattrs-csv-path` of LLVM. Nothing relies on
+    them: a call that is still there is refused by `stackOk`. -/
+def noMemset (fns : List String) : String :=
+  String.join (fns.map fun f => s!"{f},no-builtin-memset=true\n")
+
+/-- The flags of clang that read `noMemset` from this file. -/
+def noMemsetFlags (csv : String) : Array String := #["-mllvm", s!"-forceattrs-csv-path={csv}"]
 
 /-- The disassembly of these functions; `none` if `objdump` cannot be run or refuses the file. -/
 def disassembly (exe : String) (fns : List String) : IO (Option String) := do
