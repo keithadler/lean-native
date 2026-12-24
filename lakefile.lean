@@ -130,4 +130,4 @@ lean_exe «lean-native» where
   root := `LeanNative.Driver.Main
   supportInterpreter := true
   -- imported by the driver when it runs (`Driver/Wrapped.lean`), not linked
-  needs := #[`+LeanNative.Roadmap.Loop.WrapUser]
+  needs := #[`+LeanNative.Roadmap.Loop.WrapUser, `+LeanNative.Roadmap.Loop.WrapUserMatmul]

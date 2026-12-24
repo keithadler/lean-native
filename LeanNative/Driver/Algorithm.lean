@@ -249,6 +249,21 @@ def EX (k : Vector UInt32 8) (n : Vector UInt32 3) (msg : ByteArray) : ByteArray
   return ⟨"stream-fold",pat,[(`ES,alias),(`ER,rot),(`EQ,quarter),(`ED,dbl),(`EI,init),(`EB,blk),(`EY,byte),(`EX,n)],
     { abi := .stream, kernel := KRules.streamAll ⟨constants,schedule,rotations.map Prod.snd,rounds,start⟩ },[]⟩
 
+/-- The product of two square matrices of words. The text has no holes, so only this function matches. -/
+private def product (n : Name) (body : Expr) : Option Rule := do
+  let .lam _ _ (.lam _ _ rows _) _ := body | none
+  guard (rows.isAppOfArity ``Nat.fold 4)
+  let .lam _ _ (.lam _ _ (.lam _ _ cols _) _) _ := rows.getAppArgs[2]! | none
+  guard (cols.isAppOfArity ``Nat.fold 4)
+  let .lam _ _ (.lam _ _ (.lam _ _ push _) _) _ := cols.getAppArgs[2]! | none
+  guard (push.isAppOfArity ``Array.push 3 && push.appArg!.isAppOfArity ``Nat.fold 4)
+  let pat := "def ETwoRoot (n : Nat) (a b : Array UInt32) : Array UInt32 :=
+  n.fold (fun i _ out =>
+    n.fold (fun j _ out =>
+      out.push (n.fold (fun k _ acc => acc + a[i * n + k]! * b[k * n + j]!) 0)) out)
+    (Array.emptyWithCapacity (n * n))\n"
+  return ⟨"matmul", pat, [(`ETwoRoot,n)], { abi := .product, kernel := Loop.E3.matmulK }, []⟩
+
 /-- Snapshot the toolchain's Init before loading the user's imports. In particular
 neither LEAN_PATH nor the input module's extension state supplies pattern syntax. -/
 def patternBase (sysroot : System.FilePath) : IO Environment := do
@@ -302,7 +317,7 @@ def plans (base env : Environment) : IO (List Plan) := do
     let some e := value env n | continue
     let .lam _ _ body _ := clean e | continue
     let some r := scan env n body <|> walsh lanes n body <|> queens env n body <|>
-      stencil env n body <|> streamRule env n body | continue
+      stencil env n body <|> streamRule env n body <|> product n body | continue
     unless (declRangeExt.find? env n).isSome do continue
     -- Only decimal literals and the closed element grammar above vary in the text.
     let (pat,msgs) ← Elab.process r.pattern base {}

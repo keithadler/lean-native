@@ -758,13 +758,13 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
       let next := if shared then [] else [q.kernel]
       let others := { ll with fns := (next ++ programs).map Loop.lower ++ wrappers ++ fns.filter (·.name != sym) }
       match if !shared && used.contains q.kernel.name then .error "kernel name taken"
-          else Wrapped.wrapper? q fn old owned others with
+          else Wrapped.wrapper? q (unusedSym (old :: used)) fn old owned (d.params.map (·.borrow)) others with
       | .error why => notes := s!"{sym}: original function kept, {why}" :: notes
       | .ok w =>
-        used := old :: (next.map (·.name) ++ used)
+        used := old :: (next.map (·.name) ++ w.fns.map (·.name) ++ used)
         programs := next ++ programs
-        wrappers := Loop.wrap w :: wrappers
-        placed := (w, q.kernel) :: placed
+        wrappers := w.fns ++ wrappers
+        placed := w :: placed
         fns := fns.map fun f => if f.name == sym then { f with name := old } else f
         notes := s!"{sym}: wrap d around {q.kernel.name}, original {old}; passed Desc.fresh, ssaCheck, Desc.placed, printer round trip" :: notes
       continue
@@ -787,7 +787,7 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
     b.body.any fun ins => match ins with | .call _ _ name .. => name == e.name | _ => false
   let some out := (Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
     externs := ll.externs ++ added
-    fns := kernels ++ wrappers ++ fns }).filter fun out => placed.all fun (w, k) => w.placed k out
+    fns := kernels ++ wrappers ++ fns }).filter fun out => placed.all (·.placed out)
     | do
       guard (!placed.isEmpty)
       let (txt, _) ← emitPlan m arch (plans.filter (!Wrapped.isProved ·.2)) stockC
