@@ -26,7 +26,8 @@ from the rules library. The order of events:
 6. The compiled code of `f` becomes a call of `f._fast` (`redirect`). All other code stays what stock Lean generated,
    except that arguments which are now only read are borrowed, as stock Lean does (`lend`).
 
-If anything fails, the finished environment is used unchanged.
+If anything fails, or the program itself uses the C name of a generated function (`checkNames`), the finished
+environment is used unchanged.
 Matching looks at terms only, never at names or sizes.
 -/
 
@@ -40,15 +41,21 @@ def ruleTable : List Name := [
   `LeanNative.Rules.Subarray.rule,
   `LeanNative.Rules.Buckets.rule,
   `LeanNative.Rules.Search.rule,
-  `LeanNative.Rules.Stages.rule
+  `LeanNative.Rules.Stages.rule,
+  `LeanNative.Rules.Matmul.rule,
+  `LeanNative.Rules.Crc.rule
 ]
+
+/-- Rules whose fast side runs the naive form whenever that could panic, so that both print the same. They may be used in
+functions that read with `a[i]!`; see `Program.exact`. -/
+def exactRules : List Name := [`LeanNative.Rules.Matmul.rule]
 
 /-- Rules whose fast side interleaves independent searches. clang must not turn their loads into gathers; see
 `engineCode`. -/
 def scalarRules : List Name := [`LeanNative.Rules.Search.rule]
 
 /-- Fast sides that also exist for a packed array: `reader … a = reader' … (pack a)`. -/
-def packReaders : List Name := [`LeanNative.Rules.Packed.fused_pack]
+def packReaders : List Name := [`LeanNative.Rules.Packed.fused_pack, `LeanNative.Rules.Matmul.rule_pack]
 
 /-- What `pack` of an array under construction is equal to. -/
 def packBuilders : List Name := [
@@ -62,6 +69,10 @@ def packBuilders : List Name := [
 /-- The class of element types that can be packed, and its instances. -/
 def wordClass : Name := `LeanNative.Rules.Packed.Word
 def wordInstances : List Name := [`LeanNative.Rules.Packed.wordUInt32, `LeanNative.Rules.Packed.wordInt32]
+
+/-- All classes and instances of the library; the compiler specialises code only for registered ones. -/
+def libraryClasses : List Name := [wordClass, `LeanNative.Rules.Matmul.Src]
+def libraryInstances : List Name := wordInstances ++ [`LeanNative.Rules.Matmul.srcArray, `LeanNative.Rules.Matmul.srcPacked]
 
 def libraryRoots : List Name := ruleTable ++ packReaders ++ packBuilders
 
@@ -182,6 +193,8 @@ structure Program where
   replaced : NameSet
   /-- `distrust`, once a rule has asked for it: the reason, or the declarations looked at -/
   trust : IO.Ref (Option (Except String (Array Name)))
+  /-- functions whose only noise is `a[i]!` inside terms that `exactRules` replaced: the fast form prints the same -/
+  exact : IO.Ref NameSet
 
 /-- Does the module of `n` belong to the toolchain? -/
 def ofToolchain (p : Program) (cache : IO.Ref (Std.HashMap Nat Bool)) (i : ModuleIdx) : IO Bool := do
@@ -197,7 +210,7 @@ def equatedConst? (type : Expr) : Option Name :=
   | _ => none
 
 def Program.ofEnv (env : Environment) (sysroot : System.FilePath) : IO Program := do
-  let p : Program := { env, toolchain := (← IO.FS.realPath (sysroot / "lib" / "lean")).toString, replaced := {}, trust := ← IO.mkRef none }
+  let p : Program := { env, toolchain := (← IO.FS.realPath (sysroot / "lib" / "lean")).toString, replaced := {}, trust := ← IO.mkRef none, exact := ← IO.mkRef {} }
   let cache ← IO.mkRef {}
   let mut replaced := env.constants.map₂.foldl (init := ({} : NameSet)) fun s _ c =>
     if let some a := equatedConst? c.type then s.insert a else s
@@ -228,6 +241,7 @@ def overridden? (env : Environment) (n : Name) : Option String :=
 def checkCone (p : Program) (roots : List Expr) : CoreM (Option String) := do
   let env ← getEnv
   let cache ← IO.mkRef {}
+  let exact ← p.exact.get
   let mut seen : NameSet := {}
   let mut todo := roots.flatMap (·.getUsedConstants.toList)
   while true do
@@ -248,7 +262,7 @@ def checkCone (p : Program) (roots : List Expr) : CoreM (Option String) := do
     | some (.defnInfo c) =>
       let used := c.value.getUsedConstants.toList
       if p.env.contains n && (env.getModuleIdxFor? n).isNone then
-        if let some d := used.find? isNoisy then return some s!"{n} uses {d}, which writes to the error stream"
+        if let some d := used.find? fun d => isNoisy d && !(d == ``getElem! && exact.contains n) then return some s!"{n} uses {d}, which writes to the error stream"
       todo := used ++ todo
     | some (.opaqueInfo c) => todo := c.value.getUsedConstants.toList ++ todo
     | _ => pure ()
@@ -557,6 +571,8 @@ def processDecl (p : Program) (f : Name) : CoreM (Option (Array Name)) := do
       let us := info.levelParams.map mkLevelParam
       let fast := f ++ `_fast
       let value ← instantiateMVars (← mkLambdaFVars xs new)
+      -- all of `a[i]!` has to be gone from `f` itself; what is left, also in the parameters of the rules, must be quiet
+      if hits.all (exactRules.contains ·.rule) && !value.getUsedConstants.any isNoisy then p.exact.modify (·.insert f)
       if let some why ← checkCone p [mkConst f us, value] then
         say s!"{f}: not rewritten, {why}"
         return false
@@ -581,6 +597,7 @@ def processDecl (p : Program) (f : Name) : CoreM (Option (Array Name)) := do
   for r in (← st.get).refusals.toList.eraseDups do say s!"{f}: original code kept for {r.replace "\n" " "}"
   unless ok do
     setEnv env0
+    p.exact.modify (·.erase f)
     return none
   return some ((← st.get).hits.map (·.rule))
 where
@@ -657,14 +674,14 @@ def bringLibrary (lib : Environment) : CoreM Unit := do
         | .error e => throwError e
       if let some i := lib.getProjectionFnInfo? o then
         modifyEnv (addProjectionFnInfo · n i.ctorName i.numParams i.i i.fromClass)
-      if wordInstances.contains o then Meta.MetaM.run' <| Meta.addInstance n .global 1000
+      if libraryInstances.contains o then Meta.MetaM.run' <| Meta.addInstance n .global 1000
     | some (.thmInfo t) => addDecl (.thmDecl { t with name := n, type := publicExpr t.type, value := publicExpr t.value, all := [n] })
     | some (.inductInfo i) =>
       unless i.all == [i.name] do throwError "mutual inductive type in the rules library"
       let ctors := i.ctors.filterMap fun c => (lib.find? c).map fun k => { name := publicName c, type := publicExpr k.type }
       addDecl (.inductDecl i.levelParams i.numParams [{ name := n, type := publicExpr i.type, ctors }] false)
       unless ← Meta.MetaM.run' (Meta.isPropFormerType i.type) do compileDecls #[n]
-      if o == wordClass then
+      if libraryClasses.contains o then
         match addClass (← getEnv) n with
         | .ok env => setEnv env
         | .error e => throwError e
@@ -719,8 +736,11 @@ structure Packing where
 
 def packFn : Name := `LeanNative.Rules.Packed.pack
 
+/-- `S._pack`, for a structure `S` of the program with arrays of words among its fields. -/
+def isRecordPack (n : Name) : Bool := n matches .str _ "_pack"
+
 /-- `pack t`, if `t` is an array of words. -/
-def mkPack? (t : Expr) : MetaM (Option Expr) := do
+def mkPackArray? (t : Expr) : MetaM (Option Expr) := do
   let ty ← whnfR (← inferType t)
   unless ty.isAppOfArity ``Array 1 do return none
   let α := ty.appArg!
@@ -728,7 +748,73 @@ def mkPack? (t : Expr) : MetaM (Option Expr) := do
   let some i ← synthInstance? (mkApp (mkConst wordClass) α) | return none
   return some (mkApp3 (mkConst packFn) α i t)
 
-def isPack? (e : Expr) : Option Expr := if e.isAppOfArity packFn 3 then some e.appArg! else none
+/-- The structure `S`, if `t` has such a type: no parameters, and fields of simple types which do not depend on each other. -/
+def record? (t : Expr) : MetaM (Option (Name × ConstructorVal)) := do
+  let .const s [] ← whnfR (← inferType t) | return none
+  let env ← getEnv
+  unless isStructure env s && !isClass env s && (env.getModuleIdxFor? s).isNone do return none
+  let some (.inductInfo i) := env.find? s | return none
+  unless i.type == .sort (.succ .zero) && i.numParams == 0 && i.numIndices == 0 && !i.isRec do return none
+  let [c] := i.ctors | return none
+  let some (.ctorInfo c) := env.find? c | return none
+  let mut ty := c.type
+  while true do
+    let .forallE _ d b _ := ty | break
+    if b.hasLooseBVars || !(← inferType d) == .sort (.succ .zero) then return none
+    ty := b
+  return some (s, c)
+
+/-- The tuple of `fields`, arrays replaced by `f array`; `none` if there is no array of words. -/
+def recordTuple? (fields : Array Expr) (f : Expr → MetaM (Option Expr)) : MetaM (Option Expr) := do
+  let mut parts := #[]
+  let mut found := false
+  for x in fields do
+    if (← mkPackArray? x).isSome then
+      let some y ← f x | return none
+      parts := parts.push y
+      found := true
+    else parts := parts.push x
+  unless found do return none
+  let mut r := parts.back!
+  for x in parts.pop.reverse do r ← mkAppM ``Prod.mk #[x, r]
+  return some r
+
+/-- `pack t` for an array of words, `S._pack t` for a structure that holds some. -/
+def mkPack? (t : Expr) : MetaM (Option Expr) := do
+  if let some p ← mkPackArray? t then return some p
+  let some (s, c) ← record? t | return none
+  let n := s ++ `_pack
+  unless (← getEnv).contains n do
+    let some value ← withLocalDeclD `x (mkConst s) fun x => do
+        let fields := (Array.range c.numFields).map fun i => Expr.proj s i x
+        let some r ← recordTuple? fields mkPackArray? | return none
+        return some (← mkLambdaFVars #[x] r)
+      | return none
+    addDecl <| .defnDecl { name := n, levelParams := [], type := ← inferType value, value, hints := .abbrev, safety := .safe }
+  return some (mkApp (mkConst n) t)
+
+def isPack? (e : Expr) : Option Expr :=
+  if e.isAppOfArity packFn 3 then some e.appArg!
+  else match e with
+    | .app (.const n []) t => if isRecordPack n then some t else none
+    | _ => none
+
+/-- `(x, i)` for field `i` of the variable `x`. -/
+def fieldOf? (env : Environment) (t : Expr) : Option (Expr × Nat) := do
+  match t with
+  | .proj _ i x => guard x.isFVar; return (x, i)
+  | .app (.const n _) x =>
+    guard x.isFVar
+    let info ← env.getProjectionFnInfo? n
+    guard (info.numParams == 0 && !info.fromClass)
+    return (x, info.i)
+  | _ => none
+
+/-- Field `i` of the tuple `y` of `n` fields. -/
+def tupleField (y : Expr) (i n : Nat) : Expr := Id.run do
+  let mut e := y
+  for _ in [0:i] do e := .proj ``Prod 1 e
+  return if i + 1 < n then .proj ``Prod 0 e else e
 
 /-- Visit `e` with `pre`; the proof is assembled by the simplifier. -/
 def visitWith (pre : Expr → MetaM (Option Simp.Step)) (e : Expr) : MetaM (Expr × Expr) := do
@@ -777,12 +863,22 @@ def attempt {β : Type} (f : Name) (x : MetaM (Option β)) : MetaM (Option β) :
   if r.isNone then setEnv env
   return r
 
-/-- `pack x` becomes `y`. -/
-def replacePacked (xs ys : Array Expr) (e : Expr) : Expr :=
-  e.replace fun e => do
-    let t ← isPack? e
-    let i ← xs.idxOf? t
-    ys[i]?
+/-- `pack x` becomes `y`; if `x` is a structure, `pack x.field` and other fields become components of `y`. -/
+def replacePacked (xs ys : Array Expr) (e : Expr) : MetaM Expr := do
+  let env ← getEnv
+  let sizes ← xs.mapM fun x => return (← record? x).map (·.2.numFields)
+  let component (t : Expr) (packed : Bool) : MetaM (Option Expr) := do
+    let some (x, i) := fieldOf? env t | return none
+    let some k := xs.idxOf? x | return none
+    let some n := sizes[k]?.join | return none
+    if !packed && (← mkPackArray? t).isSome then return none
+    return some (tupleField ys[k]! i n)
+  Meta.transform e (pre := fun e => do
+    if let some t := isPack? e then
+      if let some i := xs.idxOf? t then return .done ys[i]!
+      if let some r ← component t true then return .done r
+    else if let some r ← component e false then return .done r
+    return .continue)
 
 /-- The value to start from: that of `f._fast` if a rule applied. -/
 def startValue (s : Packing) (f : Name) (info : DefinitionVal) : MetaM Expr := do
@@ -818,6 +914,14 @@ partial def packArg (s : Packing) (keep : Array FVarId) (t : Expr) : MetaM (Opti
       return some (← mkLetFVars #[x] b (usedLetOnly := false), ← mkLetFVars #[x] pf (usedLetOnly := false))
   | _ =>
     let some p ← mkPack? t | return none
+    if let some (.fvar x, _) := fieldOf? (← getEnv) t then
+      if keep.contains x then return some (p, ← mkEqRefl p)
+    if let some (_, c) ← record? t then
+      if t.getAppFn.isConstOf c.name && t.getAppNumArgs == c.numFields then
+        -- by definition the tuple of the fields
+        let some r ← recordTuple? t.getAppArgs mkPackArray? | return none
+        let some (new, pf) ← packAll s keep r | return none
+        return some (new, ← mkExpectedTypeHint pf (← mkEq p new))
     for r in packBuilders do
       let .hit h ← tryRule s.program r p | continue
       if h.guard?.isSome then continue
@@ -865,12 +969,16 @@ partial def packReads (s : Packing) (keep : Array FVarId) (e : Expr) : MetaM (Op
       let some (v', pfv) ← packArg s keep v | return none
       let r ← attempt n <| withLocalDeclD n ty fun x => do
         let some (b, pfb) ← packReads s (keep.push x.fvarId!) (b.instantiate1 x) | return none
-        withLocalDeclD n (mkConst ``ByteArray) fun y => do
-          let b := replacePacked #[x] #[y] b
+        let some px ← mkPack? x | return none
+        let tyy ← inferType px
+        withLocalDeclD n tyy fun y => do
+          let b ← replacePacked #[x] #[y] b
           if b.containsFVar x.fvarId! then return none
           let f ← mkLambdaFVars #[y] b
-          let pf ← mkEqTrans ((← mkLambdaFVars #[x] pfb).beta #[v]) (← mkCongrArg f pfv)
-          return some (Expr.letE n (mkConst ``ByteArray) v' f.bindingBody! false, pf)
+          let some pv ← mkPack? v | return none
+          let pfb ← mkExpectedTypeHint ((← mkLambdaFVars #[x] pfb).beta #[v]) (← mkEq (mkApp (← mkLambdaFVars #[x] (e.letBody!.instantiate1 x)) v) (mkApp f pv))
+          let pf ← mkEqTrans pfb (← mkCongrArg f pfv)
+          return some (Expr.letE n tyy v' f.bindingBody! false, pf)
       let some (expr, pf) := r | return none
       hit.set true
       return some (.done { expr, proof? := some pf })
@@ -913,8 +1021,10 @@ partial def readerOf (s : Packing) (f : Name) : MetaM (Option Reader) := do
     let _ : Inhabited (Array Expr ⊕ Reader) := ⟨.inl #[]⟩
     while !keep.isEmpty do
       let some (new, pf) ← packReads s (keep.map (·.fvarId!)) body | return none
-      let r : Array Expr ⊕ Reader ← withLocalDeclsD (← keep.mapM fun x => return (← x.fvarId!.getUserName, fun _ => pure (mkConst ``ByteArray))) fun ys => do
-        let new := replacePacked keep ys new
+      let r : Array Expr ⊕ Reader ← withLocalDeclsD (← keep.mapM fun x => return (← x.fvarId!.getUserName, fun _ => do
+          let some p ← mkPack? x | throwError "cannot be packed"
+          inferType p)) fun ys => do
+        let new ← replacePacked keep ys new
         let bad := keep.filter fun x => new.containsFVar x.fvarId!
         unless bad.isEmpty do return Sum.inl (keep.filter (!bad.contains ·))
         let mut used := #[]
@@ -964,7 +1074,7 @@ def packDecl (s : Packing) (f : Name) : CoreM Bool := do
         todo := rest
         if seen.contains n || s.program.env.contains n then continue
         seen := seen.insert n
-        if n == packFn then throwError "an array would be converted"
+        if n == packFn || isRecordPack n then throwError "an array would be converted"
         if let some (.defnInfo c) := (← getEnv).find? n then todo := c.value.getUsedConstants.toList ++ todo
       let name := f ++ `_direct
       addVersion f name info.levelParams info.type value
@@ -1190,6 +1300,40 @@ def dropUnused (stock : Environment) : CoreM Unit := do
     todo := used.2.flatMap (fun g => [g, g ++ `_boxed]) ++ todo
   modifyEnv (impureExt.modifyState · fun s => s.foldl (init := s) fun s n _ => if keep.contains n then s else s.erase n)
 
+/-- C names chosen by the program and its modules: the names given to `export`, and names and patterns given to `extern`. -/
+def chosenNames (p : Program) : IO (Array (Name × String)) := do
+  let env := p.env
+  let of (n : Name) : List (Name × String) :=
+    let exported := match getExportNameFor? env n with
+      | some c => [(n, c.toString (escape := false))]
+      | none => []
+    let external := match getExternAttrData? env n with
+      | some d => d.entries.filterMap fun
+        | .standard _ c | .inline _ c => some (n, c)
+        | _ => none
+      | none => []
+    exported ++ external
+  let mut r : Array (Name × String) := env.constants.map₂.toList.toArray.flatMap fun (n, _) => (of n).toArray
+  let cache ← IO.mkRef {}
+  for i in [0:env.header.moduleData.size] do
+    unless ← ofToolchain p cache i do
+      for n in env.header.moduleData[i]!.constNames do r := r ++ of n
+  return r
+
+/-- Refuse if the program uses the C name of a function the engine added. Lean's own check compares Lean names only, and
+the driver removes the C text of every function LNIR replaces, by C name: the program's function would be lost and its
+callers would run ours. A chosen name that merely contains one of ours is refused as well; that covers `_boxed`, `_once`,
+`_init_` and the like, and `inline` patterns. `more`: functions still to be added. -/
+def checkNames (p : Program) (more : Array Name) : CoreM Unit := do
+  let chosen ← chosenNames p
+  if chosen.isEmpty then return
+  let stock := Compiler.LCNF.impureExt.getState p.env
+  for n in (Compiler.LCNF.impureExt.getState (← getEnv)).toList.map (·.1) ++ more.toList do
+    if stock.contains n then continue
+    let c := n.mangle "l_"
+    for (f, s) in chosen do
+      if s.contains c then throwError "{f} uses the C name {s}, which the rules need for {n}"
+
 /-- Compiled functions the engine added or changed in the last run and whose loops are to be vectorised. The driver leaves
 their code generation to stock Lean: in LNIR every array access is a call into the runtime module, and clang vectorises
 none of the loops. That is right for `scalarRules`, so code which only they use goes through LNIR. -/
@@ -1251,6 +1395,7 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
       return
     let s : Packing := { program := p, done, readers := ← IO.mkRef {}, builders := ← IO.mkRef {} }
     let direct ← names.filterM (packDecl s)
+    checkNames p (plans.flatMap (·.newNames))
     let t2 ← IO.monoMsNow
     -- if a stored fact was used, its proof is checked as well
     let own := match ← p.trust.get with | some (.ok own) => own | _ => #[]
@@ -1272,6 +1417,8 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
         inPlace := q.fn :: (← TreeReuse.install q).toList ++ inPlace
         say s!"{q.fn}: trees with a single owner are changed in place"
       catch e => setEnv env; say s!"{q.fn}: not run in place, {← e.toMessageData.toString}"
+    -- nothing may have been missed above
+    checkNames p #[]
     dropUnused env
     lend done
     done := done ++ inPlace
@@ -1280,12 +1427,17 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
     let all := Compiler.LCNF.impureExt.getState (← getEnv)
     let mut todo := vector
     let mut own : NameSet := {}
+    let mut seen : NameSet := {}
+    let exported (n : Name) := (getExportNameFor? env n).isSome || (n matches .str _ "_boxed" && (getExportNameFor? env n.getPrefix).isSome)
     while true do
       let n :: rest := todo | break
       todo := rest
-      if own.contains n || (stock.contains n && !done.contains n) then continue
+      if seen.contains n || (stock.contains n && !done.contains n) then continue
       let some d := all.find? n | continue
-      own := own.insert n
+      -- LNIR code calls a function by its mangled name. The C text of an exported function has another name, so it cannot
+      -- be left to stock Lean: LNIR gets it. It is short, the loops are in the functions it calls.
+      unless exported n do own := own.insert n
+      seen := seen.insert n
       let (calls, paps) ← callees d
       todo := calls ++ paps ++ (paps.map (· ++ `_boxed)) ++ todo
     engineCode.set own
