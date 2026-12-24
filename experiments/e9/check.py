@@ -3,7 +3,7 @@ every function must take the route its first line names (gen.py). An empty line 
 sum/ (gen_sum.py): the first line says whether the array must be read by `sum_pack`."""
 import os,re,subprocess as sp,sys,pathlib,tempfile
 here=pathlib.Path(__file__).resolve().parent; ln=here.parents[1]; tc=os.environ["TC"]; bad=0
-env=dict(os.environ,LEAN_NATIVE_E2="1",LEAN_NATIVE_RULES="1",LEAN_NATIVE_MARCH="znver5")
+env=dict(os.environ,LEAN_NATIVE_E2="1",LEAN_NATIVE_RULES="1"); env.setdefault("LEAN_NATIVE_MARCH","znver5")
 for f in [pathlib.Path(a).resolve() for a in sys.argv[1:]] or sorted([*(here/"both").glob("*.lean"),*(here/"filter").glob("*.lean"),*(here/"sum").glob("*.lean")]):
     with tempfile.TemporaryDirectory() as t:
         (pathlib.Path(t)/"Main.lean").write_text(f.read_text())
