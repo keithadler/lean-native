@@ -17,6 +17,7 @@ open LeanNative.Backend.TargetIR LeanNative.Loop LeanNative.Loop.E3
 open LeanNative.Backend.LLVMAst (compress keptLanes)
 open Pred (M16 V16 B16)
 
+section
 attribute [local reducible] IntWidth.bits
 
 /-! ## One block -/
@@ -384,4 +385,118 @@ theorem one_exec {inp : Nat → ByteArray} {s : St} (p : Pred) {n t : Nat} (I : 
         rw [ite_eq_left (by omega), show i - K.length = 0 by omega]; rfl
   · rw [hbuf, rb, ite_eq_right (by omega), I3]
 
+theorem Inv.setVar {p : Pred} {b : ByteArray} {n t : Nat} {s : St} (I : Inv p b n t s) (a : BitVec 64) :
+    Inv p b n t (s.setVar (.i64, 2) a) :=
+  ⟨(congrArg BitVec.toNat (setVar_ne _ _ (by decide))).trans I.j, I.slot, I.cap⟩
+
+theorem setVar_bufs {inp : Nat → ByteArray} (s : St) (i : Nat) (e : Exp .i64) :
+    ((Stmt.set .i64 i e).exec inp s).bufs = s.bufs ∧ ((Stmt.set .i64 i e).exec inp s).ok = s.ok := ⟨rfl, rfl⟩
+
+theorem evDiv {env : Env} {a : Exp .i64} {x : Nat} (ha : EvN env a x) (d : Nat) (hd : d < 2 ^ 64) :
+    EvN env (.bin .udiv a (c d)) (x / d) := by
+  show (a.eval env / BitVec.ofNat 64 d).toNat = _
+  unfold EvN at ha
+  rw [BitVec.toNat_udiv, ha, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd]
+
+/-- **The whole program**, from any content of the buffer. -/
+theorem body_exec {inp : Nat → ByteArray} {s : St} (p : Pred) {n z : Nat} (h0 : rg s 0 = z) (hz : z = (inp 0).size)
+    (hn : n = z / 4) (hb : (s.bufs.get 0).size = 16 + 8 * n) (small : z < 2 ^ 60) (ok : s.ok = true) :
+    ((compactBody p).exec inp s).ok = true ∧
+      rd .i64 (((compactBody p).exec inp s).bufs.get 0) 0 = BitVec.ofNat 64 (kept p (inp 0) n).length ∧
+      rd .i64 (((compactBody p).exec inp s).bufs.get 0) 1 = BitVec.ofNat 64 n ∧
+      ∀ i, i < (kept p (inp 0) n).length →
+        rd .i64 (((compactBody p).exec inp s).bufs.get 0) (2 + i) = box32 ((kept p (inp 0) n).getD i 0) := by
+  have d64 := Nat.div_mul_le_self z 64
+  have d4 := Nat.div_mul_le_self z 4
+  -- the four steps before the loops
+  obtain ⟨a1, a1'⟩ := set_ok (inp := inp) (s := s) (i := 1) (x := z / 64 * 64)
+    (e := .bin .mul (.bin .udiv (q 0) (c 64)) (c 64)) (EvN.mul (evDiv (show EvN s.vars (q 0) z from h0) 64 (by decide)) (EvN.lit 64 (by decide)) (by omega))
+  obtain ⟨s1, e1⟩ : ∃ s1, s1 = (Stmt.set .i64 1 (.bin .mul (.bin .udiv (q 0) (c 64)) (c 64))).exec inp s := ⟨_, rfl⟩
+  have x1 : s1.bufs = s.bufs ∧ s1.ok = s.ok := by rw [e1]; exact setVar_bufs _ _ _
+  rw [← e1] at a1 a1'
+  have h1 := (a1' 0 (by decide)).trans h0
+  obtain ⟨a2, a2'⟩ := set_ok (inp := inp) (s := s1) (i := 5) (x := z / 4 * 4)
+    (e := .bin .mul (.bin .udiv (q 0) (c 4)) (c 4)) (EvN.mul (evDiv (show EvN s1.vars (q 0) z from h1) 4 (by decide)) (EvN.lit 4 (by decide)) (by omega))
+  obtain ⟨s2, e2⟩ : ∃ s2, s2 = (Stmt.set .i64 5 (.bin .mul (.bin .udiv (q 0) (c 4)) (c 4))).exec inp s1 := ⟨_, rfl⟩
+  have x2 : s2.bufs = s1.bufs ∧ s2.ok = s1.ok := by rw [e2]; exact setVar_bufs _ _ _
+  rw [← e2] at a2 a2'
+  have h2 := (a2' 0 (by decide)).trans h1
+  have v3 : EvN s2.vars (.bin .udiv (q 0) (c 4)) n := by rw [hn]; exact evDiv (show EvN s2.vars (q 0) z from h2) 4 (by decide)
+  have b2 : (s2.bufs.get 0).size = 16 + 8 * n := by rw [x2.1, x1.1, hb]
+  have z3 : 1 * 8 + 8 ≤ (s2.bufs.get 0).size := by omega
+  have r3 : (Stmt.store .i64 0 (c 8) (.bin .udiv (q 0) (c 4))).exec inp s2 = s2.put .i64 0 1 (BitVec.ofNat 64 n) := by
+    rw [show BitVec.ofNat 64 n = Exp.eval s2.vars (.bin .udiv (q 0) (c 4)) from
+      (congrArg (BitVec.ofNat 64) v3).symm.trans (BitVec.ofNat_toNat ..|>.trans (BitVec.setWidth_eq _))]
+    exact exec_store (i := 1) (EvN.lit 8 (by decide)) z3
+  obtain ⟨s3, e3⟩ : ∃ s3, s3 = s2.put .i64 0 1 (BitVec.ofNat 64 n) := ⟨_, rfl⟩
+  have w3 : s3.vars = s2.vars ∧ s3.ok = s2.ok := by rw [e3]; exact ⟨rfl, rfl⟩
+  have b3 : (s3.bufs.get 0).size = 16 + 8 * n := by rw [e3, put_size _ _ z3, b2]
+  have c3 : rd .i64 (s3.bufs.get 0) 1 = BitVec.ofNat 64 n := by
+    rw [e3, put_rd (by decide) _ _ z3, ite_eq_left rfl]
+  obtain ⟨a4, a4'⟩ := set_ok (inp := inp) (s := s3) (i := 3) (x := 16) (e := c 16) (EvN.lit 16 (by decide))
+  obtain ⟨s4, e4⟩ : ∃ s4, s4 = (Stmt.set .i64 3 (c 16)).exec inp s3 := ⟨_, rfl⟩
+  have x4 : s4.bufs = s3.bufs ∧ s4.ok = s3.ok := by rw [e4]; exact setVar_bufs _ _ _
+  rw [← e4] at a4 a4'
+  have g1 : rg s4 1 = z / 64 * 64 := by
+    rw [a4' 1 (by decide)]; unfold rg; rw [w3.1]; exact (a2' 1 (by decide)).trans a1
+  have g5 : rg s4 5 = z / 4 * 4 := by
+    rw [a4' 5 (by decide)]; unfold rg; rw [w3.1]; exact a2
+  have b4 : (s4.bufs.get 0).size = 16 + 8 * n := by rw [x4.1, b3]
+  have ok4 : s4.ok = true := by rw [x4.2, w3.2, x2.2, x1.2, ok]
+  have I4 : Inv p (inp 0) n (0 * 16) s4 := ⟨a4, fun i hi => absurd hi (by simp [kept]), by rw [x4.1, c3]⟩
+  -- the blocks of 16 numbers
+  obtain ⟨o5, I5⟩ := for_rule (inp := inp) (x := 2) (lo := c 0) (hi := q 1) (step := c 64) (body := sixteen p) (s := s4)
+    (fun k t => Inv p (inp 0) n (k * 16) t) (EvN.lit 0 (by decide)) (show EvN s4.vars (q 1) _ from g1)
+    (EvN.lit 64 (by decide)) (by decide) (by omega) ok4 (fun k t a I => I.setVar a) I4
+    (fun k t hk I ot ar h2 => by
+      obtain ⟨y1, y2⟩ := sixteen_exec (inp := inp) p I (h2.trans (by omega)) (by omega) (by omega)
+        ((ar.size 0).trans b4) (by omega)
+      exact ⟨y1.trans ot, by rw [Nat.succ_mul]; exact y2⟩)
+  have g5' : rg ((Stmt.for_ 2 (c 0) (q 1) (c 64) (sixteen p)).exec inp s4) 5 = z / 4 * 4 := by
+    rw [← g5]; exact congrArg BitVec.toNat (exec_vars inp _ (by
+      simp [sixteen, next, pack16, count16, block, Stmt.assigned]) s4)
+  have g1' : rg ((Stmt.for_ 2 (c 0) (q 1) (c 64) (sixteen p)).exec inp s4) 1 = z / 64 * 64 := by
+    rw [← g1]; exact congrArg BitVec.toNat (exec_vars inp _ (by
+      simp [sixteen, next, pack16, count16, block, Stmt.assigned]) s4)
+  have b5 := (exec_size inp (Stmt.for_ 2 (c 0) (q 1) (c 64) (sixteen p)) s4 0).trans b4
+  obtain ⟨s5, e5⟩ : ∃ s5, s5 = (Stmt.for_ 2 (c 0) (q 1) (c 64) (sixteen p)).exec inp s4 := ⟨_, rfl⟩
+  rw [← e5] at o5 I5 g5' g1' b5
+  rw [trip_mul (by decide)] at I5
+  -- the rest
+  obtain ⟨o6, I6⟩ := for_rule (inp := inp) (x := 2) (lo := q 1) (hi := q 5) (step := c 4) (body := one p) (s := s5)
+    (fun k t => Inv p (inp 0) n (z / 64 * 16 + k) t) (show EvN s5.vars (q 1) _ from g1') (show EvN s5.vars (q 5) _ from g5')
+    (EvN.lit 4 (by decide)) (by decide) (by omega) o5 (fun k t a I => I.setVar a) I5
+    (fun k t hk I ot ar h2 => by
+      obtain ⟨y1, y2⟩ := one_exec (inp := inp) p I (h2.trans (by omega)) (by omega) (by omega)
+        ((ar.size 0).trans b5) (by omega)
+      exact ⟨y1.trans ot, y2⟩)
+  have b6 := (exec_size inp (Stmt.for_ 2 (q 1) (q 5) (c 4) (one p)) s5 0).trans b5
+  obtain ⟨s6, e6⟩ : ∃ s6, s6 = (Stmt.for_ 2 (q 1) (q 5) (c 4) (one p)).exec inp s5 := ⟨_, rfl⟩
+  rw [← e6] at o6 I6 b6
+  have et : z / 64 * 16 + trip (z / 64 * 64) (z / 4 * 4) 4 = n := by
+    unfold trip; rw [ite_eq_right (by decide)]; omega
+  rw [et] at I6
+  -- the size
+  have hm := kept_le p (inp 0) n
+  obtain ⟨K, eK⟩ : ∃ K, K = kept p (inp 0) n := ⟨_, rfl⟩
+  have I1 := I6.j; have I2 := I6.slot; have I3 := I6.cap
+  rw [← eK] at hm I1 I2 ⊢
+  have v7 : EvN s6.vars (.bin .udiv (q 3 - c 16) (c 8)) K.length :=
+    (evDiv (EvN.sub (show EvN s6.vars (q 3) _ from I1) (EvN.lit 16 (by decide)) (by omega)) 8 (by decide)).to (by omega)
+  have z7 : 0 * 8 + 8 ≤ (s6.bufs.get 0).size := by omega
+  have r7 : (Stmt.store .i64 0 (c 0) (.bin .udiv (q 3 - c 16) (c 8))).exec inp s6 =
+      s6.put .i64 0 0 (BitVec.ofNat 64 K.length) := by
+    rw [show BitVec.ofNat 64 K.length = Exp.eval s6.vars (.bin .udiv (q 3 - c 16) (c 8)) from
+      (congrArg (BitVec.ofNat 64) v7).symm.trans (BitVec.ofNat_toNat ..|>.trans (BitVec.setWidth_eq _))]
+    exact exec_store (i := 0) (EvN.lit 0 (by decide)) z7
+  have ex : (compactBody p).exec inp s = s6.put .i64 0 0 (BitVec.ofNat 64 K.length) := by
+    rw [← r7, e6, e5, e4, e3, ← r3, e2, e1]; rfl
+  have rb : ∀ i, rd .i64 (((compactBody p).exec inp s).bufs.get 0) i =
+      if i = 0 then BitVec.ofNat 64 K.length else rd .i64 (s6.bufs.get 0) i := by
+    intro i; rw [ex, put_rd (by decide) _ _ z7]
+  refine ⟨by rw [ex]; exact o6, (rb 0).trans (ite_eq_left rfl), (rb 1).trans ((ite_eq_right (by decide)).trans I3), fun i hi => ?_⟩
+  rw [rb, ite_eq_right (by omega)]; exact I2 i hi
+
+#print axioms body_exec
+end
 end LeanNative.Loop.Compact
