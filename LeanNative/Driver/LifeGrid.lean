@@ -34,12 +34,12 @@ theorem initial_ok {w : Nat} {g : ByteArray} (a : Good w) (b : Binary (64*w) g) 
   · rfl
   · simp only [s,St.lend,z,Bufs.get_put_same,size_zeros]
 
-theorem grid_run {w : Nat} {g : ByteArray} (a : Good w) (b : Binary (64*w) g) :
-    let t := (grid 8 3 2).run (args (64*w) g)
-    t.ok = true ∧ t.bufs.get 0 = life (64*w) g ∧ t.used = allocCost (capacity w*16) := by
-  let s := initial (64*w) g
-  let inp := inputBuf (args (64*w) g)
-  obtain ⟨ok,size,src,sz,used⟩ := initial_ok a b
+/-- The body of the kernel, from any state with the two sizes. Buffer 0 may hold anything. -/
+theorem grid_body {w : Nat} {inp : Nat → ByteArray} {s : St} (a : Good w) (b : Binary (64*w) (inp 1))
+    (init : s.ok = true ∧ Val s 0 (64*w) ∧ Val s 2 0 ∧ (s.bufs.get 0).size = 64*cells w ∧ s.used = 0) :
+    let t := (grid 8 3 2).body.exec inp s
+    t.ok = true ∧ t.bufs.get 0 = life (64*w) (inp 1) ∧ t.used = allocCost (capacity w*16) := by
+  obtain ⟨ok,size,src,sz,used⟩ := init
   have lim := cap_lt a
   have bytes := bytes_eval a size
   have total : EvN s.vars (bytesQ*2) (capacity w*16) :=
@@ -56,7 +56,7 @@ theorem grid_run {w : Nat} {g : ByteArray} (a : Good w) (b : Binary (64*w) g) :
   have z : (u.bufs.get 0).size = 64*cells w := by
     simp only [u,setR,setVar_bufs,t,St.push,Bufs.get_put_ne _ _ (by decide : 0 ≠ 1)];exact sz
   obtain ⟨o,h,c⟩ := work_exec inp u w a ready b z
-  let post := fun r : St => r.ok = true ∧ r.bufs.get 0 = life (64*w) g ∧ r.used = allocCost (capacity w*16)
+  let post := fun r : St => r.ok = true ∧ r.bufs.get 0 = life (64*w) (inp 1) ∧ r.used = allocCost (capacity w*16)
   change post ((grid 8 3 2).body.exec inp s)
   rw [exact_exec,gridBody,Stmt.exec]; unfold EvN at total; rw [total]
   let v := workQ.exec inp u
@@ -64,6 +64,11 @@ theorem grid_run {w : Nat} {g : ByteArray} (a : Good w) (b : Binary (64*w) g) :
   rw [Bufs.get_put_ne _ _ (by decide)]
   refine ⟨o,h,c.trans ?_⟩
   change s.used + _ = _; rw [show s.used = 0 from used,Nat.zero_add]
+
+theorem grid_run {w : Nat} {g : ByteArray} (a : Good w) (b : Binary (64*w) g) :
+    let t := (grid 8 3 2).run (args (64*w) g)
+    t.ok = true ∧ t.bufs.get 0 = life (64*w) g ∧ t.used = allocCost (capacity w*16) :=
+  grid_body (inp := inputBuf (args (64*w) g)) a b (initial_ok a b)
 
 def scratch (n : Nat) := allocCost (capacity (n/64)*16)
 theorem grid_correct (n : Nat) (g : ByteArray) (pos : 0 < n) (multiple : 64 ∣ n) (lim : n < 2^31)

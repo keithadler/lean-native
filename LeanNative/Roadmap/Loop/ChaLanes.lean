@@ -41,12 +41,8 @@ def counter : Exp .i32 := .bin .add (.conv false .i32 (.bin .lshr (.var 3 : Exp 
 
 def initE (i : Nat) : L16 := if i == 12 then .bin .add (.splat counter) index else .splat (.var (40 + i))
 
-/-- The transposition: one bit of the row is exchanged with one of the column in each stage. -/
-def crossL : List Shuf := (List.range 4).flatMap fun stage => (List.range 16).map fun i =>
-  let bit := 2 ^ stage
-  let first := i - i % (2 * bit) + i % bit
-  (16 * (stage + 1) + i, (List.range 16).map fun j => j - (j &&& bit) + (i &&& bit) + 16 * ((j / bit) % 2),
-    16 * stage + first, 16 * stage + first + bit)
+/-- The transposition. -/
+def crossL : List Shuf := KRules.transposition
 
 def openL : List Stmt := (List.range 16).map fun i => vs i (initE i)
 def closeL : List Stmt := (List.range 16).map fun i => vs i (.bin .add (w32 i) (initE i))

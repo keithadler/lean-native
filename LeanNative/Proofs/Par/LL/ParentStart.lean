@@ -48,7 +48,7 @@ theorem rt_call (P : Par ll f gl e n w g) {s : String} (h : s ∈ rtNames) :
 theorem run_alloc (P : Par ll f gl e n w g) {st : ExecState} {l : List AllocBlock} {cs lv : List Ch} {r sz : Nat} (d : RegName)
     (h : Hp R T n w g μ st.mem l cs lv (r + 1)) (hz : sz = 16 ∨ sz = 24) :
     ∃ k st', Steps ll O st [allocI d sz] st' ∧ Upd st st' d (.ptr (BitVec.ofNat 64 k.base)) ∧
-      Hp R T n w g μ st'.mem (k :: l) cs lv r ∧ (∀ k' ∈ l, Apart k k') ∧
+      Hp R T n w g μ st'.mem (k :: l) cs lv r ∧ (∀ k' ∈ l, Disj k k') ∧
       (k.writable = true ∧ k.base % 8 = 0 ∧ 8 + sz ≤ k.size) ∧ R.Own st'.mem k ∧ Keeps (fun _ => True) st.mem st'.mem := by
   obtain ⟨k, m', h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := R.alloc (sz := BitVec.ofNat 32 sz) h.wf h.room
     (by rcases hz with rfl | rfl <;> simp)
@@ -62,12 +62,12 @@ theorem run_alloc (P : Par ll f gl e n w g) {st : ExecState} {l : List AllocBloc
     rcases List.mem_cons.mp hk' with rfl | hk'
     · exact h2
     · exact h.wf.sane k' (h.allocs ▸ hk')
-  · rw [h7, List.pairwise_cons]; exact ⟨h6, h.allocs ▸ h.wf.apart⟩
+  · rw [h7, List.pairwise_cons]; exact ⟨h6, h.allocs ▸ h.wf.disj⟩
   · exact h8 k' (h.allocs ▸ h.all k' hk') trivial
 
 theorem run_set (P : Par ll f gl e n w g) {st : ExecState} {l : List AllocBlock} {cs lv : List Ch} {r i : Nat} {d : RegName}
     {k : AllocBlock} {o : Operand} {v : BitVec 64} (h : Hp R T n w g μ st.mem l cs lv r) (hk : k ∈ l) (ho : R.Own st.mem k)
-    (hi : i = 0 ∨ i = 8 ∨ i = 16) (hs : 8 + i + 8 ≤ k.size) (hA : ∀ k' ∈ blks cs ++ μ.allocs, Apart k k')
+    (hi : i = 0 ∨ i = 8 ∨ i = 16) (hs : 8 + i + 8 ≤ k.size) (hA : ∀ k' ∈ blks cs ++ μ.allocs, Disj k k')
     (h1 : evalOperand st (.reg d) = .ptr (BitVec.ofNat 64 k.base)) (h2 : evalTypedOperand st (.int .i64) o = .bits .i64 v) :
     ∃ st', Steps ll O st [setI d i o] st' ∧ Frame st st' ∧ Hp R T n w g μ st'.mem l cs lv r ∧
       word st'.mem (k.base + (8 + i)) = .bits .i64 v ∧ SameBut (Word8 (k.base + (8 + i))) st.mem st'.mem ∧ R.Own st'.mem k := by
@@ -88,15 +88,13 @@ theorem run_set (P : Par ll f gl e n w g) {st : ExecState} {l : List AllocBlock}
     unfold Word8; omega
 
 /-- The start function does the job of a chunk. -/
-theorem job_does (P : Par ll f gl e n w g) {m : ByteMem} {x : Ch} (h : Args n w m x.a x.j) (hm : WF m) :
+theorem job_does (P : Par ll f gl e n w g) {m : ByteMem} {x : Ch} (h : Args n w m x.a x.j) (hm : Heap m) :
     (job g x).Does ll gl (startName f) m := by
   intro m1 h1 h2 h3
   have hs := h.size
   have hj : ∀ b, x.a.base ≤ b → b < x.a.base + 32 → (job g x).reads b := fun b b1 b2 => ⟨b1, b2⟩
   obtain ⟨k, hk, k1, k2, k3, k4, -⟩ := h2.reads x.a h.mem x.a.base 32 (by omega) (Nat.le_refl _) (by omega) hj
   have hb : k.base = x.a.base := Nat.le_antisymm k3 k1
-  have hl : Lone m1 k := fun k' hk' e' => hm.lone h.mem k'
-    (h2.gap x.a h.mem (.inl (hj _ (Nat.le_refl _) (by omega))) k' hk' (e'.trans hb)) (e'.trans hb)
   have hw : ∀ i, 8 + i + 8 ≤ 32 → word m1 (k.base + (8 + i)) = word m (x.a.base + (8 + i)) := fun i hi => by
     rw [hb]
     have := (hm.sane _ h.mem).2.2
@@ -104,7 +102,7 @@ theorem job_does (P : Par ll f gl e n w g) {m : ByteMem} {x : Ch} (h : Args n w 
   refine ⟨m1, ⟨rfl, fun _ hb => hb.elim, fun _ _ _ _ _ => rfl⟩, fun O => start_gives P.start ?_⟩
   show Gives _ _ _ _ _ [.ptr (BitVec.ofNat 64 x.a.base)] _ _ _
   rw [← hb]
-  exact P.worker O h1 hk hl (hb ▸ h.mod) (by omega) ((hw 0 (by omega)).trans h.w0) ((hw 8 (by omega)).trans h.w1)
+  exact P.worker O h1 hk (hb ▸ h.mod) (by omega) ((hw 0 (by omega)).trans h.w0) ((hw 8 (by omega)).trans h.w1)
     ((hw 16 (by omega)).trans h.w2)
 
 theorem run_spawn (P : Par ll f gl e n w g) {st : ExecState} {cs : List Ch} {r i : Nat} {d dc da : RegName} {c a : AllocBlock}
@@ -114,7 +112,7 @@ theorem run_spawn (P : Par ll f gl e n w g) {st : ExecState} {cs : List Ch} {r i
     ∃ x st', x.j = i ∧ x.c = c ∧ x.a = a ∧ Steps ll O st [.call (some d) (.int .i32) (spawnName f) [(.ptr 0, .reg dc), (.ptr 0, .reg da)]] st' ∧
       Upd st st' d (.bits .i32 x.s) ∧ Hp R T n w g μ st'.mem (blks (cs ++ [x]) ++ μ.allocs) (cs ++ [x]) (cs ++ [x]) r := by
   let y : Ch := ⟨i, c, a, 0, 0⟩
-  have hp := h.wf.apart
+  have hp := h.wf.disj
   rw [h.allocs, List.pairwise_cons, List.pairwise_cons] at hp
   obtain ⟨p1, p2, -⟩ := hp
   have hcs := hc.size
@@ -198,8 +196,8 @@ theorem start_one (P : Par ll f gl e n w g) {st : ExecState} {l : List Ch} {r : 
   obtain ⟨a, s4, t4, u4, h4, ap4, ⟨-, am, az⟩, oa4, k4⟩ := run_alloc (sz := 24) P (aR i) h3 (.inr rfl)
   have ma : a ∈ a :: c :: (blks l ++ μ.allocs) := List.mem_cons_self ..
   have mc : c ∈ a :: c :: (blks l ++ μ.allocs) := List.mem_cons_of_mem _ (List.mem_cons_self ..)
-  have apc : Apart a c := ap4 c (List.mem_cons_self ..)
-  have ap4' : ∀ k' ∈ blks l ++ μ.allocs, Apart a k' := fun k' hk' => ap4 k' (List.mem_cons_of_mem _ hk')
+  have apc : Disj a c := ap4 c (List.mem_cons_self ..)
+  have ap4' : ∀ k' ∈ blks l ++ μ.allocs, Disj a k' := fun k' hk' => ap4 k' (List.mem_cons_of_mem _ hk')
   have c3 : c ∈ s3.mem.allocs := h3.allocs ▸ List.mem_cons_self ..
   have oc4 : R.Own s4.mem c := R.own_keep oc3 c3 (h4.allocs ▸ mc) fun b b1 b2 => k4 c c3 trivial b ⟨b1, by omega⟩
   have r4 := (u4.other _ (ca i)).trans r3

@@ -77,7 +77,7 @@ theorem stepInstrBy_congr_on {P : String → Bool} {R1 R2 : RunCall}
     stepInstrBy R1 st ins = stepInstrBy R2 st ins := by
   cases ins <;> try rfl
   simp only [InstrCallsIn] at hP
-  exact hR _ _ _ _ _ _ hP
+  simp only [stepInstrBy, hR _ _ _ _ _ _ hP]
 
 theorem execInstrsBy_congr_on {P : String → Bool} {R1 R2 : RunCall}
     (hR : ∀ st dst cc rty sym avs, P sym = true → R1 st dst cc rty sym avs = R2 st dst cc rty sym avs) :

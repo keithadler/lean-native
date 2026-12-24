@@ -156,7 +156,11 @@ theorem stepInstrBy_mono
   cases ins with
   | call dst? retTy callee args cc _ _ =>
     simp only [stepInstrBy] at hfin ⊢
-    exact hrc st dst? cc retTy callee (args.map fun pair => evalTypedOperand st pair.fst pair.snd) hfin
+    split
+    · rfl
+    · rename_i hc
+      rw [ite_eq_right hc] at hfin
+      exact hrc st dst? cc retTy callee (args.map fun pair => evalTypedOperand st pair.fst pair.snd) hfin
   | _ => rfl
 
 theorem execInstrsBy_mono

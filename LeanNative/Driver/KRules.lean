@@ -65,6 +65,24 @@ structure Stream where
   rounds : Nat
   start : Nat
 
+/-- The 16 x 16 transposition of words, from the vectors 0 to 15 to the vectors 64 to 79: (target, mask, sources).
+Two stages exchange words within each group of four lanes, two exchange whole groups. x86 has an instruction
+with a fixed pattern for each of these masks, so no register holds an index vector. -/
+def transposition : List (Nat × List Nat × Nat × Nat) :=
+  let quads := fun (f : Nat → List Nat) => (List.range 4).flatMap fun g => (f (4*g))
+  let lo := quads fun g => [g, g+16, g+1, g+17]
+  let hi := quads fun g => [g+2, g+18, g+3, g+19]
+  let lo2 := quads fun g => [g, g+1, g+16, g+17]
+  let hi2 := quads fun g => [g+2, g+3, g+18, g+19]
+  let even := quads fun g => (List.range 4).map (2*g + ·)
+  let odd := quads fun g => (List.range 4).map (2*g + 4 + ·)
+  ((List.range 4).flatMap fun p => let r := 4*p
+    [(16+r, lo, r, r+1), (17+r, hi, r, r+1), (18+r, lo, r+2, r+3), (19+r, hi, r+2, r+3),
+     (32+r, lo2, 16+r, 18+r), (33+r, hi2, 16+r, 18+r), (34+r, lo2, 17+r, 19+r), (35+r, hi2, 17+r, 19+r)]) ++
+  (List.range 4).flatMap fun l => let r := 48+4*l
+    [(r, even, 32+l, 36+l), (r+1, even, 40+l, 44+l), (r+2, odd, 32+l, 36+l), (r+3, odd, 40+l, 44+l),
+     (64+l, even, r, r+1), (68+l, even, r+2, r+3), (72+l, odd, r, r+1), (76+l, odd, r+2, r+3)]
+
 def streamParts (s : Stream) : Stmt × Stmt :=
   let ids := List.range 16
   let vec := fun i => (VExp.var i : VExp 16 .i32)
@@ -90,12 +108,7 @@ def streamParts (s : Stream) : Stmt × Stmt :=
     | [a,b,c,d], [r,t,u,v] => [add a b, rotate d a r, add c d, rotate b c t,
       add a b, rotate d a u, add c d, rotate b c v]
     | _,_ => []
-  -- Exchange one row-index bit with the corresponding column bit per stage.
-  let transpose := (List.range 4).flatMap fun stage => ids.map fun i =>
-    let bit := 2^stage
-    let first := i - i % (2*bit) + i % bit
-    let mask := ids.map fun j => j - (j &&& bit) + (i &&& bit) + 16*((j/bit)%2)
-    Stmt.vset 16 .i32 (16*(stage+1)+i) (.shuffle mask (vec (16*stage+first)) (vec (16*stage+first+bit)))
+  let transpose := transposition.map fun (d, m, a, b) => Stmt.vset 16 .i32 d (.shuffle m (vec a) (vec b))
   let finish := block ((ids.map fun i => set i (.bin .add (vec i) (init i))) ++ transpose)
   (block prepare, block [block (ids.map fun i => set i (init i)),
     .for_ 5 0 (lit s.rounds) 1 (block mix), finish])

@@ -88,11 +88,11 @@ theorem loadArg_id {is : List LLVMInstr} (h : ∀ i ∈ is, isCall i = false) : 
 
 /-- One load of the worker. -/
 theorem get_steps {M : LLVMModule} {O : Oracle} {st : ExecState} {k : AllocBlock} {r x : RegName} {n : Nat} {v : LLVMVal}
-    (hx : evalOperand st (.reg x) = .ptr (BitVec.ofNat 64 k.base)) (hm : Heap st.mem) (hk : k ∈ st.mem.allocs) (hl : Lone st.mem k) (h8 : k.base % 8 = 0)
+    (hx : evalOperand st (.reg x) = .ptr (BitVec.ofNat 64 k.base)) (hm : Heap st.mem) (hk : k ∈ st.mem.allocs) (h8 : k.base % 8 = 0)
     (hs : 32 ≤ k.size) (h : n % 8 = 0) (h' : n < 24) (hv : word st.mem (k.base + (8 + n)) = v) :
     Steps M O st (loadArg (getAt r x n)) (bindReg (bindReg st (r ++ "_p") (.ptr (BitVec.ofNat 64 (k.base + (8 + n))))) r v) := by
   rw [loadArg_get r x h h', ← hv]
-  exact Steps.cons (fun rc => step_at rc hx hm hk hl (Nat.le_refl _) (by omega) (by omega))
+  exact Steps.cons (fun rc => step_at rc hx (by omega))
     (Steps.one fun rc => load8 rc r (st := bindReg st _ _) hm (eval_bind ..) (by omega) hk (by omega) (by omega))
 
 theorem eval_ne {σ : ExecState} {r r' : RegName} {v : LLVMVal} (h : r' ≠ r) :
@@ -102,7 +102,7 @@ theorem eval_ne {σ : ExecState} {r r' : RegName} {v : LLVMVal} (h : r' ≠ r) :
 theorem worker_gives {ll : LLVMModule} {f : String} {e : Exp} {sigs : Sigs} {g0 g : LLVMFn} {xs : List String} (he : ownE e = true)
     (hf : ll.fns.find? (·.name == workerName f) = some g)
     (h : lowerDeclToFn sigs (loopWorker (workerName f) (chunkK e)) = some (g0, xs)) (hp : pureWorker g0 = some g)
-    (O : Oracle) (gl : List (GlobalSym × BitVec 64)) {μ : ByteMem} {k : AllocBlock} (hm : Heap μ) (hk : k ∈ μ.allocs) (hl' : Lone μ k)
+    (O : Oracle) (gl : List (GlobalSym × BitVec 64)) {μ : ByteMem} {k : AllocBlock} (hm : Heap μ) (hk : k ∈ μ.allocs)
     (h8 : k.base % 8 = 0) (hs : 32 ≤ k.size) {n w j : BitVec 64} (w0 : word μ (k.base + 8) = .bits .i64 n)
     (w1 : word μ (k.base + 16) = .bits .i64 w) (w2 : word μ (k.base + 24) = .bits .i64 j) :
     Gives ll O gl w64 (workerName f) [.ptr (BitVec.ofNat 64 k.base)] μ
@@ -177,9 +177,9 @@ theorem worker_gives {ll : LLVMModule} {f : String} {e : Exp} {sigs : Sigs} {g0 
     have ep : pre' = loadArg (getAt (varReg 0 1) x 0) ++ (loadArg (getAt (varReg 1 2) x 8) ++ (loadArg (getAt (varReg 2 3) x 16) ++ [])) := by
       simp only [pre', pre, List.flatMap_cons, List.flatMap_nil]
     rw [ep]
-    exact (get_steps (st := s) (n := 0) x0 hm hk hl' h8 hs (by decide) (by decide) w0).append
-      ((get_steps (st := σ1) (n := 8) x1 hm hk hl' h8 hs (by decide) (by decide) w1).append
-        ((get_steps (st := σ2) (n := 16) x2 hm hk hl' h8 hs (by decide) (by decide) w2).append (.nil _)))
+    exact (get_steps (st := s) (n := 0) x0 hm hk h8 hs (by decide) (by decide) w0).append
+      ((get_steps (st := σ1) (n := 8) x1 hm hk h8 hs (by decide) (by decide) w1).append
+        ((get_steps (st := σ2) (n := 16) x2 hm hk h8 hs (by decide) (by decide) w2).append (.nil _)))
   have nv : ∀ {i u i' u' : Nat}, u ≠ u' → varReg i u ≠ varReg i' u' := fun hu e => hu (varReg_inj e).2
   have v0 : evalOperand σ3 (.reg (varReg 0 1)) = .bits .i64 n := by
     rw [eval_ne (nv (by decide)), eval_ne (varReg_ne_p _ _ _ _), eval_ne (nv (by decide)), eval_ne (varReg_ne_p _ _ _ _)]; exact eval_bind ..

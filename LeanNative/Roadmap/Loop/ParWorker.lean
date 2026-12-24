@@ -254,36 +254,15 @@ theorem start_does {J : Job} (hn : reserved.contains (startName f) = false)
       (.ptr (BitVec.zeroExtend 64 0#64))) rfl
     ((Steps.call rfl (h4 O s1 (some "r") rfl rfl)).append (Steps.one fun _ => rfl)) fun _ _ => rfl
 
-theorem step_gepi (rc : RunCall) (st : ExecState) (d : RegName) {p o : Operand} {a v : BitVec 64}
-    (hp : evalOperand st p = .ptr a) (ho : evalOperand st o = .bits .i64 v) (hv : v.toNat < 2 ^ 63)
-    (hin : st.mem.inboundsInAlloc a.toNat ((a.toNat + v.toNat : Nat) : Int) = true) :
-    stepInstrBy rc st (.getelementptr d true (.int .i8) p [(.i64, o)]) =
-      .inr (bindReg st d (.ptr (BitVec.ofNat 64 (a.toNat + v.toNat)))) := by
-  have hi : bvSigned .i64 v = (v.toNat : Int) := (bvSigned_eq .i64 v).trans (toInt_small hv)
-  simp only [stepInstrBy, hp, gepResult, List.any_cons, List.any_nil, ho, isPoison,
-    Bool.or_false, Bool.false_eq_true, ite_false, List.mapM_cons, List.mapM_nil, ↓reduceDIte,
-    Option.pure_def, Option.bind_eq_bind, Option.bind_some, gepOffset, gepIndexSigned, hi,
-    LLVMType.byteSize, IntWidth.byteSize]
-  have e : (Int.ofNat a.toNat + Int.ofNat 1 * (v.toNat : Int)) = ((a.toNat + v.toNat : Nat) : Int) := by
-    simp
-  rw [e, hin, ite_eq_right (by simp), ite_eq_right (by omega)]
-  rfl
-
-/-- `at_` inside the newest block: no poison. -/
-theorem step_at (rc : RunCall) {st : ExecState} {r obj : String} {c n : Nat} {kc : AllocBlock}
-    {rest : List AllocBlock} (h : evalOperand st (.reg obj) = .ptr (BitVec.ofNat 64 c))
-    (hk : st.mem.allocs = kc :: rest) (h1 : kc.base ≤ c) (h2 : c + n ≤ kc.base + kc.size)
-    (h3 : c < 2 ^ 64) (hn : n < 2 ^ 63) :
+/-- `at_` is plain address arithmetic: no premise about the memory. -/
+theorem step_at (rc : RunCall) {st : ExecState} {r obj : String} {c n : Nat}
+    (h : evalOperand st (.reg obj) = .ptr (BitVec.ofNat 64 c)) (hn : n < 2 ^ 63) :
     stepInstrBy rc st (ThreadRules.at_ r obj n) = .inr (bindReg st r (.ptr (BitVec.ofNat 64 (c + n)))) := by
   have hv : (BitVec.ofNat 64 n).toNat = n := ofNat_toNat (by omega)
-  have hin : st.mem.inboundsInAlloc c ((c + n : Nat) : Int) = true := by
-    unfold ByteMem.inboundsInAlloc
-    rw [ite_eq_right (by omega), hk, List.find?_cons_of_pos (by simp; omega)]
-    simp; omega
-  have := step_gepi rc st r h (eval_const st .i64 (BitVec.ofNat 64 n)) (by rw [hv]; exact hn)
-    (by rw [hv, ofNat_toNat h3]; exact hin)
-  rw [hv, ofNat_toNat h3] at this
-  exact this
+  have := step_gepi rc st r h (o := .constInt .i64 (BitVec.ofNat 64 n)) (v := BitVec.ofNat 64 n) rfl
+    (by rw [hv]; exact hn)
+  refine this.trans ?_
+  rw [hv, BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.setWidth_eq, ← BitVec.ofNat_add]
 
 theorem load8 (rc : RunCall) {st : ExecState} (d : RegName) {p : Operand} {c : Nat}
     (hm : WF st.mem) (hp : evalOperand st p = .ptr (BitVec.ofNat 64 c)) (h : Cell st.mem c) :
@@ -306,21 +285,20 @@ theorem load8 (rc : RunCall) {st : ExecState} (d : RegName) {p : Operand} {c : N
     exact h0
   simp only [stepInstrBy, hp, he, show (LLVMType.int IntWidth.i64).byteSize = 8 from rfl, hc]
 
-/-- A cell of 24 bytes at the start of the newest block or later. -/
+/-- A cell of 24 bytes in a writable block. -/
 structure Cell24 (m : ByteMem) (c : Nat) : Prop where
   wf : WF m
   mod : c % 8 = 0
-  head : ∃ kc rest, m.allocs = kc :: rest ∧ kc.writable = true ∧ kc.base ≤ c ∧
-    c + 24 ≤ kc.base + kc.size
+  block : ∃ kc ∈ m.allocs, kc.writable = true ∧ kc.base ≤ c ∧ c + 24 ≤ kc.base + kc.size
 
 theorem Cell24.lt {c : Nat} (h : Cell24 m c) : c + 24 ≤ 2 ^ 64 := by
-  obtain ⟨kc, rest, h1, _, h2, h3⟩ := h.head
-  have := (h.wf.sane kc (h1 ▸ List.mem_cons_self ..)).2.2
+  obtain ⟨kc, h1, _, h2, h3⟩ := h.block
+  have := (h.wf.sane kc h1).2.2
   omega
 
 theorem Cell24.word {c n : Nat} (h : Cell24 m c) (hn : n = 8 ∨ n = 16) : Cell m (c + n) := by
-  obtain ⟨kc, rest, h1, hw, h2, h3⟩ := h.head
-  exact ⟨by have := h.mod; omega, kc, h1 ▸ List.mem_cons_self .., hw, by omega, by omega⟩
+  obtain ⟨kc, h1, hw, h2, h3⟩ := h.block
+  exact ⟨by have := h.mod; omega, kc, h1, hw, by omega, by omega⟩
 
 variable {A : Allocator} {e : BitVec 64}
 
@@ -345,10 +323,8 @@ theorem spawn_ok (T : Threads A M gl (startName f) e) (he : gl.lookup (startName
     "a" (.ptr J.arg)
   let s2 := bindReg s1 "t" (.ptr (BitVec.ofNat 64 (c + 8)))
   refine Calls.fn (fn := spawnFn f) (s := s1) hn hs rfl rfl rfl ?_
-  obtain ⟨kc, rest, k1, _, k2, k3⟩ := hc.head
-  have := hc.lt
   refine Ends.ret (st' := back s2 (some "s") (.int .i32) (some (.bits .i32 s)) m') rfl
-    (Steps.cons (t := s2) (fun rc => step_at rc rfl k1 k2 (by omega) (by omega) (by omega))
+    (Steps.cons (t := s2) (fun rc => step_at rc rfl (by decide))
       (Steps.call (vs := [.ptr (BitVec.ofNat 64 (c + 8)), .ptr 0, .ptr e, .ptr J.arg]) ?_ ?_)) fun _ _ => rfl
   · have : evalTypedOperand s2 ThreadRules.ptrTy (.global (startName f)) = .ptr e := by
       show (match st.globals.lookup (startName f) with | some p => LLVMVal.ptr p | none => .poison) = _
@@ -381,12 +357,10 @@ theorem join_ok (T : Threads A M gl (startName f) e)
   let s5 := back s4 (some "s") (.int .i32) (some (.bits .i32 0#32)) m'
   let s6 := bindReg s5 "z" (.bits .i1 (BitVec.ofBool (CmpOp.eq.eval 0#32 0#32)))
   refine Calls.fn (fn := joinFn f) (s := s1) hn hs rfl rfl rfl ?_
-  obtain ⟨kc, rest, k1, _, k2, k3⟩ := hc.head
-  have := hc.lt
   refine Ends.cond (st' := s6) (x := 1#1) rfl
-    (Steps.cons (t := s2) (fun rc => step_at rc rfl k1 k2 (by omega) (by omega) (by omega))
+    (Steps.cons (t := s2) (fun rc => step_at rc rfl (by decide))
       (Steps.cons (t := s3) (fun rc => ?_)
-        (Steps.cons (t := s4) (fun rc => step_at rc rfl k1 k2 (by omega) (by omega) (by omega))
+        (Steps.cons (t := s4) (fun rc => step_at rc rfl (by decide))
           (Steps.append (t := s5) (a := [_]) (Steps.call (vs := [.bits .i64 id, .ptr (BitVec.ofNat 64 (c + 16))]) rfl ?_)
             (Steps.one fun rc => step_icmp rc s5 "z" .eq .i32 rfl rfl))))) rfl rfl
     (b' := { label := "ok", term := .ret (some (.int .i32, .reg "s")) }) rfl ?_

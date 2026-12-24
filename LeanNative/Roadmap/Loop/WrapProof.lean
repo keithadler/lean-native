@@ -1,4 +1,5 @@
 import LeanNative.Roadmap.Loop.WrapFill
+import LeanNative.Backend.LLVMAst.EvalCall
 
 /-!
 # The wrapper is correct
@@ -217,7 +218,7 @@ theorem wrap_fallback {d : Desc} {M : LLVMModule} (hL : d.Linked M) (O : Oracle)
     · rw [hg]
       show execBlockBy _ _ _ _ d.fallback = _
       simp only [execBlockBy, Desc.fallback, evalPhis, commitPhis, List.map_nil, List.foldl_nil, execInstrsBy,
-        stepInstrBy, hargs, ht, hu, Bool.and_false, Bool.false_and, Bool.false_eq_true, ite_false, RC, this]
+        stepInstrBy_call ht hu, hargs, RC, this]
       cases o with
       | returned rv => exact absurd rfl (h1 rv)
       | ub => rfl
@@ -232,7 +233,7 @@ theorem wrap_fallback {d : Desc} {M : LLVMModule} (hL : d.Linked M) (O : Oracle)
     rw [hg]
     show execBlockBy _ _ _ _ d.fallback = _
     simp only [execBlockBy, Desc.fallback, evalPhis, commitPhis, List.map_nil, List.foldl_nil, execInstrsBy,
-      stepInstrBy, hargs, ht, hu, Bool.and_false, Bool.false_and, Bool.false_eq_true, ite_false, RC, this]
+      stepInstrBy_call ht hu, hargs, RC, this]
     have e : ∀ (t : ExecState), evalOperand t (.reg "old") = v →
         evalTypedOperand t d.ret.ll (.reg "old") = v := fun t h => by
       rcases d.ret with w | _ | _ | _

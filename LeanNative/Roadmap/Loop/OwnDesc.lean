@@ -29,9 +29,12 @@ open LeanNative.KRules (q)
 /-- As `InPlace.readChunk`, from buffer 0. -/
 def ownRead (j : Nat) : Stmt := .vload 16 .i32 (80 + j) (.priv 0) (off j)
 
-/-- As `InPlace.access`: the last batch may have less than 16 blocks. -/
-def ownAccess : Stmt := .ite (.cmp .ule (off 16) (q 2)) (.seq (chunks ownRead 0 16) (chunks storeChunk 0 16))
-  (.seq (chunks (guarded ownRead) 0 15) (chunks (guarded storeChunk) 0 15))
+/-- Read 64 bytes and overwrite them. Only one chunk of the message is in a register at a time. -/
+def ownChunk (j : Nat) : Stmt := .seq (ownRead j) (storeChunk j)
+
+/-- The accesses of one batch, chunk by chunk; the last batch may have less than 16 blocks. The final
+state is that of `InPlace.access`, which makes all reads first (`access_own`). -/
+def ownAccess : Stmt := .ite (.cmp .ule (off 16) (q 2)) (chunks ownChunk 0 16) (chunks (guarded ownChunk) 0 15)
 
 def ownProgram (name : String) (pre work : Stmt) : K where
   name := name

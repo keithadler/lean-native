@@ -3,14 +3,16 @@ import LeanNative.Roadmap.Loop.WrapWords
 import LeanNative.Roadmap.Loop.WrapSearch
 import LeanNative.Roadmap.Loop.WrapCipher
 import LeanNative.Roadmap.Loop.WrapHistogram
+import LeanNative.Roadmap.Loop.WrapCRC
 import LeanNative.Roadmap.Loop.WrapGrid
+import LeanNative.Roadmap.Loop.WrapConsume
 
 /-!
 # The function in the user's file
 
 `walsh_placed` and `queens_placed` speak about functions of this library. The driver proves for each build
 that the function `f` of the user is that function, and applies one of the theorems below, `user_lowerBounds` (`WrapSearch.lean`),
-`user_chacha20` (`WrapCipher.lean`), `user_histogram` (`WrapHistogram.lean`) or `user_grid` (`WrapGrid.lean`). The result
+`user_chacha20` (`WrapCipher.lean`), `user_histogram` (`WrapHistogram.lean`) or `user_grid_both` (`WrapConsume.lean`). The result
 speaks about `f` and about every module that passes `Desc.placed`; the driver evaluates this check on the
 module that it prints.
 -/

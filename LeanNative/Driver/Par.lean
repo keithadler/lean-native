@@ -2,12 +2,13 @@ import LeanNative.Driver.BuildExe
 import LeanNative.Driver.ArtifactCache
 import LeanNative.Driver.Telemetry
 import LeanNative.Driver.ParRecognise
+import LeanNative.Driver.ParStack
 import LeanNative.Backend.ParLLVMCheck
 
 /-! # `--dataflow-workers`: one parallel fold in `build-exe`
 
 Rule 2 marks the function, optimize, clear the mark, close the native cone, `installPar`, `lowerPar`,
-`threadsOk`, link check, publish. Any refusal leaves nothing behind and the caller builds sequentially. -/
+`threadsOk`, link check, stack check, publish. Any refusal leaves nothing behind and the caller builds sequentially. -/
 namespace LeanNative.Driver.Par
 open LeanNative.Driver.BuildExe
 open LeanNative.IR LeanNative.Backend.LLVMAst
@@ -219,6 +220,7 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
       IO.eprintln s!"{ex}"
       return .error "link"
     if !(← parLinkOk staged (← inputs.get) f) then return .error "link"
+    if !(← stackOk staged (ThreadRules.startName f) (ThreadRules.workerName f)) then return .error "stack"
     IO.FS.rename (stage / (name ++ ".lnir.ll")) (outBin ++ ".lnir.ll")
     IO.FS.rename staged outBin
     for (p, t) in ← pending.get do ArtifactCache.writeCacheEntry p t

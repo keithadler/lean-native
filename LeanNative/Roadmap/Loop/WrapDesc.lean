@@ -3,6 +3,7 @@ import LeanNative.Driver.KRules
 import LeanNative.Roadmap.Loop.DivisorK
 import LeanNative.Roadmap.Loop.MaxSubLanes
 import LeanNative.Roadmap.Loop.HistogramK
+import LeanNative.Driver.CrcFold
 
 /-!
 # The descriptions and the checks that the driver uses
@@ -104,5 +105,13 @@ def histDesc (name old : String) (owned : Bool) : Desc where
   params := [.bytes owned]
   guard := .lit 1#1
   ret := .words (.lit 2048#64)
+
+def crcDesc (name old : String) (owned : Bool) : Desc where
+  name := name
+  old := old
+  kernel := CrcFold.tailKernel.name
+  params := [.bytes owned]
+  guard := .cmp .ule (CrcFold.c 256) (.var 0)
+  ret := .word .i32
 
 end LeanNative.Loop

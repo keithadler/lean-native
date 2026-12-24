@@ -1,3 +1,4 @@
+import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.ObjScalarSet
 import LeanNative.Proofs.Lowering.ObjAlloc
 
@@ -255,7 +256,7 @@ theorem ssetInstrs_sim {oracle : Oracle} (hS : ShimSSet oracle) (mod_ : LLVMModu
         .bits .i32 (BitVec.ofNat 32 off) := rfl
     have hstep : stepInstrBy (fun s d c rt g a => runCallWith mod_ (k + 1) s d c rt g a oracle) st
         (ssetCall sym w dop off op cc) = .inr { st with mem := σ1 } := by
-      simp only [stepInstrBy, List.map, hd st rfl rfl, hev st rfl rfl, hc]
+      simp only [stepInstrBy_callVoid, List.map, hd st rfl rfl, hev st rfl rfl, hc]
       simp only [BitVec.ofNat_toNat] at horc
       simp [runCallWith, hsym, hint, hnf s sym w hsh, horc]
     obtain ⟨σ', hx, hr⟩ := ssetInstrs_sim hS mod_ k dop cc p hnf rest (off + s.byteSize) { st with mem := σ1 }

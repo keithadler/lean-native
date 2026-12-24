@@ -83,6 +83,11 @@ namespace Demo
 /-- All demos pass the check of the module. -/
 theorem demos_ok : parDemos.all (fun P => P.ok 1 && P.ok 3 && P.ok 8) = true := by decide +kernel
 
+/-- No address computation in the printed module says `inbounds`. The proofs need none, and the memory premises
+would have to be stronger with it: `Eval` can call a correct address poison when two blocks touch. -/
+theorem demos_no_inbounds : parDemos.all (fun P => (P.parModule 4).fns.all fun fn => fn.blocks.all fun b =>
+    b.body.all fun | .getelementptr _ inb .. => !inb | _ => true) = true := by decide +kernel
+
 theorem refused_not_ok : refused.any (·.ok 3) = false := by decide +kernel
 
 theorem lentMem_wf : WF lentMem :=

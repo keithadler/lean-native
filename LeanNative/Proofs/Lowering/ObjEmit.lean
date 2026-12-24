@@ -1,3 +1,4 @@
+import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.ObjMono
 import LeanNative.Proofs.Lowering.LowerTree
 
@@ -192,7 +193,7 @@ theorem csetInstrs_sim {oracle : Oracle} (hC : ShimCSet oracle) (mod_ : LLVMModu
           .bits .i32 (BitVec.ofNat 32 i) := rfl
       have hstep : stepInstrBy (fun s d c rt g a => runCallWith mod_ (k + 1) s d c rt g a oracle) st
           (csetInstr d (op, i)) = .inr { st with mem := σ1 } := by
-        simp only [csetInstr, stepInstrBy, List.map, hd st rfl rfl, hv 0 op q rfl rfl st rfl rfl, hc]
+        simp only [csetInstr, stepInstrBy_callVoid, List.map, hd st rfl rfl, hv 0 op q rfl rfl st rfl rfl, hc]
         simp [runCallWith, intrinsicResult, hnf, horc]
       obtain ⟨σ', hx, hr⟩ := csetInstrs_sim hC mod_ k d p hnf ops qs (i + 1) { st with mem := σ1 }
         (fun s' h1 h2 => hd s' h1 h2) hl
@@ -234,7 +235,7 @@ theorem scEmit_sim {oracle : Oracle} (hS : ShimSSet oracle) (mod_ : LLVMModule) 
       have hstep : stepInstrBy (fun s d c rt g a => runCallWith mod_ (k + 1) s d c rt g a oracle) st
           (.call none .void sym [(.ptr 0, .reg d), (.int .i32, .constInt .i32 (BitVec.ofNat 32 c)), (.int w, op)]) =
           .inr { st with mem := σ1 } := by
-        simp only [stepInstrBy, List.map, hd st rfl rfl, hev st rfl rfl, hc]
+        simp only [stepInstrBy_callVoid, List.map, hd st rfl rfl, hev st rfl rfl, hc]
         simp only [BitVec.ofNat_toNat] at horc
         simp [runCallWith, hsym, hint, hnf s sym w hsh, horc]
       obtain ⟨σ', hx, hr⟩ := scEmit_sim hS mod_ k d p hnf rest bvs (c + s.byteSize) { st with mem := σ1 }
@@ -319,7 +320,7 @@ theorem ctorInit_instrs_sim {oracle : Oracle} (hA : ShimAllocS oracle) (hC : Shi
   have hstep : stepInstrBy (fun s d c rt g a => runCallWith mod_ (k + 1) s d c rt g a oracle) es
       (allocInstr d tag objs.length (scs.foldl (fun acc x => acc + x.2.byteSize) 0)) = .inr es1 := by
     rw [htot]
-    simp only [allocInstr, stepInstrBy, List.map]
+    simp only [allocInstr, stepInstrBy_callPtr, List.map]
     simp [runCallWith, intrinsicResult, hnfA, ho, es1, evalTypedOperand, evalOperand]
   have hd : ∀ s' : ExecState, s'.regs = es1.regs → s'.globals = es1.globals →
       evalTypedOperand s' (.ptr 0) (.reg d) = .ptr (BitVec.ofNat 64 a) := by

@@ -1,3 +1,4 @@
+import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.ObjAllocEnv
 
 /-!
@@ -98,7 +99,7 @@ theorem call_env_step {R : RunCall} {prog : ProgEnv} {ok : String → Bool} {L :
   obtain ⟨lv, mem', v, h', φ', hR, hQ, H', hI', hle, hag, hvr, hvp⟩ :=
     hC φ σ (varReg dst st.nextTmp) ty f f' pTys rTy tys vals h Qmid _ hok hL (hpt.trans htys) hrt H hI htl hcs
   refine ⟨bindReg { σ with mem := mem' } (varReg dst st.nextTmp) lv, v, h', φ',
-    by simp only [execInstrsBy, stepInstrBy]; rw [hR], hQ, H', hI', ?_, ?_, rfl⟩
+    by simp only [execInstrsBy, stepInstrBy_call (llvmTypeOfLNIR_ne_pcl ty) (llvmTypeOfLNIR_ne_cmp ty)]; rw [hR], hQ, H', hI', ?_, ?_, rfl⟩
   · have hE1 := ((hE.agree hag hP).mem mem').bindFresh (d := dst) (ty := ty) (v := v) (lv := lv) hvr
     exact hE1.congr (by simp [LowerState.bindVar, LowerState.freshVarReg, hT])
       (by simp [LowerState.bindVar, LowerState.freshVarReg, hO])

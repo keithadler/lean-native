@@ -129,9 +129,6 @@ structure Stays (J : Job) (m m' : ByteMem) : Prop where
     (∀ a, p ≤ a → a < p + n → J.reads a) → Part m' k p n false
   own : ∀ k ∈ m.allocs, ∀ p n, 0 < n → k.base ≤ p → p + n ≤ k.base + k.size →
     (∀ a, p ≤ a → a < p + n → J.own a) → Part m' k p n k.writable
-  /-- No new block ends where a used block starts. Needed because of `Eval` alone: `inboundsInAlloc`
-  can take the block that ends there, and an `inbounds` address in the right block is then poison. -/
-  gap : ∀ k ∈ m.allocs, J.touches k.base → ∀ k' ∈ m'.allocs, k'.base + k'.size = k.base → k' ∈ m.allocs
 
 /-- The job alone leads from `m` to `m'`. -/
 structure Step (J : Job) (m m' : ByteMem) : Prop where
@@ -242,20 +239,17 @@ namespace Job
 
 variable {J : Job} {m m' m1 : ByteMem}
 
-/-- All blocks are still there, and no new one. -/
+/-- All blocks are still there. -/
 theorem Stays.same (e : m'.allocs = m.allocs) : J.Stays m m' :=
   ⟨fun k hk _ _ _ h1 h2 _ => ⟨k, e ▸ hk, Nat.le_refl _, Nat.le_refl _, h1, h2, fun h => nomatch h⟩,
-    fun k hk _ _ _ h1 h2 _ => ⟨k, e ▸ hk, Nat.le_refl _, Nat.le_refl _, h1, h2, id⟩,
-    fun _ _ _ _ hk' _ => e ▸ hk'⟩
+    fun k hk _ _ _ h1 h2 _ => ⟨k, e ▸ hk, Nat.le_refl _, Nat.le_refl _, h1, h2, id⟩⟩
 
-/-- The touched blocks are still there, and no new one below them. -/
-theorem Stays.of_mem (h : ∀ k ∈ m.allocs, (∃ a, In a k ∧ J.touches a) → k ∈ m'.allocs)
-    (hg : ∀ k ∈ m.allocs, J.touches k.base → ∀ k' ∈ m'.allocs, k'.base + k'.size = k.base → k' ∈ m.allocs) :
-    J.Stays m m' :=
+/-- The touched blocks are still there. -/
+theorem Stays.of_mem (h : ∀ k ∈ m.allocs, (∃ a, In a k ∧ J.touches a) → k ∈ m'.allocs) : J.Stays m m' :=
   ⟨fun k hk p n h0 h1 h2 h3 => ⟨k, h k hk ⟨p, ⟨h1, by omega⟩, .inl (h3 p (Nat.le_refl _) (by omega))⟩,
       Nat.le_refl _, Nat.le_refl _, h1, h2, fun h => nomatch h⟩,
     fun k hk p n h0 h1 h2 h3 => ⟨k, h k hk ⟨p, ⟨h1, by omega⟩, .inr (h3 p (Nat.le_refl _) (by omega))⟩,
-      Nat.le_refl _, Nat.le_refl _, h1, h2, id⟩, hg⟩
+      Nat.le_refl _, Nat.le_refl _, h1, h2, id⟩⟩
 
 /-- A touched byte is still live. -/
 theorem Stays.byte (h : J.Stays m m') {k : AllocBlock} (hk : k ∈ m.allocs) {a : Nat} (hin : In a k)
@@ -269,24 +263,20 @@ theorem Stays.byte (h : J.Stays m m') {k : AllocBlock} (hk : k ∈ m.allocs) {a 
   · obtain ⟨k', h1, h2, _, h4, h5, _⟩ := h.reads k hk a 1 (by omega) hin.1 hin.2 (one (ha.resolve_right ho))
     exact ⟨k', h1, h2, ⟨h4, h5⟩, fun h => absurd h ho⟩
 
-theorem Stays.trans (h : J.Stays m m') (h' : J.Stays m' m1) (hs : ∀ k ∈ m.allocs, 0 < k.size) :
-    J.Stays m m1 := by
-  refine ⟨fun k hk p n h0 h1 h2 h3 => ?_, fun k hk p n h0 h1 h2 h3 => ?_, fun k hk ht k1 hk1 he => ?_⟩
+theorem Stays.trans (h : J.Stays m m') (h' : J.Stays m' m1) : J.Stays m m1 := by
+  refine ⟨fun k hk p n h0 h1 h2 h3 => ?_, fun k hk p n h0 h1 h2 h3 => ?_⟩
   · obtain ⟨k', a1, a2, a3, a4, a5, _⟩ := h.reads k hk p n h0 h1 h2 h3
     obtain ⟨k2, b1, b2, b3, b4, b5, _⟩ := h'.reads k' a1 p n h0 a4 a5 h3
     exact ⟨k2, b1, by omega, by omega, b4, b5, fun h => nomatch h⟩
   · obtain ⟨k', a1, a2, a3, a4, a5, a6⟩ := h.own k hk p n h0 h1 h2 h3
     obtain ⟨k2, b1, b2, b3, b4, b5, b6⟩ := h'.own k' a1 p n h0 a4 a5 h3
     exact ⟨k2, b1, by omega, by omega, b4, b5, fun h => b6 (a6 h)⟩
-  · obtain ⟨k', a1, a2, a3, _⟩ := h.byte hk ⟨Nat.le_refl _, by have := hs k hk; omega⟩ ht
-    have e : k'.base = k.base := Nat.le_antisymm a3.1 a2
-    exact h.gap k hk ht k1 (h'.gap k' a1 (e ▸ ht) k1 hk1 (he.trans e.symm)) he
 
 /-- The job may start later, if what it was given is still there. -/
 theorem Runs.move {M : LLVMModule} {gl : List (GlobalSym × BitVec 64)} {ty : LLVMType} {f : GlobalSym}
-    {args : List LLVMVal} {v : LLVMVal} (h : J.Runs M gl ty f args v m) (hm : Heap m) (hs : J.Stays m m')
+    {args : List LLVMVal} {v : LLVMVal} (h : J.Runs M gl ty f args v m) (hs : J.Stays m m')
     (hr : ∀ a, J.reads a → m'.readByte a = m.readByte a) : J.Runs M gl ty f args v m' :=
-  fun m1 h1 h2 h3 => h m1 h1 (hs.trans h2 fun k hk => (hm.sane k hk).1) fun a ha => (h3 a ha).trans (hr a ha)
+  fun m1 h1 h2 h3 => h m1 h1 (hs.trans h2) fun a ha => (h3 a ha).trans (hr a ha)
 
 theorem Inside.live (h : J.Inside m) {a : Nat} (ha : J.touches a) : ∃ k ∈ m.allocs, In a k := by
   rcases ha with ha | ha
