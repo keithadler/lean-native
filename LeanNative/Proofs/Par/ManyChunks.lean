@@ -1,6 +1,5 @@
-import LeanNative.Roadmap.Par.ThreadRules
-/-! One module for calls and threads, safe entry and exit, and a parent with any number of chunks.
-Evidence for trust assessment draft 5. Not product code. -/
+import LeanNative.Proofs.Par.ThreadRules
+/-! One module for calls and threads, safe entry and exit, and a parent with any number of chunks. -/
 namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Semantics
 
@@ -15,6 +14,7 @@ structure Names (m : Module) : Prop where
   decls : ∀ d ∈ m.decls, ¬ Reserved d.name
   sigs : ∀ s ∈ m.externSigs, ¬ Reserved s.1
   consts : ∀ c ∈ m.constReads, ¬ Reserved c.1
+  shim : ∀ d ∈ m.decls, LeanNative.Backend.RuntimeAbi.lookupRuntimeShim? d.name = none
 
 /-- Calls and thread starts look the worker up in the same list. -/
 def progOf (m : Module) : ProgEnv := { decls := m.decls, extCall := ext m.decls }
@@ -35,13 +35,6 @@ theorem startOf_inj {d d' : Decl} (h : startOf d = startOf d') : d.name = d'.nam
   simp only [startOf, String.toList_append, List.append_cancel_left_eq] at this
   exact String.toList_inj.mp this
 
-/-- What a started thread runs is what a call by the same name runs: one declaration. -/
-theorem start_is_call {m : Module} (hm : Names m) {fn args h Q} (hf : fn ≠ "thread_join") (hx : ext m.decls fn args h Q) :
-    ∃ d, fn = startOf d ∧ m.decls.find? (·.name == d.name) = some d ∧ startRule d args h Q := by
-  rcases hx with ⟨f, _⟩ | ⟨_, d, hd, fd, _, hs⟩
-  · exact (hf f).elim
-  · exact ⟨d, fd, find_decl hm.once hd, hs⟩
-
 theorem not_decl {m : Module} (hm : Names m) {fn} (hr : Reserved fn) : m.decls.find? (·.name == fn) = none := by
   rw [List.find?_eq_none]; intro d hd e
   exact hm.decls d hd (by simp at e; rwa [e])
@@ -59,38 +52,6 @@ structure Entry (env : VarEnv) (h : Heap) : Prop where
   inv : Inv h
   quiet : NoRec h
   vars : ∀ x ∈ env, valWellFormed h x.2 = true
-
-/-- The claim about a function with threads: from a proper entry to the promised result, with no
-    thread left and the invariant kept. -/
-def Safe (m : Module) (c : Code) (Pre : VarEnv → Heap → Prop) (Q : VarEnv → Heap → Val → Heap → Prop) : Prop :=
-  Names m ∧ ∀ env h, Entry env h → Pre env h →
-    OmniEval (progOf m) env [] h c (fun v h' => Q env h v h' ∧ Inv h' ∧ NoRec h')
-
-theorem no_first_join {h : Heap} (hq : NoRec h) {args Q} : ¬ joinRule args h Q := by
-  rintro ⟨c, p, a, sc, r, _, _, hp, _⟩
-  have : (p, rec c a sc r) ∈ recs h := mem_recs.mpr ⟨hp, rfl⟩
-  rw [hq] at this; cases this
-
-/-- The heap found by the reviewer Astra: it has the invariant, but its record is made up. -/
-def forged : Heap := { cells := [(2, rec 0 1 [] 42)], nextAddr := 3 }
-
-theorem forged_refused : Inv forged ∧ (∀ env, ¬ Entry env forged) := by
-  constructor
-  · constructor <;> simp [forged, addrs, held, recs, isRec, heldBy, rec, ptrOf]
-  · intro env he; have := he.quiet; simp [NoRec, recs, isRec, forged, rec] at this
-
-/-- The first operation on threads cannot be a join: a body that joins at once has no meaning. -/
-theorem join_first_none {m : Module} (hm : Names m) {env h} (he : Entry env h) {jps dst ty args k Q} :
-    ¬ OmniEval (progOf m) env jps h (.call dst ty "thread_join" args k) Q := by
-  intro x
-  cases x with
-  | callInternal _ hd _ _ _ =>
-    have := not_decl hm (.inl rfl : Reserved "thread_join")
-    simp only [progOf] at hd; rw [this] at hd; cases hd
-  | callExtern _ _ hx _ =>
-    rcases hx with ⟨_, hj⟩ | ⟨f, _⟩
-    · exact no_first_join he.quiet hj
-    · exact f rfl
 
 /-! ## Cells up to order -/
 
@@ -198,30 +159,6 @@ theorem look_other {env : VarEnv} {x y v} (h : x ≠ y) : (env.bind x v).lookup?
   simp only [VarEnv.lookup?, VarEnv.bind, List.find?_cons, List.find?_filter]
   have : (x == y) = false := by simpa using h
   simp only [this]; congr 2; funext z; by_cases hz : z.1 = y <;> simp [hz, Ne.symm h]
-
-/-- Variable `i` of chunk `k`. Variables 0, 1 and 2 hold n, w and zero. -/
-def V (k i : Nat) : Nat := 10 * (k + 1) + i
-
-/-- Allocate and start every chunk in `ks`, then `r`. -/
-def startAll (d : Decl) : List Nat → Code → Code
-  | [], r => r
-  | k :: ks, r =>
-    .letLit (V k 0) i64 (.word .i64 (BitVec.ofNat 64 k)) <|
-    .alloc (V k 1) 0 [] [(2, .i64), (2, .i64)] <| .alloc (V k 2) 0 [] [(0, .i64), (1, .i64), (V k 0, .i64)] <|
-    .call (V k 3) i32 (startOf d) [V k 1, V k 2] <| startAll d ks r
-
-/-- In order: join the chunk, or run it here if it was refused; free both objects; add. -/
-def collectAll (d : Decl) : List Nat → VarId → Code
-  | [], s => .ret s
-  | k :: ks, s =>
-    .jp k [{ id := V k 4, ty := i64 }]
-      (.rcDec (V k 1) 1 <| .rcDec (V k 2) 1 <| .letOp (V k 5) i64 (.add .i64) [s, V k 4] <| collectAll d ks (V k 5)) <|
-    .cases (V k 3) [.litAlt (.word .i32 0)
-        (.call (V k 6) i32 "thread_join" [V k 1] <| .letOp (V k 7) i64 (.projScalar 8 .i64) [V k 1] <| .jmp k [V k 7])]
-      (some (.call (V k 8) i64 d.name [V k 2] <| .jmp k [V k 8]))
-
-def chunks (d : Decl) (W : Nat) : Code :=
-  .letLit 2 i64 (.word .i64 0) <| startAll d (List.range W) <| collectAll d (List.range W) 2
 
 /-- The words a worker gets: n, w and its number. -/
 def words (n w : BitVec 64) (k : Nat) : List (ScalarTy × BitVec 64) := [(.i64, n), (.i64, w), (.i64, BitVec.ofNat 64 k)]
@@ -429,56 +366,4 @@ theorem chunks_ok (hm : Names m) (hd : d ∈ m.decls) (hy : ∀ k a, Yields d a 
     unfold recs at q; rw [q] at this
     exact this.eq_nil
 
-/-! ## The premises can be met -/
-
-/-- A worker that uses all three of its words: `(n + k) * w`. -/
-def demoBody : Code :=
-  .letOp 1 i64 (.projScalar 0 .i64) [0] <| .letOp 2 i64 (.projScalar 8 .i64) [0] <| .letOp 3 i64 (.projScalar 16 .i64) [0] <|
-  .letOp 4 i64 (.add .i64) [1, 3] <| .letOp 5 i64 (.mul .i64) [4, 2] <| .ret 5
-def demo : Decl := { name := "f__par_worker", params := [{ id := 0, ty := .obj, borrow := true }], retTy := i64, body := demoBody }
-
-def demoModule : Module := { moduleName := "Demo", decls := [demo] }
-
-theorem demo_names : Names demoModule := by
-  refine ⟨by decide, ?_, by simp [demoModule], by simp [demoModule]⟩
-  intro d hd
-  simp only [demoModule, List.mem_singleton] at hd; subst hd
-  rintro (e | ⟨t, e⟩)
-  · exact absurd e (by decide)
-  · have := congrArg (fun s => s.toList.take 1) e
-    simp [demo, String.toList_append] at this
-
-theorem demo_yields (n w : BitVec 64) (k : Nat) (a : Addr) :
-    Yields demo a (argsObj (words n w k)) ((n + BitVec.ofNat 64 k) * w) := by
-  refine ⟨(by decide : workerOk 3 demo = true), [(0, .ptr a)], rfl, ?_⟩
-  refine .letOp (argVals := [.ptr a]) (v := .word .i64 n) rfl ?_ ?_
-  · simp [evalPrimOp, one, Heap.lookup?, argsObj, words, lookupScalarAtByte?, clamp64, beq64]
-  refine .letOp (argVals := [.ptr a]) (v := .word .i64 w) rfl ?_ ?_
-  · simp [evalPrimOp, one, Heap.lookup?, argsObj, words, lookupScalarAtByte?, clamp64, ScalarTy.byteSize, beq64]
-  refine .letOp (argVals := [.ptr a]) (v := .word .i64 (BitVec.ofNat 64 k)) rfl ?_ ?_
-  · simp [evalPrimOp, one, Heap.lookup?, argsObj, words, lookupScalarAtByte?, clamp64, ScalarTy.byteSize, beq64]
-  refine .letOp (argVals := [.word .i64 n, .word .i64 (BitVec.ofNat 64 k)]) (v := .word .i64 (n + BitVec.ofNat 64 k)) rfl ?_ ?_
-  · simp [evalPrimOp, clamp64, beq64]
-  refine .letOp (argVals := [.word .i64 (n + BitVec.ofNat 64 k), .word .i64 w]) (v := .word .i64 ((n + BitVec.ofNat 64 k) * w)) rfl ?_ ?_
-  · simp [evalPrimOp, clamp64, beq64]
-  exact .ret rfl rfl rfl
-
-/-- The whole claim for one module, for every number of chunks. -/
-theorem demo_safe (W : Nat) (n w : BitVec 64) :
-    Safe demoModule (chunks demo W) (fun env _ => env.lookup? 0 = some (.word .i64 n) ∧ env.lookup? 1 = some (.word .i64 w))
-      (fun _ h v h' => v = .word .i64 (total (fun k => (n + BitVec.ofNat 64 k) * w) W) ∧ h'.cells.Perm h.cells) :=
-  ⟨demo_names, fun _ _ he hp => chunks_ok demo_names (by simp [demoModule]) (demo_yields n w) W he hp.1 hp.2⟩
-
-theorem entry_exists (n w : BitVec 64) : Entry [(0, .word .i64 n), (1, .word .i64 w)] {} := by
-  constructor
-  · constructor <;> simp [addrs, held, recs]
-  · rfl
-  · simp [valWellFormed]
-
-#print axioms start_is_call
-#print axioms forged_refused
-#print axioms join_first_none
-#print axioms chunks_ok
-#print axioms demo_safe
-#print axioms entry_exists
 end ThreadRules

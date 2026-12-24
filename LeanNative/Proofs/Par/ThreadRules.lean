@@ -1,7 +1,6 @@
 import LeanNative.Semantics.Equiv
-import LeanNative.Roadmap.Replace.LowerSpec
-/-! Start and join rules as an instance of `ProgEnv.extCall`; `OmniEval` is not changed.
-Evidence for the trust assessment. Not product code. -/
+import LeanNative.Proofs.Replace.LowerSpec
+/-! Start and join rules as an instance of `ProgEnv.extCall`; `OmniEval` is not changed. -/
 namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Semantics
 
@@ -287,22 +286,10 @@ def startRule (d : Decl) (args : List Val) (h : Heap) (Q : Val → Heap → Prop
     -- accepted
     Q (.word .i32 0#64) (started h c a sc r)
 
-/-- A worker is only ever started on an object without pointer fields, and it passed the check for
-    exactly the words of that object. So a load at byte `8 * i` with `i` below the number of words is a
-    load of scalar field `i` (scalar fields are numbered in 8-byte steps): there is no pointer field
-    in front that would shift them. -/
-theorem started_args {d v a h Q} (hs : startRule d [v, .ptr a] h Q) :
-    ∃ o, h.lookup? a = some o ∧ o.rc = 1 ∧ o.objs = [] ∧ workerOk o.scalars.length d = true := by
-  obtain ⟨c, a', t0, r0, sc, r, ha, _, _, _, hl, hy, _⟩ := hs
-  cases ha
-  exact ⟨_, hl, rfl, rfl, hy.1⟩
-
 def joinRule (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
   ∃ c p a sc r, args = [.ptr c] ∧ Inv h ∧ (p, rec c a sc r) ∈ h.cells ∧
     -- the thread id word has any value afterwards, so no result can depend on it
     ∀ t, Q (.word .i32 0#64) (joined h p c a sc t r)
-
-def startOf (d : Decl) : String := "thread_start:" ++ d.name
 
 def ext (ds : List Decl) (fn : String) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
   (fn = "thread_join" ∧ joinRule args h Q) ∨
@@ -312,8 +299,6 @@ def ext (ds : List Decl) (fn : String) (args : List Val) (h : Heap) (Q : Val →
 
 theorem mem_write {h : Heap} {a o x} : x ∈ (h.writeCell a o).cells ↔ x = (a, o) ∨ (x ∈ h.cells ∧ x.1 ≠ a) := by
   simp [Heap.writeCell]
-theorem mem_erase {h : Heap} {a x} : x ∈ (h.eraseCell a).cells ↔ x ∈ h.cells ∧ x.1 ≠ a := by
-  simp [Heap.eraseCell]
 theorem mem_addrs {h : Heap} {a} : a ∈ addrs h ↔ ∃ o, (a, o) ∈ h.cells := by simp [addrs]
 theorem mem_recs {h : Heap} {x} : x ∈ recs h ↔ x ∈ h.cells ∧ x.2.rc = 0 := by simp [recs, isRec]
 
@@ -466,19 +451,6 @@ theorem keeps_dec : ∀ fuel,
     have := aux (f + 1) (by intro f' e; cases e; exact ih.2)
     exact ⟨this, lst _ this⟩
 
-theorem keeps_inc {h v n h'} (he : heapRcInc h v n = some h') (hi : Inv h) : Keeps h h' := by
-  simp only [heapRcInc] at he
-  split at he
-  · split at he <;> cases he; exact .refl hi
-  · split at he
-    · cases he; exact .refl hi
-    · cases he; exact .refl hi
-    · cases he; exact .refl hi
-    · split at he
-      · cases he
-      · rename_i o hl
-        cases he; exact keeps_write hi hl (by have := (lookup_mem hl).2; simp; omega)
-
 theorem inv_next {h : Heap} (hi : Inv h) : Inv { h with nextAddr := h.nextAddr + 1 } :=
   ⟨hi.cellsOnce, hi.heldOnce, hi.apart, fun a ha => Nat.lt_succ_of_lt (hi.freshC a ha),
     fun a ha => Nat.lt_succ_of_lt (hi.freshH a ha)⟩
@@ -494,82 +466,7 @@ theorem inv_alloc {h tag objs sc v h'} (he : heapAlloc h tag objs sc = some (v, 
     exact inv_write (inv_next hi) (a := h.nextAddr) (Nat.le_refl 1) (fun o ho => (hf o ho).elim)
       (fun hh => Nat.lt_irrefl _ (hi.freshH _ hh)) (Nat.lt_succ_self _)
 
-theorem inv_reuse {h s tag objs sc v h'} (he : heapReuse h s tag objs sc = some (v, h')) (hi : Inv h) :
-    Inv h' ∧ recs h' = recs h := by
-  simp only [heapReuse] at he
-  split at he
-  · exact inv_alloc he hi
-  · rename_i a
-    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at he
-    obtain ⟨o, hl, he⟩ := he
-    have hm := mem_addrs.mpr ⟨_, (lookup_mem hl).1⟩
-    split at he
-    · simp only [Option.bind_eq_some_iff] at he
-      obtain ⟨h1, e1, he⟩ := he
-      have k0 := keeps_erase hi (live_rc hi hl)
-      have k := k0.trans ((keeps_dec _).2 _ _ _ e1 k0.inv)
-      have hna : a ∉ addrs h1 := by
-        intro hx
-        have := ((keeps_dec _).2 _ _ _ e1 k0.inv).sub a hx
-        rw [addrs_erase] at this; simp at this
-      split at he
-      · cases he
-      · split at he
-        · cases he
-          have := inv_write k.inv (a := a) (o := { rc := 1, tag := tag, objs := objs, scalars := sc }) (Nat.le_refl 1)
-            (fun o ho => (hna (mem_addrs.mpr ⟨o, ho⟩)).elim)
-            (fun hh => hi.apart a (by simpa only [held, k.same] using hh) hm) (by rw [k.next]; exact hi.freshC a hm)
-          exact ⟨this.1, this.2.trans k.same⟩
-        · have := inv_alloc he k.inv; exact ⟨this.1, this.2.trans k.same⟩
-    · simp only [Option.bind_eq_some_iff] at he
-      obtain ⟨h1, e1, he⟩ := he
-      have k := (keeps_dec _).1 _ _ _ _ e1 hi
-      have := inv_alloc he k.inv; exact ⟨this.1, this.2.trans k.same⟩
-  · cases he
-
-/-! ## What holds at every step of every program -/
-
-/-- `S` is any relation between the heap before and after that holds when the running threads are
-    the same. If the external calls keep it and the invariant, whole programs do. -/
-theorem through {p : ProgEnv} {S : Heap → Heap → Prop} (hS : ∀ h h', recs h' = recs h → S h h')
-    (hT : ∀ h1 h2 h3, S h1 h2 → S h2 h3 → S h1 h3)
-    (hX : ∀ fn args h Q, p.extCall fn args h Q → Inv h → p.extCall fn args h (fun v h' => Q v h' ∧ Inv h' ∧ S h h'))
-    {env jps h c Q} (he : OmniEval p env jps h c Q) :
-    Inv h → OmniEval p env jps h c (fun v h' => Q v h' ∧ Inv h' ∧ S h h') := by
-  have weak : ∀ {env jps h c h0} {Q : Val → Heap → Prop}, S h0 h → OmniEval p env jps h c (fun v h' => Q v h' ∧ Inv h' ∧ S h h') →
-      OmniEval p env jps h c (fun v h' => Q v h' ∧ Inv h' ∧ S h0 h') := fun hs he =>
-    he.mono (fun v h' ⟨a, b, c⟩ => ⟨a, b, hT _ _ _ hs c⟩)
-  induction he with
-  | ret a b c => intro hi; exact .ret a b ⟨c, hi, hS _ _ rfl⟩
-  | letLit _ ih => intro hi; exact .letLit (ih hi)
-  | letOp a b _ ih => intro hi; exact .letOp a b (ih hi)
-  | alloc a b c _ ih =>
-    intro hi; obtain ⟨h1, h2⟩ := inv_alloc c hi; exact .alloc a b c (weak (hS _ _ h2) (ih h1))
-  | reuse a b c d _ ih =>
-    intro hi; obtain ⟨h1, h2⟩ := inv_reuse d hi; exact .reuse a b c d (weak (hS _ _ h2) (ih h1))
-  | rcInc a b _ ih => intro hi; have k := keeps_inc b hi; exact .rcInc a b (weak (hS _ _ k.same) (ih k.inv))
-  | rcDec a b _ ih =>
-    intro hi; have k := (keeps_dec _).1 _ _ _ _ b hi; exact .rcDec a b (weak (hS _ _ k.same) (ih k.inv))
-  | callInternal a b c _ _ ih1 ih2 =>
-    intro hi; exact .callInternal a b c (ih1 hi) (fun v hm ⟨q, i, s⟩ => weak s (ih2 v hm q i))
-  | callExtern a b c _ ih =>
-    intro hi; exact .callExtern a b (hX _ _ _ _ c hi) (fun v hm ⟨q, i, s⟩ => weak s (ih v hm q i))
-  | cases a b _ ih => intro hi; exact .cases a b (ih hi)
-  | jp _ ih => intro hi; exact .jp (ih hi)
-  | jmp a b c _ ih => intro hi; exact .jmp a b c (ih hi)
-  | guardTrue a _ ih => intro hi; exact .guardTrue a (ih hi)
-  | guardFalse a _ ih => intro hi; exact .guardFalse a (ih hi)
-
 /-! ## Start and join keep the invariant -/
-
-theorem lookup_none {h : Heap} {a} (hn : a ∉ addrs h) : h.lookup? a = none := by
-  cases hl : h.lookup? a with
-  | none => rfl
-  | some o => exact (hn (mem_addrs.mpr ⟨_, (lookup_mem hl).1⟩)).elim
-
-/-- While a thread runs, neither of its two objects is live. With `through` this holds at every step. -/
-theorem held_dead {h : Heap} (hi : Inv h) {a} (hh : a ∈ held h) : h.lookup? a = none :=
-  lookup_none (hi.apart a hh)
 
 theorem rec_held {h : Heap} {p c a sc r} (hp : (p, rec c a sc r) ∈ h.cells) : c ∈ held h ∧ a ∈ held h := by
   have : (p, rec c a sc r) ∈ recs h := mem_recs.mpr ⟨hp, rfl⟩
@@ -706,28 +603,6 @@ theorem inv_joined {h : Heap} (hi : Inv h) {p c a sc r} (t) (hp : (p, rec c a sc
     (fun x => (hhs a (by simpa only [held, r2] using x)).2.2 rfl) (hi.freshH a ha)
   exact ⟨i3, r3.trans (r2.trans hr)⟩
 
-/-- A thread cannot be joined twice. -/
-theorem no_second_join {h : Heap} (hi : Inv h) {p c a sc r t Q} (hp : (p, rec c a sc r) ∈ h.cells) :
-    ¬ joinRule [.ptr c] (joined h p c a sc t r) Q := by
-  rintro ⟨c', p', a', sc', r', e, i, hp', _⟩
-  cases e
-  refine i.apart c (rec_held hp').1 ?_
-  have hca : c ≠ a := by
-    intro e; subst e
-    have n := i.heldOnce
-    obtain ⟨l1, l2, e⟩ := List.append_of_mem (mem_recs.mpr ⟨hp, rfl⟩ : (p, rec c c sc r) ∈ recs h)
-    have n := hi.heldOnce
-    simp only [held, e, List.flatMap_append, List.flatMap_cons] at n
-    have n := (List.nodup_append.mp (List.nodup_append.mp n).2.1).1
-    simp [heldBy, rec, ptrOf] at n
-  simp only [joined, addrs_write]
-  exact List.mem_cons_of_mem _ (List.mem_filter.mpr ⟨List.mem_cons_self, by simpa using hca⟩)
-
-/-- Neither object can be started again while its thread runs, nor joined without a thread. -/
-theorem no_restart {d c y h Q} (hc : h.lookup? c = none) : ¬ startRule d [.ptr c, y] h Q := by
-  rintro ⟨_, _, _, _, _, _, ha, _, _, h1, _⟩
-  cases ha; rw [hc] at h1; cases h1
-
 /-! ## The rules are consistent -/
 
 theorem startOf_ne (d : Decl) : startOf d ≠ "thread_join" := by
@@ -737,41 +612,6 @@ theorem startOf_ne (d : Decl) : startOf d ≠ "thread_join" := by
   have h2 : ("thread_start:".toList ++ d.name.toList).take 8 = "thread_join".toList.take 8 := by rw [this]
   rw [List.take_append_of_le_length (by decide)] at h2
   exact absurd h2 (by decide)
-
-theorem ext_serial (ds ds') : ExternSerial { decls := ds', extCall := ext ds } := by
-  rintro fn args h Q (⟨_, c, p, a, sc, r, _, _, _, hq⟩ | ⟨_, d, _, _, _, c, a, t0, r0, sc, r, _, _, _, _, _, _, _, hq⟩)
-  · exact ⟨_, _, hq 0⟩
-  · exact ⟨_, _, hq⟩
-
-theorem Yields.unique {d a o r r'} (h1 : Yields d a o r) (h2 : Yields d a o r') : r = r' := by
-  obtain ⟨_, e1, b1, x1⟩ := h1
-  obtain ⟨_, e2, b2, x2⟩ := h2
-  rw [b1] at b2; cases b2
-  obtain ⟨v, _, hv, hw⟩ := OmniEval.nonempty (ExternSerial.empty []) (OmniEval.conj (ExternDet.empty []) x1 x2)
-  rw [hv] at hw; injection hw
-
-theorem ext_det (ds ds') : ExternDet { decls := ds', extCall := ext ds } := by
-  intro fn args h Q1 Q2 h1 h2
-  rcases h1 with ⟨f1, h1⟩ | ⟨f1, d, hd, fd, ud, h1⟩ <;> rcases h2 with ⟨f2, h2⟩ | ⟨f2, d2, hd2, fd2, _, h2⟩
-  · obtain ⟨c, p, a, sc, r, ha, hi, hp, q1⟩ := h1
-    obtain ⟨c2, p2, a2, sc2, r2, ha2, _, hp2, q2⟩ := h2
-    rw [ha] at ha2; cases ha2
-    have := one_owner hi.heldOnce (mem_recs.mpr ⟨hp, rfl⟩) (mem_recs.mpr ⟨hp2, rfl⟩) (b := c)
-      (by simp [heldBy, rec, ptrOf]) (by simp [heldBy, rec, ptrOf])
-    simp only [rec, Prod.mk.injEq, HeapObj.mk.injEq, List.cons.injEq, Val.ptr.injEq] at this
-    obtain ⟨rfl, _, _, ⟨_, rfl, _⟩, ⟨_, rfl⟩, rfl⟩ := this
-    exact .inl ⟨f1, c, p, a, sc, r, ha, hi, hp, fun t => ⟨q1 t, q2 t⟩⟩
-  · exact (f2 f1).elim
-  · exact (f1 f2).elim
-  · cases ud d2 hd2 fd2
-    obtain ⟨c, a, t0, r0, sc, r, ha, hca, hi, hc, hh, hy, q1, q1'⟩ := h1
-    obtain ⟨c2, a2, t2, r2, sc2, r2', ha2, _, _, hc2, hh2, hy2, q2, q2'⟩ := h2
-    rw [ha] at ha2; cases ha2
-    rw [hc] at hc2; cases hc2
-    rw [hh] at hh2; cases hh2
-    cases hy.unique hy2
-    exact .inr ⟨f1, d, hd, fd, ud, c, a, t0, r0, sc, r, ha, hca, hi, hc, hh, hy,
-      fun e t x y => ⟨q1 e t x y, q2 e t x y⟩, q1', q2'⟩
 
 /-- The premise of start covers whatever else the heap holds while the thread runs. -/
 theorem Yields.anyHeap {d a o r} (hy : Yields d a o r) (ho : o.rc ≥ 1) {p : ProgEnv} {h' : Heap} {o'}
@@ -787,71 +627,7 @@ theorem Yields.anyHeap {d a o r} (hy : Yields d a o r) (ho : o.rc ≥ 1) {p : Pr
     subst hx; exact ⟨o', hl, h1, h2, h3⟩
   · simp [one, Heap.lookup?, List.find?, hab] at hx
 
-/-! ## Whole programs -/
-
-theorem start_keeps {ds fn args h Q} (hf : fn ≠ "thread_join") (hx : ext ds fn args h Q) :
-    ext ds fn args h (fun v h' => Q v h' ∧ Inv h' ∧ ∀ x ∈ recs h, x ∈ recs h') := by
-  rcases hx with ⟨f, _⟩ | ⟨f, d, hd, fd, ud, c, a, t0, r0, sc, r, ha, hca, hi, hc, hh, hy, q1, q2⟩
-  · exact (hf f).elim
-  refine .inr ⟨f, d, hd, fd, ud, c, a, t0, r0, sc, r, ha, hca, hi, hc, hh, hy, ?_, ?_⟩
-  · intro e t h1 h2
-    have k := keeps_write hi hc (o' := cellObj t r0) (Nat.le_refl 1)
-    exact ⟨q1 e t h1 h2, k.inv, fun x hx => by rw [k.same]; exact hx⟩
-  · obtain ⟨i, s⟩ := inv_started hi sc r hca hc hh
-    exact ⟨q2, i, fun x hx => by rw [s]; exact List.mem_cons_of_mem _ hx⟩
-
-/-- Every program that starts in a heap with the invariant keeps it to the end, threads included. -/
-theorem inv_always {ds ds' env jps h c Q} (he : OmniEval { decls := ds', extCall := ext ds } env jps h c Q)
-    (hi : Inv h) : OmniEval { decls := ds', extCall := ext ds } env jps h c (fun v h' => Q v h' ∧ Inv h') := by
-  refine (through (S := fun _ _ => True) (by simp) (by simp) ?_ he hi).mono (fun v h' ⟨a, b, _⟩ => ⟨a, b⟩)
-  intro fn args h Q hx hi
-  by_cases hf : fn = "thread_join"
-  · rcases hx with ⟨f, c, p, a, sc, r, ha, hi, hp, q⟩ | ⟨f, _⟩
-    · exact .inl ⟨f, c, p, a, sc, r, ha, hi, hp, fun t => ⟨q t, (inv_joined hi t hp).1, trivial⟩⟩
-    · exact (f hf).elim
-  · have hx := start_keeps hf hx
-    rcases hx with ⟨f, _⟩ | ⟨f, d, hd, fd, ud, c, a, t0, r0, sc, r, ha, hca, hi, hc, hh, hy, q1, q2⟩
-    · exact (hf f).elim
-    · exact .inr ⟨f, d, hd, fd, ud, c, a, t0, r0, sc, r, ha, hca, hi, hc, hh, hy,
-        fun e t x y => ⟨(q1 e t x y).1, (q1 e t x y).2.1, trivial⟩, q2.1, q2.2.1, trivial⟩
-
-/-- All of `ext` except the join. -/
-def noJoin (ds : List Decl) (fn : String) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
-  fn ≠ "thread_join" ∧ ext ds fn args h Q
-
-/-- With a thread running, a program that does not join cannot promise to end without one. -/
-theorem must_join {ds ds' env jps h c Q} (hi : Inv h) (hr : ¬ NoRec h)
-    (he : OmniEval { decls := ds', extCall := noJoin ds } env jps h c Q) : ¬ ∀ v h', Q v h' → NoRec h' := by
-  intro hq
-  obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ hr
-  have ht := through (p := { decls := ds', extCall := noJoin ds }) (S := fun h h' => ∀ x ∈ recs h, x ∈ recs h') (fun h h' e x hx => by rw [e]; exact hx)
-    (fun _ _ _ a b x hx => b x (a x hx)) (fun fn args h Q hx _ => ⟨hx.1, start_keeps hx.1 hx.2⟩) he hi
-  have hs : ExternSerial { decls := ds', extCall := noJoin ds } := fun fn args h Q hx => ext_serial ds ds' fn args h Q hx.2
-  obtain ⟨v, h', q, _, k⟩ := OmniEval.nonempty hs ht
-  have := k x hx
-  rw [hq v h' q] at this; cases this
 /-! ## One chunk, whole parent: both start outcomes give the same value -/
-
-abbrev i64 : LNIRType := .scalar .i64
-abbrev i32 : LNIRType := .scalar .i32
-
-/-- Worker: reads its word and squares it. -/
-def sqBody : Code :=
-  .letOp 1 i64 (.projScalar 0 .i64) [0] <| .letOp 2 i64 (.mul .i64) [1, 1] <| .ret 2
-def sq : Decl := { name := "sq", params := [{ id := 0, ty := .obj, borrow := true }], retTy := i64, body := sqBody }
-
-/-- Start; joined or run by the caller; free both objects; return. -/
-def parent : Code :=
-  .letLit 1 i64 (.word .i64 0) <| .alloc 2 0 [] [(1, .i64), (1, .i64)] <| .alloc 3 0 [] [(0, .i64)] <|
-  .call 5 i32 "thread_start:sq" [2, 3] <|
-  .jp 1 [{ id := 9, ty := i64 }] (.rcDec 2 1 <| .rcDec 3 1 <| .ret 9) <|
-  .cases 5 [.litAlt (.word .i32 0)
-      (.call 6 i32 "thread_join" [2] <| .letOp 7 i64 (.projScalar 8 .i64) [2] <| .jmp 1 [7])]
-    (some (.call 8 i64 "sq" [3] <| .jmp 1 [8]))
-
-def prog : ProgEnv := { decls := [sq], extCall := ext [sq] }
-
-theorem sq_accepted : workerOk 1 sq = true := by decide
 
 theorem clamp64 (x : BitVec 64) : ScalarTy.i64.clamp x = x := by
   have h : ScalarTy.i64.mask64 = BitVec.allOnes 64 := by decide
@@ -859,120 +635,4 @@ theorem clamp64 (x : BitVec 64) : ScalarTy.i64.clamp x = x := by
 
 theorem beq64 : (ScalarTy.i64 == ScalarTy.i64) = true := by decide
 
-theorem sq_yields (a : Addr) (x : BitVec 64) : Yields sq a (argsObj [(.i64, x)]) (x * x) := by
-  refine ⟨sq_accepted, [(0, .ptr a)], rfl, ?_⟩
-  refine .letOp (argVals := [.ptr a]) (v := .word .i64 x) rfl ?_ ?_
-  · simp [evalPrimOp, one, Heap.lookup?, argsObj, lookupScalarAtByte?, clamp64, beq64]
-  refine .letOp (argVals := [.word .i64 x, .word .i64 x]) (v := .word .i64 (x * x)) rfl ?_ ?_
-  · simp [evalPrimOp, clamp64, beq64]
-  exact .ret rfl rfl rfl
-
-theorem dec_last {n nx : Nat} {a o rest} (hl : ({ cells := rest, nextAddr := nx } : Heap).lookup? a = some o)
-    (hr : o.rc = 1) (ho : o.objs = []) (hn : rest.length = n + 1) :
-    heapRcDec { cells := rest, nextAddr := nx } (.ptr a) 1 =
-      some (({ cells := rest, nextAddr := nx } : Heap).eraseCell a) := by
-  simp [heapRcDec, hn, heapRcDecAux, hl, hr, ho, heapRcDecList]
-
-/-- For every input, every outcome of the start gives `x * x`, an empty heap and no running thread. -/
-theorem parent_ok (x : BitVec 64) :
-    OmniEval prog [(0, .word .i64 x)] [] {} parent
-      (fun v h => v = .word .i64 (x * x) ∧ h.cells = [] ∧ NoRec h) := by
-  have fin : ∀ n, NoRec { cells := [], nextAddr := n } := by
-    intro n; rfl
-  refine .letLit ?_
-  refine .alloc (objVals := []) (scPairs := [(.i64, 0), (.i64, 0)]) rfl rfl rfl ?_
-  refine .alloc (objVals := []) (scPairs := [(.i64, x)]) rfl (by simp [VarEnv.lookup?, VarEnv.bind, evalLit, clamp64, beq64]) rfl ?_
-  refine .callExtern (argVals := [.ptr 0, .ptr 1])
-    (Qmid := fun v h => (∃ e t, ScalarTy.i32.clamp e = e ∧ e ≠ 0#64 ∧ v = .word .i32 e ∧
-        h.cells = [(0, cellObj t 0), (1, argsObj [(.i64, x)])]) ∨
-      (v = .word .i32 0#64 ∧ h = { cells := [(2, rec 0 1 [(.i64, x)] (x * x))], nextAddr := 3 }))
-    rfl rfl ?_ ?_
-  · refine .inr ⟨by decide, sq, by simp, rfl, by simp, 0, 1, 0, 0, [(.i64, x)], x * x, rfl, by decide,
-      ?_, rfl, rfl, sq_yields _ _, ?_, ?_⟩
-    · constructor <;> simp [addrs, held, recs, isRec, Heap.writeCell]
-    · intro e t h1 h2; exact .inl ⟨e, t, h1, h2, rfl, rfl⟩
-    · exact .inr ⟨rfl, rfl⟩
-  rintro v h (⟨e, t, h1, h2, rfl, hc⟩ | ⟨rfl, rfl⟩)
-  · obtain ⟨cells, n⟩ := h; cases hc
-    have hbr : ∀ (h : Heap) (env : VarEnv) (b c : Code),
-        matchCases (.word .i32 e) h env [.litAlt (.word .i32 0) b] (some c) = some (env, c) := by
-      intro h env b c
-      have hz : ScalarTy.i32.clamp (ScalarTy.i32.clamp 0#64) = 0#64 := by decide
-      have : (Val.word .i32 0#64 == Val.word .i32 e) = false :=
-        by
-          have h0 : (0#64 == e) = false := beq_eq_false_iff_ne.mpr (Ne.symm h2)
-          show (ScalarTy.i32 == ScalarTy.i32 && 0#64 == e) = false
-          rw [h0, Bool.and_false]
-      simp [matchCases, evalLit, Lit.normalized, hz, this]
-    refine .jp (.cases (branch := .call 8 i64 "sq" [3] (.jmp 1 [8])) rfl (hbr _ _ _ _) ?_)
-    · refine .callInternal (argVals := [.ptr 1]) (d := sq) (Qmid := fun v k => k = { cells := [(0, cellObj t 0), (1, argsObj [(.i64, x)])], nextAddr := n } ∧ v = .word .i64 (x * x))
-        rfl rfl rfl ?_ ?_
-      · obtain ⟨env, hb, he⟩ := (sq_yields 1 x).anyHeap (p := prog) (o' := argsObj [(.i64, x)])
-          (h' := { cells := [(0, cellObj t 0), (1, argsObj [(.i64, x)])], nextAddr := n }) (Nat.le_refl 1) rfl rfl rfl rfl
-        cases hb; exact he
-      · rintro _ _ ⟨rfl, rfl⟩
-        exact .jmp rfl rfl rfl (.rcDec (h' := { cells := [(1, argsObj [(.i64, x)])], nextAddr := n }) rfl (dec_last (n := 1) rfl rfl rfl rfl)
-          (.rcDec (h' := { cells := [], nextAddr := n }) rfl (dec_last (n := 0) rfl rfl rfl rfl) (.ret rfl rfl ⟨rfl, rfl, fin _⟩)))
-  · refine .jp (.cases rfl rfl ?_)
-    refine .callExtern (argVals := [.ptr 0])
-      (Qmid := fun v h => ∃ t, v = .word .i32 0#64 ∧
-        h = { cells := [(1, argsObj [(.i64, x)]), (0, cellObj t (x * x))], nextAddr := 3 }) rfl rfl ?_ ?_
-    · refine .inl ⟨rfl, 0, 2, 1, [(.i64, x)], x * x, rfl, ?_, by simp, fun t => ⟨t, rfl, rfl⟩⟩
-      constructor <;> simp [addrs, held, recs, isRec, heldBy, rec, ptrOf, List.filterMap]
-    rintro _ _ ⟨t, rfl, rfl⟩
-    refine .letOp (argVals := [.ptr 0]) (v := .word .i64 (x * x)) rfl ?_ ?_
-    · simp [evalPrimOp, Heap.lookup?, cellObj, lookupScalarAtByte?, clamp64, ScalarTy.byteSize, beq64]
-    exact .jmp rfl rfl rfl (.rcDec (h' := { cells := [(1, argsObj [(.i64, x)])], nextAddr := 3 }) rfl (dec_last (n := 1) rfl rfl rfl rfl)
-          (.rcDec (h' := { cells := [], nextAddr := 3 }) rfl (dec_last (n := 0) rfl rfl rfl rfl) (.ret rfl rfl ⟨rfl, rfl, fin _⟩)))
-
-
-/-! ## The two parents that passed under draft 3 (found by the reviewer Astra) -/
-
-/-- An immediate instead of the worker: there is nowhere left to put one. -/
-theorem no_forged_worker {d x y z h Q} : ¬ startRule d [x, .imm y, z] h Q ∧ ¬ startRule d [x, .imm y] h Q := by
-  constructor <;> rintro ⟨_, _, _, _, _, _, ha, _⟩ <;> cases ha
-
-/-- Start, raise the count of an object, return without a join. -/
-def skipJoin : Code :=
-  .call 5 i32 "thread_start:sq" [2, 3] <| .rcInc 3 1 <| .letLit 9 i64 (.word .i64 9) <| .ret 9
-
-/-- Under draft 3 it ended without a private object from a heap whose next address was in use.
-    Now it has no derivation from any heap, whatever is promised about the result. -/
-theorem skipJoin_none {env jps h Q} : ¬ OmniEval prog env jps h skipJoin Q := by
-  intro he
-  cases he with
-  | callInternal _ hd _ _ _ => simp [prog, sq] at hd
-  | callExtern ha _ hx hk =>
-    rcases hx with ⟨f, _⟩ | ⟨_, d, _, _, _, c, a, t0, r0, sc, r, hv, hca, hi, hc, ho, _, _, q⟩
-    · exact absurd f (by decide)
-    · subst hv
-      have hl : (started h c a sc r).lookup? a = none :=
-        have i := inv_started hi sc r hca hc ho
-        held_dead i.1 (by simp only [held, i.2, List.flatMap_cons]; simp [heldBy, rec, ptrOf])
-      have h3 : VarEnv.lookup? env 3 = some (.ptr a) := by
-        cases e2 : VarEnv.lookup? env 2 <;> cases e3 : VarEnv.lookup? env 3 <;> simp [e2, e3] at ha
-        rw [ha.2]
-      have := hk _ _ q
-      cases this with
-      | rcInc hs hr _ =>
-        have : VarEnv.lookup? (VarEnv.bind env 5 (.word .i32 0#64)) 3 = VarEnv.lookup? env 3 := by
-          simp only [VarEnv.lookup?, VarEnv.bind, List.find?_cons, List.find?_filter]
-          have : ((5 : Nat) == 3) = false := rfl
-          simp only [this]; congr 2; funext y; by_cases hy : y.1 = 3 <;> simp [hy]
-        rw [this, h3] at hs; cases hs
-        simp [heapRcInc, hl] at hr
-
-#print axioms started_args
-#print axioms transfer
-#print axioms Yields.anyHeap
-#print axioms ext_serial
-#print axioms ext_det
-#print axioms held_dead
-#print axioms no_restart
-#print axioms no_second_join
-#print axioms inv_always
-#print axioms must_join
-#print axioms parent_ok
-#print axioms no_forged_worker
-#print axioms skipJoin_none
 end ThreadRules

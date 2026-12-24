@@ -1,7 +1,7 @@
-import LeanNative.Roadmap.Replace.LowerSpec
-import LeanNative.Roadmap.Replace.Lower
+import LeanNative.Proofs.Replace.LowerSpec
+import LeanNative.Transform.Replace.Lower
 
-/-! # Step 2a: `lower` meets `LowerSpec` -/
+/-! # `lower` meets `LowerSpec` -/
 
 namespace LeanNative.Replace
 
@@ -543,27 +543,5 @@ theorem lower_ok : LowerSpec lower := by
   · have hlt : p < k.params.length := (List.getElem?_eq_some_iff.mp hp').1
     exact ⟨hlt, by simpa using hp p hlt⟩
   · subst ev et; exact hrest
-
-/-! ## Example -/
-
-#eval lower "f" kDivisorSum
-
-/-- One turn for `kDivisorSum`: one guard for the loop, the step, the next index, one jump. -/
-example : (lower "f" kDivisorSum).body =
-    .letLit 1 i64 (.word .i64 0) (.letLit 2 i64 (.word .i64 0)
-      (.jp 0 [{ id := 3, name := "i", ty := i64 }, { id := 4, name := "acc", ty := i64 }]
-        (.guard (.wordUlt .i64 3 0)
-          (.letLit 5 i64 (.word .i64 1) (.letOp 6 i64 (.add .i64) [3, 5]
-          (.letOp 7 i64 (.urem .i64) [0, 6] (.letLit 8 i64 (.word .i64 0)
-          (.letLit 9 i64 (.word .i64 1) (.letOp 10 i64 (.add .i64) [3, 9]
-          (.letOp 11 i64 (.add .i64) [4, 10]
-          (.letOp 12 (.scalar .i1) (.eq .i64) [7, 8]
-          (.letOp 13 i64 (.select .i64) [12, 11, 4]
-          (.letLit 14 i64 (.word .i64 1) (.letOp 15 i64 (.add .i64) [3, 14]
-          (.jmp 0 [15, 13]))))))))))))
-          (.ret 4))
-        (.jmp 0 [2, 1]))) := rfl
-
-#print axioms lower_ok
 
 end LeanNative.Replace

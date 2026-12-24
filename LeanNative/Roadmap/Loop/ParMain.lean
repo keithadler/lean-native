@@ -210,7 +210,7 @@ theorem runs (hL : Linked M P W) (T : Threads A M gl (startName P.name) e)
     (hok : ∀ k, k < W → P.chunk.inBounds
       (chunkArgs xs (cut (P.rounds xs) W k) (cut (P.rounds xs) W (k + 1))) = true)
     (ht : P.total (P.rounds xs) < 2 ^ 63) (hl : Lent m0 xs vs p (BitVec.ofNat 64 (P.total (P.rounds xs))))
-    (hr : A.Room (allocCost (P.ctlSize W)) m0) :
+    (hr : A.Room (W * T.cost + allocCost (P.ctlSize W)) m0) :
     ∃ s st', bindArgs { mem := m0, globals := gl } (P.parentFn W).params
         (vs ++ [.ptr p, .bits .i64 (BitVec.ofNat 64 (P.total (P.rounds xs)))]) = some s ∧
       Steps M A.oracle s (P.parentCode W) st' ∧
@@ -245,8 +245,8 @@ theorem runs (hL : Linked M P W) (T : Threads A M gl (startName P.name) e)
   have hsm := hL.small
   have hm2 : s2.mem = m0 := r1.mem.trans a2
   have hcn : (BitVec.ofNat 64 (P.ctlSize W)).toNat = P.ctlSize W := ofNat_toNat (by omega)
-  obtain ⟨kc, m1, c1, c2, c3, c4, c5, c6, c7, _, c9, c10⟩ := A.calloc m0 (BitVec.ofNat 64 (P.ctlSize W)) 0 hm
-    (by omega) (by rw [hcn, Nat.zero_add]; exact hr)
+  obtain ⟨kc, m1, c1, c2, c3, c4, c5, c6, c7, _, c9, c10⟩ := A.calloc m0 (BitVec.ofNat 64 (P.ctlSize W)) (W * T.cost) hm
+    (by omega) (by rw [hcn]; exact hr)
   rw [hcn] at c5
   let s3 := bindReg { s2 with mem := m1 } (rn cc.n) (.ptr (BitVec.ofNat 64 kc.base))
   have f3 : Frame cc.n s2 s3 := .bind { s2 with mem := m1 } _ (Nat.le_refl _)
@@ -303,7 +303,7 @@ theorem runs (hL : Linked M P W) (T : Threads A M gl (startName P.name) e)
     (fun k hk => d7 k (Nat.zero_le _) hk) hok (fun k hk => (part_size hL.indep hx ht hL.pos hk).2)
   obtain ⟨s5, e1, e2, e3, e4, e5, e6⟩ := phases T he hL.threaded hplan hR4.ctlOp hR4.ctlv rfl hg4
   have hR5 := hR4.move e2 (Nat.le_add_right _ (3 * W))
-  have hroom5 : A.Room 0 s5.mem := e5 0 (A.room_cells c10 d5 d6)
+  have hroom5 : A.Room 0 s5.mem := e5 0 (by rw [Nat.zero_add]; exact A.room_cells c10 d5 d6)
   -- the results of the chunks
   have G := glue_at (off := P.off (P.rounds xs) W) (part := P.part xs W) (off_zero _ _) W fun k hk => by
     rw [(part_size hL.indep hx ht hL.pos hk).1]
@@ -368,7 +368,7 @@ theorem lower_correct (hL : Linked M P W) (st : ExecState)
       (chunkArgs xs (cut (P.rounds xs) W k) (cut (P.rounds xs) W (k + 1))) = true)
     (ht : P.total (P.rounds xs) < 2 ^ 63)
     (hl : Lent st.mem xs vs p (BitVec.ofNat 64 (P.total (P.rounds xs))))
-    (hr : A.Room (allocCost (P.ctlSize W)) st.mem) :
+    (hr : A.Room (W * T.cost + allocCost (P.ctlSize W)) st.mem) :
     ∃ F m', Fills st.mem (P.parDenote W xs) p (BitVec.ofNat 64 (P.total (P.rounds xs))) m' ∧
       ∀ f, F ≤ f → ∀ dst, runCallWith M f st (some dst) .ccc ptrTy P.name
         (vs ++ [.ptr p, .bits .i64 (BitVec.ofNat 64 (P.total (P.rounds xs)))]) A.oracle =

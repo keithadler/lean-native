@@ -10,7 +10,7 @@ import LeanNative.Roadmap.Loop.WrapExamples
 
 `scale_correct` and `sum_correct` hold for all arguments and all numbers of chunks that `Par.ok` accepts;
 no premise about the kernel is left. `scale_call` and `sum_call` are concrete calls that meet all premises,
-for every pattern of refused and late threads.
+for all refused threads and any interleaving of the others.
 -/
 
 set_option linter.unusedSimpArgs false
@@ -25,11 +25,13 @@ open ThreadRules (startName)
 def Threads.withRt {A : Allocator} {M : LLVMModule} {gl : List (GlobalSym × BitVec 64)} {g : GlobalSym}
     {e : BitVec 64} (T : Threads A M gl g e) : Threads (withRt A) M gl g e where
   Live := T.Live
+  cost := T.cost
   none := T.none
-  keep := T.keep
+  call := fun h => nomatch h
+  work := T.work
   create := by
-    intro m L J t h1 h2 h3 h4 h5 h6 h7
-    have := T.create h1 h2 h3 h4 h5 h6 h7
+    intro m L J t h0 h1 h2 h3 h4 h5 h6 h7
+    have := T.create h0 h1 h2 h3 h4 h5 h6 h7
     rwa [← rt_other A.oracle (f := "pthread_create") (by decide)] at this
   join := by
     intro m L L' J id q h1 h2 h3 h4
@@ -177,7 +179,7 @@ theorem scale_correct (R : Runtime A) {W : Nat} (hp : scaleP.ok W = true)
     (hm : WF st.mem) {p q : Ptr} {a b : ByteArray} (c : BitVec 64)
     (h1 : Object st.mem p 1 a.size a) (h2 : Object st.mem q 1 b.size b) {rest : List Ptr}
     (href : R.refs.Refs st.mem rest)
-    (hr : a.size < 2 ^ 63 → A.Room (allocCost (scaleP.ctlSize W) + allocCost (24 + a.size / 8 * 8)) st.mem) :
+    (hr : a.size < 2 ^ 63 → A.Room (W * T.cost + allocCost (scaleP.ctlSize W) + allocCost (24 + a.size / 8 * 8)) st.mem) :
     scaleD.Does R (wrapPar scaleD scaleP W) st [.bytes a, .bytes b, .word .i64 c]
       [.ptr p, .ptr q, .bits .i64 c] (scaleP.seq.denote [.bytes a, .bytes b, .word .i64 c]) rest := by
   have hrep : ObjRep st.mem scaleD.params [.bytes a, .bytes b, .word .i64 c]
@@ -249,7 +251,7 @@ theorem sum_correct (R : Runtime A) {W : Nat} (hp : sumWordsP.ok W = true) {o : 
     (he : st.globals.lookup (startName sumWordsP.name) = some e) (hal : ∀ k, A.Heap k → k.base % 8 = 0)
     (hm : WF st.mem) {p : Ptr} {a : ByteArray} (ho : Object st.mem p 1 a.size a) {rest : List Ptr}
     (href : R.refs.Refs st.mem ((if o then [p] else []) ++ rest))
-    (hr : A.Room (allocCost (sumWordsP.ctlSize W) + allocCost 32) st.mem) :
+    (hr : A.Room (W * T.cost + allocCost (sumWordsP.ctlSize W) + allocCost 32) st.mem) :
     (sumD o).Does R (wrapPar (sumD o) sumWordsP W) st [.bytes a] [.ptr p]
       (sumWordsP.seq.denote [.bytes a]) rest := by
   have hrep : ObjRep st.mem (sumD o).params [.bytes a] [.ptr p] := .bytes o a p ho .nil
@@ -279,24 +281,24 @@ theorem three_refs (rc : Nat) (h : rc = 0 ∨ rc = 1 ∨ rc = 3) :
 
 /-- The system of a wrapped parallel kernel. -/
 noncomputable abbrev wsys (d : Desc) (P : Par) (W : Nat) (refuse : BitVec 64 → ByteMem → Bool)
-    (late : BitVec 64 → Bool) : Allocator :=
-  sched (wrapPar d P W) (startAt P) (startName P.name) 1048576 refuse late
+    (mix : BitVec 64 → ByteMem → Nat → MemByte → MemByte) : Allocator :=
+  sched (wrapPar d P W) (startAt P) (startName P.name) 1048576 refuse mix
 
-/-- `scale` with the same borrowed array twice and three chunks, whichever threads start or come late. -/
+/-- `scale` with the same borrowed array twice and three chunks, whichever threads start and however they interleave. -/
 theorem scale_call (rc : Nat) (h : rc = 0 ∨ rc = 1 ∨ rc = 3) (refuse : BitVec 64 → ByteMem → Bool)
-    (late : BitVec 64 → Bool) : ∃ q m',
+    (mix : BitVec 64 → ByteMem → Nat → MemByte → MemByte) : ∃ q m',
     New (bytesMem rc) m' q 1 248 1 24 (ofWords [13, -21, 11]) ∧ WF m' ∧
     ∃ F, ∀ f, F ≤ f → ∀ dst, runCallWith (wrapPar scaleD scaleP 3) f
       { mem := bytesMem rc, globals := startAt scaleP } (some dst) .ccc ptrTy "scale"
-      [.ptr 4096, .ptr 4096, .bits .i64 2] (rtOracle (wsys scaleD scaleP 3 refuse late).oracle) =
+      [.ptr 4096, .ptr 4096, .bits .i64 2] (rtOracle (wsys scaleD scaleP 3 refuse mix).oracle) =
         .inr (bindReg { mem := m', globals := startAt scaleP } dst (.ptr q)) := by
-  have D := scale_correct (runtimeModel (wsys scaleD scaleP 3 refuse late) rfl) (W := 3)
+  have D := scale_correct (runtimeModel (wsys scaleD scaleP 3 refuse mix) rfl) (W := 3)
     (by decide +kernel) (by decide +kernel) { mem := bytesMem rc, globals := startAt scaleP }
     schedThreads.withRt (by simp [startAt])
     (fun k hk => by have : k.base % 16 = 0 := hk; omega)
     (objMem_wf _ _ _ _ _ _ _ (by decide)) 2 (three_object rc h) (three_object rc h) (rest := [])
     (fun _ h => (List.not_mem_nil h).elim)
-    (fun _ => objMem_room _ _ _ _ _ _ _ (by decide +kernel))
+    (fun _ => objMem_room _ _ _ _ _ _ _ (by show _ + _ + (_ * 0 + _ + _) < _; decide +kernel))
   obtain ⟨v, m', g, _, _, h2, h3⟩ := D.1 ((scale_hit _ (by decide +kernel) (by decide +kernel)).mpr
     (by decide +kernel))
   obtain ⟨q, b, e, rfl, g⟩ : ∃ q b, scaleP.seq.denote [.bytes threeWords, .bytes threeWords, .word .i64 2] =
@@ -306,18 +308,18 @@ theorem scale_call (rc : Nat) (h : rc = 0 ∨ rc = 1 ∨ rc = 3) (refuse : BitVe
 
 /-- `sum` with an owned array, exclusive, shared or persistent, and three chunks: 5 - 7 + 3 = 1. -/
 theorem sum_call (rc : Nat) (h : rc = 0 ∨ rc = 1 ∨ rc = 3) (refuse : BitVec 64 → ByteMem → Bool)
-    (late : BitVec 64 → Bool) : ∃ q m',
+    (mix : BitVec 64 → ByteMem → Nat → MemByte → MemByte) : ∃ q m',
     New (bytesMem rc) m' q 1 248 1 8 (ofWords [1]) ∧ WF m' ∧
     ∃ F, ∀ f, F ≤ f → ∀ dst, runCallWith (wrapPar (sumD true) sumWordsP 3) f
       { mem := bytesMem rc, globals := startAt sumWordsP } (some dst) .ccc ptrTy "sum"
-      [.ptr 4096] (rtOracle (wsys (sumD true) sumWordsP 3 refuse late).oracle) =
+      [.ptr 4096] (rtOracle (wsys (sumD true) sumWordsP 3 refuse mix).oracle) =
         .inr (bindReg { mem := m', globals := startAt sumWordsP } dst (.ptr q)) := by
-  have D := sum_correct (runtimeModel (wsys (sumD true) sumWordsP 3 refuse late) rfl) (W := 3)
+  have D := sum_correct (runtimeModel (wsys (sumD true) sumWordsP 3 refuse mix) rfl) (W := 3)
     (by decide +kernel) (by decide +kernel) { mem := bytesMem rc, globals := startAt sumWordsP }
     schedThreads.withRt (by simp [startAt])
     (fun k hk => by have : k.base % 16 = 0 := hk; omega)
     (objMem_wf _ _ _ _ _ _ _ (by decide)) (three_object rc h) (rest := []) (three_refs rc h)
-    (objMem_room _ _ _ _ _ _ _ (by decide +kernel))
+    (objMem_room _ _ _ _ _ _ _ (by show _ + _ + (_ * 0 + _ + _) < _; decide +kernel))
   obtain ⟨v, m', g, _, _, h2, h3⟩ := D.1 ((sum_hit _ (by decide +kernel)).mpr (by decide +kernel))
   obtain ⟨q, b, e, rfl, g⟩ : ∃ q b, sumWordsP.seq.denote [.bytes threeWords] =
     .buf b ∧ v = .ptr q ∧ New (bytesMem rc) m' q 1 248 1 b.size b := g

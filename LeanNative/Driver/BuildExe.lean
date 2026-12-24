@@ -545,7 +545,7 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     (initFallbacks : List (String × String)) (mode : BackendMode)
     (arch : TargetArch := .x86_64) (ltoMode : String := "off")
     (enableDataflow : Bool := false) (dataflowCands : List (String × Lean.Expr) := [])
-    (protectedSyms : List String := []) :
+    (unmark : LNIR0.Module → LNIR0.Module := id) (protectedSyms : List String := []) :
     IO (LNIR0.Module × BackendReceipt) := do
   let (rawMod, dfStats) :=
     if enableDataflow && mode != .lakeLlvm then wireCheckedDataflowModule rawMod dataflowCands
@@ -597,7 +597,7 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
   | .hybrid =>
     let (keep,rest) := rawMod.decls.partition fun d => protectedSyms.contains d.name
     let opt := optimizeModuleCore { rawMod with decls := rest }
-    let optMod := { opt with decls := keep ++ opt.decls }
+    let optMod := unmark { opt with decls := keep ++ opt.decls }
     let (closedDecls, allFallbacks) :=
       closeNativeCone arch optMod.externSigs (fun m => (lowerModuleChecked m arch).isSome)
         (optMod.decls.length + 1) optMod.decls initFallbacks
@@ -721,7 +721,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           | none => pure []
         let syms := plans.map (·.1)
         let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
-          enableDataflow cands syms
+          enableDataflow cands (protectedSyms := syms)
         if !plans.isEmpty then
           onPlan plans
           return (closedMod, { recp with provedDecls := recp.provedDecls.filter (!syms.contains ·), fullyProvedClosure := false }, cOut)
@@ -924,7 +924,8 @@ def extractModuleInitSym (stockC : String) : String :=
 def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendReceipt)
     (stockC outBin : String) (arch : TargetArch := TargetArch.hostDefault)
     (optFlag : String := "-O3") (ltoMode : String := "off")
-    (preEmittedLLVM? : Option String := none) :
+    (preEmittedLLVM? : Option String := none) (extraLinkArgs : Array String := #[])
+    (seeLinkInputs : Array String → IO Unit := fun _ => pure ()) :
     IO (LNIR0.Module × String × BackendReceipt) := do
   if ltoMode != "off" && ltoMode != "thin" then
     throw <| IO.userError s!"[lean-native] invalid --lto value '{ltoMode}' (expected 'off' or 'thin')"
@@ -1077,9 +1078,10 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         if receipt.mode == .lnir then #[mainObj, lnirObj] ++ rtExtraLinkObjs
         else (if stockHasMain then #[] else #[mainObj]) ++ #[lnirObj] ++ rtExtraLinkObjs ++ #[stockObj]
 
+    seeLinkInputs linkInputs
     let linkArgs : Array String :=
       #[optFlag] ++ ltoFlags ++ linkInputs ++
-      #[s!"-L{libLeanDir}", s!"-Wl,-rpath,{libLeanDir}", "-lleanshared", "-lm", "-lpthread", "-ldl", "-o", outBin]
+      #[s!"-L{libLeanDir}", s!"-Wl,-rpath,{libLeanDir}", "-lleanshared", "-lm", "-lpthread", "-ldl", "-o", outBin] ++ extraLinkArgs
     let _ ← runCheckedCmd clangBin linkArgs
     return (nativeMod, llOutPath, receipt)
   finally

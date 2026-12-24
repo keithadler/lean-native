@@ -232,13 +232,13 @@ theorem Site.plan (h : Site P W n xs vs p c m0 m) {M : LLVMModule} {gl : List (G
     · exact ⟨b, hold b hb, hin, hw⟩
     · have := ctl_cells P hk
       exact ⟨kc, hkc, ⟨by omega, by omega⟩, e0⟩
-  refine ⟨h.wf, h.mod, ⟨kc, _, e, e0, e1, e2⟩, h.small, fun _ _ => rfl, fun k hk => ?_, fun k hk => ?_,
-    fun k hk a h1 h2 => h.reads hk hk h2 h1, fun j k hj hk hne a => ?_, fun k hk a h1 h2 => ?_⟩
+  refine ⟨h.wf, h.mod, ⟨kc, _, e, e0, e1, e2⟩, h.small, fun _ _ => rfl, fun _ _ => rfl, fun k hk => ?_, fun k hk => ?_,
+    fun j k hj hk hne a => ?_, fun k hk a h1 h2 => ?_⟩
   · have hc := ctl_cells P hk
     have hsm := h.small
-    refine worker_does hq (by omega) hn (hM.fns (lower P.chunk) (by simp [parFns]))
+    refine worker_works hq (by omega) hn (hM.fns (lower P.chunk) (by simp [parFns]))
       (hM.fns P.workerFn (by simp [parFns])) ⟨h.wf, args, slots k hk,
-        ⟨kc, hkc, e0, by omega, by omega⟩, fun a h1 h2 => h.reads hk hk h2 (.inl h1), size k hk, ?_, ?_, ok k hk⟩
+        ⟨kc, hkc, by omega, by omega⟩, fun a h1 h2 => h.reads hk hk h2 (.inl h1), size k hk, ?_, ?_, ok k hk⟩
     · exact Nat.mod_lt _ (by decide)
     · intro h0
       have h1 := h.off_lt (k := k + 1) hk
@@ -258,7 +258,7 @@ theorem Site.plan (h : Site P W n xs vs p c m0 m) {M : LLVMModule} {gl : List (G
       · have := ctl_cells P hk
         have : c + P.argsAt W k ≤ a ∧ a < c + P.argsAt W k + P.argBytes := ha
         exact ⟨kc, hkc, ⟨by omega, by omega⟩⟩
-      · obtain ⟨b, hb, hin, _⟩ := h.args.touch ha; exact ⟨b, hold b hb, hin⟩, hwin k hk⟩
+      · obtain ⟨b, hb, hin, _⟩ := h.args.touch ha; exact ⟨b, hold b hb, hin⟩, hwin k hk, fun a h1 h2 => h.reads hk hk h2 h1⟩
   · have hown : ∀ {i l}, i < W → l < W → i ≠ l →
         (P.job xs vs (c + P.argsAt W i) (P.call n W p.toNat c i)).own a →
         ¬ (P.job xs vs (c + P.argsAt W l) (P.call n W p.toNat c l)).own a := by

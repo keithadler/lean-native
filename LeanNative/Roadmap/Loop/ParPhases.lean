@@ -32,9 +32,9 @@ theorem steps_range {M : LLVMModule} {O : Oracle} {code : Nat → List LLVMInstr
       simpa using h3
   exact key W (Nat.le_refl _)
 
-theorem SameBut.refl (X : Nat → Prop) (m : ByteMem) : SameBut X m m := ⟨rfl, fun _ _ _ _ _ => rfl⟩
+theorem _root_.ThreadRules.LL.SameBut.refl (X : Nat → Prop) (m : ByteMem) : SameBut X m m := ⟨rfl, fun _ _ _ _ _ => rfl⟩
 
-theorem SameBut.trans {X Y : Nat → Prop} {a b c : ByteMem} (h : SameBut X a b) (h' : SameBut Y b c)
+theorem _root_.ThreadRules.LL.SameBut.trans {X Y : Nat → Prop} {a b c : ByteMem} (h : SameBut X a b) (h' : SameBut Y b c)
     (hY : ∀ x, Y x → X x) : SameBut X a c :=
   ⟨h'.1.trans h.1, fun k hk x hx hn =>
     (h'.2 k (h.1 ▸ hk) x hx fun hy => hn (hY x hy)).trans (h.2 k hk x hx hn)⟩
@@ -42,10 +42,12 @@ theorem SameBut.trans {X Y : Nat → Prop} {a b c : ByteMem} (h : SameBut X a b)
 theorem WF.same {m m' : ByteMem} (h : WF m) (e : m'.allocs = m.allocs) : WF m' :=
   ⟨fun k hk => h.sane k (e ▸ hk), e ▸ h.apart⟩
 
-theorem Job.Works.move {M : LLVMModule} {gl : List (GlobalSym × BitVec 64)} {g : GlobalSym}
-    {J : Job} {m m' : ByteMem} (h : J.Works M gl g m) (e : m'.allocs = m.allocs)
-    (hr : ∀ a, J.reads a → m'.readByte a = m.readByte a) : J.Works M gl g m' :=
-  fun m1 h1 h2 => h m1 (h1.trans e) fun a ha => (h2 a ha).trans (hr a ha)
+theorem _root_.ThreadRules.LL.Job.Works.move {M : LLVMModule} {gl : List (GlobalSym × BitVec 64)}
+    {g : GlobalSym} {J : Job} {m m' : ByteMem} (h : J.Works M gl g m) (hm : WF m)
+    (e : m'.allocs = m.allocs) (hr : ∀ a, J.reads a → m'.readByte a = m.readByte a) :
+    J.Works M gl g m' :=
+  fun m1 h1 h2 h3 => h m1 h1 ((ThreadRules.LL.Job.Stays.same e).trans h2 fun k hk => (hm.sane k hk).1)
+    fun a ha => (h3 a ha).trans (hr a ha)
 
 /-- The jobs `J 0, ..., J (W - 1)`, prepared in memory `m`, with the cells at `c`. -/
 structure Plan (M : LLVMModule) (gl : List (GlobalSym × BitVec 64)) (P : Par) (W c : Nat)
@@ -55,9 +57,9 @@ structure Plan (M : LLVMModule) (gl : List (GlobalSym × BitVec 64)) (P : Par) (
   head : ∃ kc rest, m.allocs = kc :: rest ∧ kc.writable = true ∧ kc.base = c ∧ P.ctlSize W ≤ kc.size
   small : P.ctlSize W < 2 ^ 63
   arg : ∀ k, k < W → (J k).arg = BitVec.ofNat 64 (c + P.argsAt W k)
+  ret : ∀ k, k < W → (J k).ret = 0
   works : ∀ k, k < W → (J k).Works M gl (workerName P.name) m
   inside : ∀ k, k < W → (J k).Inside m
-  self : ∀ k, k < W → ∀ a, (J k).reads a → ¬ (J k).own a
   apart : ∀ j k, j < W → k < W → j ≠ k → (J j).Apart (J k)
   cells : ∀ k, k < W → ∀ a, c ≤ a → a < c + 24 * W → ¬ (J k).touches a
 
@@ -116,6 +118,7 @@ structure Threaded (M : LLVMModule) (f : String) : Prop where
   finish : M.fns.find? (fun g => g.name == finishName f) = some (finishFn f)
   create_ext : M.fns.find? (fun g => g.name == "pthread_create") = none
   join_ext : M.fns.find? (fun g => g.name == "pthread_join") = none
+  plain : ThreadRules.LL.Plain M (startName f)
 
 variable {P : Par} {M : LLVMModule} {gl : List (GlobalSym × BitVec 64)} {A : Allocator}
   {e : BitVec 64} {W c n : Nat} {J : Nat → Job} {m : ByteMem} {st0 : ExecState}
@@ -127,7 +130,7 @@ structure Spawned (T : Threads A M gl (startName P.name) e) (W c n : Nat) (J : N
   frame : Frame n st0 st
   gl : st.globals = gl
   same : SameBut (Free W c J) m st.mem
-  room : ∀ r, A.Room r m → A.Room r st.mem
+  room : ∀ r, A.Room (r + j * T.cost) m → A.Room r st.mem
   live : T.Live st.mem (running J S 0 j)
   status : ∀ k, k < j → (S k = none ↔ s k ≠ 0)
   regs : ∀ k, k < j → evalOperand st (reg (n + 3 * k)) = .ptr (BitVec.ofNat 64 (c + 24 * k)) ∧
@@ -164,16 +167,13 @@ theorem _root_.LeanNative.Loop.Plan.reads (h : Plan M gl P W c J m) {m' : ByteMe
   rintro (⟨h2, h3⟩ | ⟨j, hj, h2⟩)
   · exact h.cells k hk a h2 h3 (.inl ha)
   · by_cases hne : j = k
-    · subst hne; exact h.self j hj a ha h2
+    · subst hne; exact (h.inside j hj).apart a ha h2
     · exact (h.apart j k hj hk hne a).1 h2 (.inl ha)
 
-theorem word_cell (h : Plan M gl P W c J m) {k d : Nat} (hk : k < W) (hd : d = 8 ∨ d = 16) {a : Nat}
-    (ha : Word8 (BitVec.ofNat 64 (c + 24 * k + d)) a) :
+theorem word_cell {k d : Nat} (hk : k < W) (hd : d = 8 ∨ d = 16) {a : Nat}
+    (ha : Word8 (c + 24 * k + d) a) :
     c + 24 * k + d ≤ a ∧ a < c + 24 * k + d + 8 ∧ c ≤ a ∧ a < c + 24 * W := by
-  have := h.lt
-  have := ctl_cells P hk
   unfold Word8 at ha
-  rw [ofNat_toNat (by omega)] at ha
   omega
 
 /-- The id in a cell stays if the cell is not written. -/
@@ -204,16 +204,13 @@ theorem spawn_step (T : Threads A M gl (startName P.name) e) (he : gl.lookup (st
   have hL : ∀ x ∈ running J S 0 j, ∃ k, k < j ∧ x.2 = J k := fun x hx => by
     obtain ⟨k, _, h2, _, h4⟩ := mem_running hx; exact ⟨k, by omega, h4⟩
   have hdoes : (J j).Does M gl (startName P.name) st.mem :=
-    start_does (hF.names _ (.inl rfl)) hF.start ((h.works j hj).move hI.same.1 fun a ha => h.reads hI.same hj ha)
-  have hin : (J j).Inside st.mem := by
-    constructor
-    · rw [hI.same.1]; exact (h.inside j hj).reads
-    · rw [hI.same.1]; exact (h.inside j hj).own
-  obtain ⟨u, m', h1, h2, h3, h4⟩ := spawn_ok T he (hF.names _ (.inr (.inl rfl))) hF.spawn hF.create_ext
+    start_does (hF.names _ (.inl rfl)) hF.start (h.ret j hj) ((h.works j hj).move h.wf hI.same.1 fun a ha => h.reads hI.same hj ha)
+  have hin : (J j).Inside st.mem := (h.inside j hj).keep (.same hI.same.1)
+  obtain ⟨u, m', h1, h2, h3, h4⟩ := spawn_ok T he (hF.names _ (.inr (.inl rfl))) hF.spawn hF.create_ext hF.plain
     (h.cell hI.same.1 hj) hI.live hdoes hin
     (fun x hx => by obtain ⟨k, h1, h2⟩ := hL x hx; rw [h2]; exact h.apart j k hj (by omega) (by omega))
     (fun a ha => by
-      obtain ⟨_, _, g1, g2⟩ := word_cell h hj (.inl rfl) ha
+      obtain ⟨_, _, g1, g2⟩ := word_cell hj (.inl rfl) ha
       refine ⟨h.cells j hj a g1 g2, fun x hx => ?_⟩
       obtain ⟨k, h1, h2⟩ := hL x hx; rw [h2]; exact h.cells k (by omega) a g1 g2)
   let s1 := bindReg st (rn (n + 3 * j)) (.ptr (BitVec.ofNat 64 (c + 24 * j)))
@@ -238,7 +235,7 @@ theorem spawn_step (T : Threads A M gl (startName P.name) e) (he : gl.lookup (st
       rw [r1, r2]
   have hsame : SameBut (Free W c J) m m' := hI.same.trans h2 fun x hx => by
     rcases hx with hx | hx | ⟨y, hy, hx⟩
-    · obtain ⟨_, _, g⟩ := word_cell h hj (.inl rfl) hx; exact .inl g
+    · obtain ⟨_, _, g⟩ := word_cell hj (.inl rfl) hx; exact .inl g
     · exact .inr ⟨j, hj, hx⟩
     · obtain ⟨k, g1, g2⟩ := hL y hy; exact .inr ⟨k, by omega, g2 ▸ hx⟩
   obtain ⟨o, ho1, ho2, ho3⟩ : ∃ o : Option (BitVec 64), (o = none ↔ u ≠ 0) ∧
@@ -251,7 +248,8 @@ theorem spawn_step (T : Threads A M gl (startName P.name) e) (he : gl.lookup (st
   have old : ∀ {i}, i < n + 3 * j → evalOperand s3 (reg i) = evalOperand st (reg i) :=
     fun hi => (Op.reg _ hi).eval f3
   refine ⟨hI.frame.trans (f3.mono (by omega)) (Nat.le_refl _), hI.gl, hsame,
-    fun r hr => h1 r (hI.room r hr), ?_, fun k hk => ?_, fun k hk => ?_, fun k id hk hid => ?_⟩
+    fun r hr => h1 r (hI.room _ (by
+      rw [Nat.add_assoc, Nat.add_comm T.cost, ← Nat.succ_mul]; exact hr)), ?_, fun k hk => ?_, fun k hk => ?_, fun k id hk hid => ?_⟩
   · rw [running_last, ite_eq_left rfl, running_congr (S' := S)]
     · exact ho2
     · intro k _ hk; rw [ite_eq_right (by omega)]
@@ -270,7 +268,7 @@ theorem spawn_step (T : Threads A M gl (startName P.name) e) (he : gl.lookup (st
       refine (id_keep h hI.same.1 h2 (by omega) fun a g1 g2 => ?_).trans (hI.ids k id (by omega) hid)
       have hck := ctl_cells P (show k < W by omega)
       rintro (hx | hx | ⟨y, hy, hx⟩)
-      · obtain ⟨g3, g4, _⟩ := word_cell h hj (.inl rfl) hx; omega
+      · obtain ⟨g3, g4, _⟩ := word_cell hj (.inl rfl) hx; omega
       · exact h.cells j hj a (by omega) (by omega) (.inr hx)
       · obtain ⟨i, g3, g4⟩ := hL y hy
         exact h.cells i (by omega) a (by omega) (by omega) (.inr (g4 ▸ hx))
@@ -282,7 +280,7 @@ structure Finished (T : Threads A M gl (startName P.name) e) (W c n : Nat) (J : 
   frame : Frame (n + 3 * W) st0 st
   gl : st.globals = gl
   same : SameBut (Free W c J) m st.mem
-  room : ∀ r, A.Room r m → A.Room r st.mem
+  room : ∀ r, A.Room (r + W * T.cost) m → A.Room r st.mem
   live : T.Live st.mem (running J S j (W - j))
   done : ∀ k, k < j → ∀ a, (J k).own a → st.mem.readByte a = (J k).fin a
   ids : ∀ k id, j ≤ k → k < W → S k = some id →
@@ -310,7 +308,7 @@ theorem finish_step (T : Threads A M gl (startName P.name) e) (hF : Threaded M P
   have hnf := hF.names _ (.inr (.inr (.inr (.inl rfl))))
   -- the state after a step that wrote `X`
   have next : ∀ (m' : ByteMem) (X : Nat → Prop), SameBut X st.mem m' →
-      (∀ a, X a → Word8 (BitVec.ofNat 64 (c + 24 * j + 16)) a ∨ (J j).own a ∨
+      (∀ a, X a → Word8 (c + 24 * j + 16) a ∨ (J j).own a ∨
         ∃ x ∈ running J S (j + 1) (W - (j + 1)), x.2.own a) →
       (∀ r, A.Room r st.mem → A.Room r m') → T.Live m' (running J S (j + 1) (W - (j + 1))) →
       (∀ a, (J j).own a → m'.readByte a = (J j).fin a) →
@@ -319,7 +317,7 @@ theorem finish_step (T : Threads A M gl (startName P.name) e) (hF : Threaded M P
     refine ⟨hI.frame, hI.gl, hI.same.trans g1 fun a ha => ?_, fun r hr => g3 r (hI.room r hr), g4,
       fun k hk a ha => ?_, fun k id h1 h2 h3 => ?_⟩
     · rcases g2 a ha with g | g | ⟨x, hx, g⟩
-      · obtain ⟨_, _, g⟩ := word_cell h hj (.inr rfl) g; exact .inl g
+      · obtain ⟨_, _, g⟩ := word_cell hj (.inr rfl) g; exact .inl g
       · exact .inr ⟨j, hj, g⟩
       · obtain ⟨k, _, g6, g7⟩ := hL x hx; exact .inr ⟨k, g6, g7 ▸ g⟩
     · by_cases ek : k = j
@@ -327,7 +325,7 @@ theorem finish_step (T : Threads A M gl (startName P.name) e) (hF : Threaded M P
       · obtain ⟨b, hb, hin, _⟩ := (h.inside k (by omega)).own a ha
         refine (g1.2 b (hI.same.1 ▸ hb) a hin fun hx => ?_).trans (hI.done k (by omega) a ha)
         rcases g2 a hx with g | g | ⟨x, hx, g⟩
-        · obtain ⟨_, _, g6, g7⟩ := word_cell h hj (.inr rfl) g
+        · obtain ⟨_, _, g6, g7⟩ := word_cell hj (.inr rfl) g
           exact h.cells k (by omega) a g6 g7 (.inr ha)
         · exact (h.apart k j (by omega) hj ek a).1 ha (.inr g)
         · obtain ⟨i, g6, g7, g8⟩ := hL x hx
@@ -335,7 +333,7 @@ theorem finish_step (T : Threads A M gl (startName P.name) e) (hF : Threaded M P
     · refine (id_keep h hI.same.1 g1 h2 fun a g6 g7 hx => ?_).trans (hI.ids k id (by omega) h2 h3)
       have hck := ctl_cells P h2
       rcases g2 a hx with g | g | ⟨x, hx, g⟩
-      · obtain ⟨g8, g9, _⟩ := word_cell h hj (.inr rfl) g; omega
+      · obtain ⟨g8, g9, _⟩ := word_cell hj (.inr rfl) g; omega
       · exact h.cells j hj a (by omega) (by omega) (.inr g)
       · obtain ⟨i, _, g8, g9⟩ := hL x hx
         exact h.cells i g8 a (by omega) (by omega) (.inr (g9 ▸ g))
@@ -347,7 +345,7 @@ theorem finish_step (T : Threads A M gl (startName P.name) e) (hF : Threaded M P
     rw [hsplit, hSj] at hlive
     obtain ⟨m', g1, g2, g3, g4, g5⟩ := join_ok T (hF.names _ (.inr (.inr (.inl rfl)))) hF.join hF.join_ext
       (h.cell hI.same.1 hj) (hI.ids j id (Nat.le_refl _) hj hSj) hlive (fun a ha x hx => by
-        obtain ⟨_, _, g6, g7⟩ := word_cell h hj (.inr rfl) ha
+        obtain ⟨_, _, g6, g7⟩ := word_cell hj (.inr rfl) ha
         rcases List.mem_cons.mp hx with rfl | hx
         · exact h.cells j hj a g6 g7
         · obtain ⟨k, _, g8, g9⟩ := hL x hx; rw [g9]; exact h.cells k g8 a g6 g7)
@@ -359,19 +357,13 @@ theorem finish_step (T : Threads A M gl (startName P.name) e) (hF : Threaded M P
     have hlive := hI.live
     rw [hsplit, hSj] at hlive
     have hlive : T.Live st.mem (running J S (j + 1) (W - (j + 1))) := hlive
-    obtain ⟨m', g1, g2⟩ := h.works j hj st.mem hI.same.1 fun a ha => h.reads hI.same hj ha
+    obtain ⟨m', g1, g0, g2⟩ := h.works j hj st.mem (h.wf.same hI.same.1) (.same hI.same.1) fun a ha => h.reads hI.same hj ha
     refine ⟨{ st with mem := m' }, Steps.call hargs (finish_self hnf hF.finish hs0
       fun s dst e1 e2 => g2 _ s dst e1 (e2.trans hI.gl)), next m' (J j).own ⟨g1.allocs, g1.other⟩
-      (fun a ha => .inr (.inl ha)) (fun r hr => A.room_cells hr g1.allocs g1.next) ?_ g1.own⟩
-    refine T.keep hlive g1.allocs fun x hx a ha => ?_
-    obtain ⟨k, g3, g4, g5⟩ := hL x hx
-    rw [g5] at ha
-    have hin : ∃ b ∈ m.allocs, In a b := by
-      rcases ha with ha | ha
-      · exact (h.inside k g4).reads a ha
-      · obtain ⟨b, hb, h1, _⟩ := (h.inside k g4).own a ha; exact ⟨b, hb, h1⟩
-    obtain ⟨b, hb, hin⟩ := hin
-    exact g1.other b (hI.same.1 ▸ hb) a hin fun ho => (h.apart j k hj g4 (by omega) a).1 ho ha
+      (fun a ha => .inr (.inl ha)) (fun r hr => A.room_cells hr g1.allocs g0) ?_ g1.own⟩
+    exact T.work (J := J j) (h.wf.same hI.same.1).heap hlive
+      (((h.works j hj).move h.wf hI.same.1 fun a ha => h.reads hI.same hj ha).runs) ((h.inside j hj).keep (.same hI.same.1))
+      (fun x hx => by obtain ⟨k, g3, g4, g5⟩ := hL x hx; rw [g5]; exact h.apart j k hj g4 (by omega)) g1 g2
 
 /-- **All chunks run**, in threads or in the parent, and all are done. -/
 theorem phases (T : Threads A M gl (startName P.name) e) (he : gl.lookup (startName P.name) = some e)
@@ -380,14 +372,14 @@ theorem phases (T : Threads A M gl (startName P.name) e) (he : gl.lookup (startN
     ∃ st', Steps M A.oracle st0 ((List.range W).flatMap (P.spawnCode ctl W n) ++
         (List.range W).flatMap (P.finishCode n)) st' ∧
       Frame n st0 st' ∧ st'.globals = gl ∧ SameBut (Free W c J) m st'.mem ∧
-      (∀ r, A.Room r m → A.Room r st'.mem) ∧
+      (∀ r, A.Room (r + W * T.cost) m → A.Room r st'.mem) ∧
       ∀ k, k < W → ∀ a, (J k).own a → st'.mem.readByte a = (J k).fin a := by
   obtain ⟨st1, h1, S, s, h2⟩ := steps_range (M := M) (O := A.oracle) (code := P.spawnCode ctl W n) (W := W)
     (I := fun j st => ∃ S s, Spawned T W c n J m st0 S s j st)
     (fun k st hk ⟨S, s, hI⟩ => by
       obtain ⟨st', S', s', g1, g2⟩ := spawn_step T he hF h hop hctl hk hI
       exact ⟨st', g1, S', s', g2⟩)
-    ⟨fun _ => none, fun _ => 1, .refl _ _, hg, hm ▸ .refl _ _, fun r hr => hm ▸ hr, T.none _,
+    ⟨fun _ => none, fun _ => 1, .refl _ _, hg, hm ▸ .refl _ _, fun r hr => by rw [Nat.zero_mul] at hr; exact hm ▸ hr, T.none _,
       fun k hk => by omega, fun k hk => by omega, fun k _ hk => by omega⟩
   obtain ⟨st2, h3, h4⟩ := steps_range (M := M) (O := A.oracle) (code := P.finishCode n) (W := W)
     (I := fun j st => Finished T W c n J m st1 S j st)

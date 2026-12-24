@@ -131,6 +131,29 @@ theorem step_storeT (rc : RunCall) (st : ExecState) (t : LLVMType) {p e : Operan
 def Within (m : ByteMem) (p n : Nat) : Prop :=
   ∃ k ∈ m.allocs, k.writable = true ∧ k.base ≤ p ∧ p + n ≤ k.base + k.size
 
+/-- An area of a live block that need not be writable. -/
+def Readable (m : ByteMem) (p n : Nat) : Prop := ∃ k ∈ m.allocs, k.base ≤ p ∧ p + n ≤ k.base + k.size
+
+theorem Within.area {m : ByteMem} {p n : Nat} (h : Within m p n) : Readable m p n := by
+  obtain ⟨k, hk, _, h⟩ := h; exact ⟨k, hk, h⟩
+
+theorem Readable.sub {m : ByteMem} {p n q l : Nat} (h : Readable m p n) (h1 : p ≤ q)
+    (h2 : q + l ≤ p + n) : Readable m q l := by
+  obtain ⟨k, hk, h3, h4⟩ := h
+  exact ⟨k, hk, by omega, by omega⟩
+
+theorem Readable.lt {m : ByteMem} (hm : WF m) {p n : Nat} (h : Readable m p n) : p + n ≤ 2 ^ 64 := by
+  obtain ⟨k, hk, h3, h4⟩ := h
+  have := (hm.sane k hk).2.2
+  omega
+
+theorem Readable.access {m : ByteMem} (hm : WF m) {p n : Nat} (h : Readable m p n) (hn : 0 < n) :
+    accessCheck m (BitVec.ofNat 64 p) n 1 false = none := by
+  have h64 := h.lt hm
+  obtain ⟨k, hk, h3, h4⟩ := h
+  have e : (BitVec.ofNat 64 p).toNat = p := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  exact access_ok hm hk hn (by omega) (by omega) false fun h => nomatch h
+
 theorem Within.sub {m : ByteMem} {p n q l : Nat} (h : Within m p n) (h1 : p ≤ q)
     (h2 : q + l ≤ p + n) : Within m q l := by
   obtain ⟨k, hk, hw, h3, h4⟩ := h
@@ -161,7 +184,7 @@ theorem gep_k64 (rc : RunCall) (st : ExecState) (d : Nat) {p : Operand} {b o : N
 
 theorem getArgs_ok {p : Operand} {b : Nat} {ts : List LLVMType} {vs : List LLVMVal}
     (hf : Fits ts vs) : ∀ {a n : Nat} {st : ExecState}, WF st.mem → Op n p →
-    evalOperand st p = .ptr (BitVec.ofNat 64 b) → Within st.mem (b + a) (slot64 * ts.length) →
+    evalOperand st p = .ptr (BitVec.ofNat 64 b) → Readable st.mem (b + a) (slot64 * ts.length) →
     a + slot64 * ts.length < 2 ^ 63 → Slots st.mem (b + a) ts vs →
     ∃ st', (∀ rc, execInstrsBy rc st (getArgs p a n ts) = .inr st') ∧ Frame n st st' ∧
       st'.mem = st.mem ∧ st'.globals = st.globals ∧
@@ -185,7 +208,7 @@ theorem getArgs_ok {p : Operand} {b : Nat} {ts : List LLVMType} {vs : List LLVMV
     refine ⟨st', fun rc => ?_, f2.trans f (by omega), hm', hg, ?_⟩
     · simp only [getArgs, execInstrsBy, gep_k64 rc st n hp (show a < 2 ^ 63 by omega) (by omega)]
       have hl := step_loadT rc s1 (rn (n + 1)) t (p := reg n) (eval_reg_bind _ _ _)
-        ((hw.sub (Nat.le_refl _) (l := t.byteSize) (by omega)).access hm h1.1 false)
+        ((hw.sub (Nat.le_refl _) (l := t.byteSize) (by omega)).access hm h1.1)
       simp only [s1, bind_mem] at hl
       rw [hl]
       exact e rc

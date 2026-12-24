@@ -11,15 +11,13 @@ namespace LeanNative.Replace
 inductive Ty where
   | u64
   | arr64
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 inductive Op where
   | add | sub | mul | div | mod | and | or | xor
-  deriving DecidableEq, Repr
 
 inductive Cmp where
   | eq | lt | le
-  deriving DecidableEq, Repr
 
 /-- Word expressions. `param i` and the array index in `size`/`read` count all parameters from 0. -/
 inductive Exp where
@@ -31,7 +29,6 @@ inductive Exp where
   | ite (c : Cmp) (a b t e : Exp)
   | size (arr : Nat)
   | read (arr : Nat) (i : Exp)
-  deriving DecidableEq, Repr
 
 /-- `acc := init; for idx in [0, count) do acc := step; return result`.
 `count` and `init` see only parameters, `step` sees everything, `result` sees parameters and `acc`. -/
@@ -41,7 +38,6 @@ structure K where
   init : Exp
   step : Exp
   result : Exp
-  deriving DecidableEq, Repr
 
 @[reducible] def Ty.Interp : Ty → Type
   | .u64 => UInt64

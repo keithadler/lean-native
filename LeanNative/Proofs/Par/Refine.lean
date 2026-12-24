@@ -1,5 +1,5 @@
-import LeanNative.Roadmap.Par.ParCheck
-import LeanNative.Roadmap.Par.Rename2
+import LeanNative.Proofs.Par.ParCheck
+import LeanNative.Proofs.Par.Rename2
 import LeanNative.Proofs.Passes.HeapRenameObs
 /-! # P1: the module with threads refines the module without
 
@@ -435,4 +435,3 @@ theorem installPar_observes {m m' : Module} {f e W minN} (hi : installPar m f e 
     (envRel_init he) nofun (by simp [RJpsRel])).mono fun _ _ q => lift_obsClosed hQ hr q
 
 end ThreadRules
-#print axioms ThreadRules.installPar_observes

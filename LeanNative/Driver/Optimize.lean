@@ -154,13 +154,6 @@ def selectCertCandidates (gate : BenchGateDecision)
     List (Decl × Decl × FastCheckResult String) :=
   if gate.passed then checkedTriples.filter fun (dRef, dOpt, fc) => coneCertEligible dRef dOpt fc else []
 
-private def escJson (s : String) : String :=
-  s.foldl (init := "") fun acc c =>
-    if c == '"' then acc ++ "\\\""
-    else if c == '\\' then acc ++ "\\\\"
-    else if c == '\n' then acc ++ "\\n"
-    else acc.push c
-
 def medianNat (xs : List Nat) : Nat :=
   if xs.isEmpty then 0
   else

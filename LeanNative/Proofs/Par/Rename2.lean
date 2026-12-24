@@ -1,7 +1,7 @@
 import LeanNative.Proofs.Passes.OmniEvalRename
 /-! `omniEval_rename` between two programs with the same declarations. The proof is the one of
-`omniEval_rename`; only the hypothesis on external calls names two programs. In the product it
-replaces that theorem, which is the case `prog = prog'`. -/
+`omniEval_rename`; only the hypothesis on external calls names two programs; `omniEval_rename` is the case
+`prog = prog'`. -/
 namespace LeanNative.Proofs.Passes.HeapRename
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Semantics
 

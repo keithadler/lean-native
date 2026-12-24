@@ -179,7 +179,7 @@ theorem bestRun32_correct {A : Allocator} {M : LLVMModule} {W : Nat} {e : BitVec
     (h : a.size ≤ 2 ^ 30) {q : BitVec 64}
     (hl : Lent st.mem [.bytes (slots32 a)]
       [.ptr (p + 24), .bits .i64 (BitVec.ofNat 64 (slots32 a).size)] q 32)
-    (hr : A.Room (allocCost (bestRun32P.ctlSize W)) st.mem) :
+    (hr : A.Room (W * T.cost + allocCost (bestRun32P.ctlSize W)) st.mem) :
     ∃ F m', Fills st.mem (.buf (enc (Sm.fold (elt a) (List.range a.size)).words)) q 32 m' ∧
       ∀ f, F ≤ f → ∀ dst, runCallWith M f st (some dst) .ccc ptrTy bestRun32P.name
         [.ptr (p + 24), .bits .i64 (BitVec.ofNat 64 (slots32 a).size), .ptr q, .bits .i64 32] A.oracle =
@@ -229,13 +229,13 @@ theorem intsMem_room {r : Nat} (h : r < 2 ^ 63) : BumpRoom r intsMem :=
     · obtain rfl := List.mem_singleton.mp h
       decide, by show max 8232 4096 + r < _; omega⟩
 
-/-- Every premise of `bestRun32_correct` is met: three threads, all patterns of refused and late ones. -/
-theorem fiveInts_threads (refuse : BitVec 64 → ByteMem → Bool) (late : BitVec 64 → Bool) :
+/-- Every premise of `bestRun32_correct` is met: three threads, whichever are refused and however the others interleave. -/
+theorem fiveInts_threads (refuse : BitVec 64 → ByteMem → Bool) (mix : BitVec 64 → ByteMem → Nat → MemByte → MemByte) :
     ∃ F m', Fills intsMem (.buf (enc (Sm.fold (elt fiveInts) (List.range fiveInts.size)).words)) 8200 32 m' ∧
       ∀ f, F ≤ f → ∀ dst, runCallWith (bestRun32P.parModule 3) f
         { mem := intsMem, globals := startAt bestRun32P } (some dst) .ccc ptrTy bestRun32P.name
         [.ptr (4096 + 24), .bits .i64 (BitVec.ofNat 64 (slots32 fiveInts).size), .ptr 8200, .bits .i64 32]
-        (sys bestRun32P 3 refuse late).oracle =
+        (sys bestRun32P 3 refuse mix).oracle =
           .inr (bindReg { mem := m', globals := startAt bestRun32P } dst (.ptr 8200)) :=
   bestRun32_correct (Par.ok_linked (by decide +kernel)) { mem := intsMem, globals := startAt bestRun32P }
     schedThreads (by simp [startAt]) sys_heap
@@ -245,7 +245,7 @@ theorem fiveInts_threads (refuse : BitVec 64 → ByteMem → Bool) (late : BitVe
       have h : q ∈ [4096#64 + 24] := by
         simp only [inputPtrs, ite_eq_right e] at h; exact h
       obtain rfl := List.mem_singleton.mp h
-      unfold In; decide⟩) (intsMem_room (by decide +kernel))
+      unfold In; decide⟩) (intsMem_room (by show _ * 0 + _ < _; decide +kernel))
 
 /-- Its value: sum 6, best prefix 7, best suffix `2^31 + 1`, best run `3 + (2^31 - 1)`. -/
 theorem fiveInts_value : Sm.fold (elt fiveInts) (List.range fiveInts.size) =
