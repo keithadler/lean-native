@@ -129,3 +129,5 @@ lean_lib «Wave3DogfoodTests» where
 lean_exe «lean-native» where
   root := `LeanNative.Driver.Main
   supportInterpreter := true
+  -- imported by the driver when it runs (`Driver/Wrapped.lean`), not linked
+  needs := #[`+LeanNative.Roadmap.Loop.WrapUser]

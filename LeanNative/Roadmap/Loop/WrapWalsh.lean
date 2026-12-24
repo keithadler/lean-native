@@ -16,29 +16,12 @@ open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 open LeanNative.LoopABI (Ptr offset Object accepts accepts_iff plain)
 open LeanNative.Loop.Walsh (slots size_slots)
 
-/-- The number of elements of an array argument, from its size in bytes. -/
-def lenE (j : Nat) : Exp .i64 := .bin .lshr (.var j) (.lit 3)
-
-/-- The array has a power of two of elements, less than `2^32`. -/
-def powerE (n : Exp .i64) : Exp .i1 :=
-  .bin .and_ (.cmp .eq (.bin .and_ n (.bin .sub n (.lit 1))) (.lit 0))
-    (.bin .and_ (.cmp .ult n (.lit (BitVec.ofNat 64 (2 ^ 32)))) (.cmp .ne n (.lit 0)))
-
 theorem powerE_eval (n : Exp .i64) (env : Env) : truth ((powerE n).eval env) = accepts (n.eval env) := by
   simp only [powerE, truth_andE]
   have h : ∀ x : BitVec 64, (truth (BitVec.ofBool ((x &&& (x - 1)) == 0)) &&
       (truth (BitVec.ofBool (x.ult (BitVec.ofNat 64 (2 ^ 32)))) && truth (BitVec.ofBool (x != 0)))) =
         accepts x := fun x => by simp only [truth_ofBool]; rfl
   exact h (n.eval env)
-
-/-- The wrapper for a function on `Array UInt32`. -/
-def walshDesc (name old : String) (owned : Bool) : Desc where
-  name := name
-  old := old
-  kernel := plain.name
-  params := [.words owned]
-  guard := powerE (lenE 0)
-  ret := .words (.var 0)
 
 theorem walsh_wraps (name old : String) (o : Bool) : (walshDesc name old o).Wraps plain :=
   ⟨rfl, rfl, by decide, rfl⟩
@@ -97,12 +80,12 @@ If `a` has a power of two of elements, less than `2^32`, the call returns a new 
 `walshHadamard a`; an owned argument is given back, all else is as before. In all other cases the call is
 the call of the original function. `R`, `href` and `hr` are about the runtime: what its functions do, that
 the caller holds a reference to an owned argument, and that there is memory. -/
-theorem walsh_correct {A : Allocator} (R : Runtime A) {name old : String} {owned : Bool}
-    (hf : (walshDesc name old owned).fresh (lowerModule plain) = true) (st : ExecState) (hm : WF st.mem)
+theorem walsh_placed {A : Allocator} (R : Runtime A) {name old : String} {owned : Bool}
+    {M : LLVMModule}
+    (hf : (walshDesc name old owned).placed plain M = true) (st : ExecState) (hm : WF st.mem)
     {p : Ptr} {a : Array UInt32} (ho : Object st.mem p 8 a.size (slots a)) {rest : List Ptr}
     (href : R.refs.Refs st.mem ((if owned then [p] else []) ++ rest))
     (hr : a.size < 2 ^ 32 → A.Room (4 * a.size + 32 + allocCost (24 + 8 * a.size)) st.mem) :
-    let M := wrapInto (walshDesc name old owned) (lowerModule plain)
     let out := _root_.Walsh.walshHadamard a
     ((a.size < 2 ^ 32 ∧ ∃ k, a.size = 2 ^ k) → ∃ q m', New st.mem m' q 8 246 0 out.size (slots out) ∧
       Kept st.mem m' (if owned then [p] else []) rest ∧ R.refs.Refs m' rest ∧ WF m' ∧
@@ -111,14 +94,15 @@ theorem walsh_correct {A : Allocator} (R : Runtime A) {name old : String} {owned
     (¬ (a.size < 2 ^ 32 ∧ ∃ k, a.size = 2 ^ k) → ∀ f dst,
       runCallWith M (f + 2) st (some dst) .ccc ptrTy name [.ptr p] A.oracle =
         runCallWith M (f + 1) st (some dst) .ccc ptrTy old [.ptr p] A.oracle) := by
-  intro M out
+  intro out
   have hrep : ObjRep st.mem (walshDesc name old owned).params [.bytes (slots a)] [.ptr p] :=
     .words owned a p ho .nil
   have hs := hrep.lt hm _ (List.mem_singleton.mpr rfl)
   have hown : ownedPtrs (walshDesc name old owned).params [.ptr p] = if owned then [p] else [] := by
     cases owned <;> rfl
   have hit := walsh_hit name old owned hs
-  have hD := wrapped_correct R hf (walsh_wraps name old owned) st hm hrep (walsh_safe name old owned hs)
+  obtain ⟨hL, hM⟩ := Desc.placed_links hf
+  have hD := wrap_correct R hL (walsh_wraps name old owned) hM st hm hrep (walsh_safe name old owned hs)
     (rest := rest) (by rw [hown]; exact href) (fun h => by
       have h1 := (hit.mp h).1
       have : (walshDesc name old owned).cost [.bytes (slots a)] = allocCost (24 + 8 * a.size) := by
@@ -139,5 +123,26 @@ theorem walsh_correct {A : Allocator} (R : Runtime A) {name old : String} {owned
     exact ⟨q, m', g, h3⟩
   · intro hc
     exact h2 (by rw [Bool.eq_false_iff]; exact fun h => hc (hit.mp h))
+
+/-- `walsh_placed` for the module of the kernel and the wrapper alone. The argument is an object for `a`.
+If `a` has a power of two of elements, less than `2^32`, the call returns a new object for
+`walshHadamard a`; an owned argument is given back, all else is as before. In all other cases the call is
+the call of the original function. `R`, `href` and `hr` are about the runtime: what its functions do, that
+the caller holds a reference to an owned argument, and that there is memory. -/
+theorem walsh_correct {A : Allocator} (R : Runtime A) {name old : String} {owned : Bool}
+    (hf : (walshDesc name old owned).fresh (lowerModule plain) = true) (st : ExecState) (hm : WF st.mem)
+    {p : Ptr} {a : Array UInt32} (ho : Object st.mem p 8 a.size (slots a)) {rest : List Ptr}
+    (href : R.refs.Refs st.mem ((if owned then [p] else []) ++ rest))
+    (hr : a.size < 2 ^ 32 → A.Room (4 * a.size + 32 + allocCost (24 + 8 * a.size)) st.mem) :
+    let M := wrapInto (walshDesc name old owned) (lowerModule plain)
+    let out := _root_.Walsh.walshHadamard a
+    ((a.size < 2 ^ 32 ∧ ∃ k, a.size = 2 ^ k) → ∃ q m', New st.mem m' q 8 246 0 out.size (slots out) ∧
+      Kept st.mem m' (if owned then [p] else []) rest ∧ R.refs.Refs m' rest ∧ WF m' ∧
+      ∃ F, ∀ f, F ≤ f → ∀ dst, runCallWith M f st (some dst) .ccc ptrTy name [.ptr p] A.oracle =
+        .inr (bindReg { st with mem := m' } dst (.ptr q))) ∧
+    (¬ (a.size < 2 ^ 32 ∧ ∃ k, a.size = 2 ^ k) → ∀ f dst,
+      runCallWith M (f + 2) st (some dst) .ccc ptrTy name [.ptr p] A.oracle =
+        runCallWith M (f + 1) st (some dst) .ccc ptrTy old [.ptr p] A.oracle) :=
+  walsh_placed R (Desc.placed_wrapInto (walsh_wraps name old owned).check hf) st hm ho href hr
 
 end LeanNative.Loop

@@ -732,19 +732,40 @@ private def unusedSym (used : List String) (base : String) : String := Id.run do
     if !used.contains s then return s
   return base
 
-def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan) (stockC : String) : Option String := do
+/-- The module with the kernels of `plans`, as text, and what was done with the plans that have a proved wrapper
+(`Wrapped.lean`): `wrap d` if all checks pass, otherwise the original function. If the module as a whole fails a
+check, it is emitted without these plans. -/
+partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan) (stockC : String) :
+    Option (String × List String) := do
   let ll ← lowerModuleChecked m arch
   let stockNames := (stockC.splitOn "\n").filterMap extractExportedDefSym?
   let mut used := stockNames ++ ll.fns.map (·.name) ++ ll.externs.map (·.name) ++ ll.globals.map (·.name)
   let mut programs := []
   let mut wrappers := []
   let mut fns := ll.fns
-  for (sym,k) in plans do
+  let mut placed := []
+  let mut notes := []
+  for (sym,k) in plans.filter (Wrapped.isProved ·.2) ++ plans.filter (!Wrapped.isProved ·.2) do
     let d ← m.decls.find? (·.name == sym)
     let fn ← ll.fns.find? (·.name == sym)
     let owned := fn.params.getLast!.ty == .ptr 0 && !d.params.getLast!.borrow
     if k.abi == .stream then guard ((d.params.take 2).all (·.borrow))
     let old := unusedSym used ("e2_fallback_" ++ sym)
+    if let some q := Wrapped.proved? k then
+      let shared := programs.any fun p : Loop.K => Loop.lower p == Loop.lower q.kernel
+      let next := if shared then [] else [q.kernel]
+      let others := { ll with fns := (next ++ programs).map Loop.lower ++ wrappers ++ fns.filter (·.name != sym) }
+      match if !shared && used.contains q.kernel.name then .error "kernel name taken"
+          else Wrapped.wrapper? q fn old owned others with
+      | .error why => notes := s!"{sym}: original function kept, {why}" :: notes
+      | .ok w =>
+        used := old :: (next.map (·.name) ++ used)
+        programs := next ++ programs
+        wrappers := Loop.wrap w :: wrappers
+        placed := (w, q.kernel) :: placed
+        fns := fns.map fun f => if f.name == sym then { f with name := old } else f
+        notes := s!"{sym}: wrap d around {q.kernel.name}, original {old}; passed Desc.fresh, ssaCheck, Desc.placed, printer round trip" :: notes
+      continue
     -- walsh_machine specifies the exact function name as well as its body.
     let fixed := k.abi == .slots
     let shared := fixed && programs.any (fun p : Loop.K => Loop.lower p == Loop.lower k.kernel)
@@ -762,12 +783,16 @@ def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan
   let kernels := programs.map Loop.lower
   let added := LoopABI.deps.filter fun e => !ll.externs.any (·.name == e.name) && (wrappers ++ kernels).any fun f => f.blocks.any fun b =>
     b.body.any fun ins => match ins with | .call _ _ name .. => name == e.name | _ => false
-  let out ← Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
+  let some out := (Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
     externs := ll.externs ++ added
-    fns := kernels ++ wrappers ++ fns }
+    fns := kernels ++ wrappers ++ fns }).filter fun out => placed.all fun (w, k) => w.placed k out
+    | do
+      guard (!placed.isEmpty)
+      let (txt, _) ← emitPlan m arch (plans.filter (!Wrapped.isProved ·.2)) stockC
+      return (txt, ["all original functions kept, Desc.placed or printer round trip"])
   guard (kernels.all fun f => out.fns.find? (·.name == f.name) == some f)
   guard (!out.fns.any fun f => f.name == "calloc" || f.name == "free")
-  return Backend.LLVMAst.PP.ppModule out
+  return (Backend.LLVMAst.PP.ppModule out, notes)
 
 /-- The `ingest-check` CLI gate: ingest `filePath` (or `--from-olean <modName>`, choosing the input
     through `withIngestInput` exactly as `classifyAndEmitSource` does) and run

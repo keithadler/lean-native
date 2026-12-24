@@ -1,5 +1,6 @@
 import Lean
 import LeanNative.Driver.KRules
+import LeanNative.Driver.Wrapped
 
 namespace LeanNative.Algorithm
 open Lean
@@ -279,6 +280,9 @@ def plans (base env : Environment) : IO (List Plan) := do
           IO.eprintln s!"[E2-skip] {n}: different map/bias requires the same fixed walshK symbol"
           continue
     IO.eprintln s!"[E2] {r.tag} {n}"
+    -- The match is a proposal. Where the wrapper is proved, the kernel decides.
+    if let some q := Wrapped.proved? r.kernel then
+      unless ← Wrapped.certified env q n (n.mangle "l_") do continue
     hits := (n.mangle "l_", r.kernel) :: hits
   return hits
 

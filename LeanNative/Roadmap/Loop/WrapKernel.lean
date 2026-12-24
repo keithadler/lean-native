@@ -1,4 +1,5 @@
 import LeanNative.Roadmap.Loop.WrapFast
+import LeanNative.Roadmap.Loop.WrapDesc
 
 /-!
 # The wrapper around the code of a `K`
@@ -113,22 +114,6 @@ theorem wrap_correct {A : Allocator} (R : Runtime A) {d : Desc} {k : K} {M : LLV
 
 /-! ## The module with the wrapper -/
 
-/-- Names that a wrapper may not have. -/
-def wrapTaken : List String :=
-  reserved ++ ["pthread_create", "pthread_join", "abort", mkArray, mkBytes, decRef]
-
-/-- The words of the Lean function have the width of a register, so its call needs no extension
-attributes. -/
-def Desc.wide (d : Desc) : Bool :=
-  (d.params.all fun | .word w to => (w == .i32 || w == .i64) && to != .i1 | _ => true) &&
-  match d.ret with | .word w => w == .i32 || w == .i64 | _ => true
-
-/-- All that is asked of the names: the wrapper is new in `M`, the runtime and the original function are
-external. -/
-def Desc.fresh (d : Desc) (M : LLVMModule) : Bool :=
-  d.wide && !wrapTaken.contains d.name && !reserved.contains d.old && d.old != d.name &&
-  M.fns.all fun f => ![d.name, d.old, mkArray, mkBytes, decRef].contains f.name
-
 theorem wrapInto_some {d : Desc} {M : LLVMModule} {g : String} {f : LLVMFn}
     (h : M.fns.find? (fun f => f.name == g) = some f) :
     (wrapInto d M).fns.find? (fun f => f.name == g) = some f := by
@@ -171,6 +156,24 @@ theorem wrapInto_hosts {d : Desc} {M : LLVMModule} {k : K} (h : d.fresh M = true
     Hosts (wrapInto d M) k :=
   ⟨wrapInto_some hM.self, wrapInto_none (by decide) (d.fresh_name h) hM.calloc,
     wrapInto_none (by decide) (d.fresh_name h) hM.free⟩
+
+/-- The check of a finished module gives the links. -/
+theorem Desc.placed_links {d : Desc} {k : K} {M : LLVMModule} (h : d.placed k M = true) :
+    d.Linked M ∧ Hosts M k := by
+  simp only [Desc.placed, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_cons, List.all_nil,
+    Option.isNone_iff_eq_none, and_true] at h
+  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5, h6, h7, h8, h9⟩ := h
+  exact ⟨⟨h1, h3, h4, by rintro g (rfl | rfl | rfl) <;> assumption⟩, h2, h5, h6⟩
+
+/-- The premise can hold: the module of the kernel and the wrapper passes the check. -/
+theorem Desc.placed_wrapInto {d : Desc} {k : K} (hc : k.check = true) (h : d.fresh (lowerModule k) = true) :
+    d.placed k (wrapInto d (lowerModule k)) = true := by
+  have hL := wrapInto_linked h
+  have hM := wrapInto_hosts h (lowerModule_hosts hc)
+  simp only [Desc.placed, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_cons, List.all_nil,
+    Option.isNone_iff_eq_none, and_true]
+  exact ⟨⟨⟨⟨hL.self, hM.self⟩, hL.name⟩, hL.old⟩, hM.calloc, hM.free, hL.ext _ (.inl rfl),
+    hL.ext _ (.inr (.inl rfl)), hL.ext _ (.inr (.inr rfl))⟩
 
 /-- **The module of `lower k` and its wrapper.** The links are checked by `Desc.fresh`. -/
 theorem wrapped_correct {A : Allocator} (R : Runtime A) {d : Desc} {k : K}

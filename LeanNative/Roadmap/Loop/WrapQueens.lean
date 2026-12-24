@@ -17,17 +17,6 @@ open LeanNative.LoopABI (Ptr offset Object)
 open LeanNative.Queens (place queens_denote)
 open LeanNative.KRules (placements)
 
-/-- The wrapper for a function `UInt32 → UInt64`, for arguments up to `top`. -/
-def countDesc (name old kernel : String) (top : Nat) : Desc where
-  name := name
-  old := old
-  kernel := kernel
-  params := [.word .i32 .i64]
-  guard := .cmp .ule (.var (w := .i64) 0) (.lit (BitVec.ofNat 64 top))
-  ret := .word .i64
-
-abbrev queensDesc (name old : String) : Desc := countDesc name old (placements 1 1).name 32
-
 theorem queens_wraps (name old : String) : (queensDesc name old).Wraps (placements 1 1) :=
   ⟨rfl, rfl, by decide +kernel, _, rfl⟩
 
@@ -60,11 +49,10 @@ theorem word_arg (n : UInt32) : n.toBitVec.setWidth 64 = BitVec.ofNat 64 n.toNat
 /-- **From `fun n => place n n.toNat []` to the called function.** For at most 32 rows the call returns
 the number that the Lean function returns, for more it is the call of the original function. All live
 blocks stay as they are. -/
-theorem queens_correct {A : Allocator} (R : Runtime A) {name old : String}
-    (hf : (queensDesc name old).fresh (lowerModule (placements 1 1)) = true) (st : ExecState)
+theorem queens_placed {A : Allocator} (R : Runtime A) {name old : String}
+    {M : LLVMModule} (hf : (queensDesc name old).placed (placements 1 1) M = true) (st : ExecState)
     (hm : WF st.mem) (n : UInt32) {rest : List Ptr} (href : R.refs.Refs st.mem rest)
     (hr : A.Room (allocCost 1024) st.mem) :
-    let M := wrapInto (queensDesc name old) (lowerModule (placements 1 1))
     (n.toNat ≤ 32 → ∃ m', Kept st.mem m' [] rest ∧ R.refs.Refs m' rest ∧ WF m' ∧
       ∃ F, ∀ f, F ≤ f → ∀ dst,
         runCallWith M f st (some dst) .ccc (.int .i64) name [.bits .i32 n.toBitVec] A.oracle =
@@ -72,12 +60,12 @@ theorem queens_correct {A : Allocator} (R : Runtime A) {name old : String}
     (¬ n.toNat ≤ 32 → ∀ f dst,
       runCallWith M (f + 2) st (some dst) .ccc (.int .i64) name [.bits .i32 n.toBitVec] A.oracle =
         runCallWith M (f + 1) st (some dst) .ccc (.int .i64) old [.bits .i32 n.toBitVec] A.oracle) := by
-  intro M
   have hrep : ObjRep st.mem (queensDesc name old).params [.word .i64 (BitVec.ofNat 64 n.toNat)]
       [.bits .i32 n.toBitVec] := word_arg n ▸ ObjRep.word .i32 .i64 n.toBitVec .nil
   have hit := count_hit name old (placements 1 1).name (top := 32) (by decide) (BitVec.ofNat 64 n.toNat)
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := n.toNat_lt; omega)] at hit
-  obtain ⟨h1, h2⟩ := wrapped_correct R hf (queens_wraps name old) st hm hrep (need := allocCost 1024)
+  obtain ⟨hL, hM⟩ := Desc.placed_links hf
+  obtain ⟨h1, h2⟩ := wrap_correct R hL (queens_wraps name old) hM st hm hrep (need := allocCost 1024)
     (fun h => ⟨(queens_denote n (of_decide_eq_true (hit.symm.trans h))).1, queens_used _, trivial⟩)
     (rest := rest) href fun _ => hr
   constructor
@@ -92,5 +80,22 @@ theorem queens_correct {A : Allocator} (R : Runtime A) {name old : String}
     exact ⟨m', h3⟩
   · intro hc
     exact h2 (hit.trans (decide_eq_false hc))
+
+/-- `queens_placed` for the module of the kernel and the wrapper alone. For at most 32 rows the call returns
+the number that the Lean function returns, for more it is the call of the original function. All live
+blocks stay as they are. -/
+theorem queens_correct {A : Allocator} (R : Runtime A) {name old : String}
+    (hf : (queensDesc name old).fresh (lowerModule (placements 1 1)) = true) (st : ExecState)
+    (hm : WF st.mem) (n : UInt32) {rest : List Ptr} (href : R.refs.Refs st.mem rest)
+    (hr : A.Room (allocCost 1024) st.mem) :
+    let M := wrapInto (queensDesc name old) (lowerModule (placements 1 1))
+    (n.toNat ≤ 32 → ∃ m', Kept st.mem m' [] rest ∧ R.refs.Refs m' rest ∧ WF m' ∧
+      ∃ F, ∀ f, F ≤ f → ∀ dst,
+        runCallWith M f st (some dst) .ccc (.int .i64) name [.bits .i32 n.toBitVec] A.oracle =
+          .inr (bindReg { st with mem := m' } dst (.bits .i64 (place n n.toNat []).toBitVec))) ∧
+    (¬ n.toNat ≤ 32 → ∀ f dst,
+      runCallWith M (f + 2) st (some dst) .ccc (.int .i64) name [.bits .i32 n.toBitVec] A.oracle =
+        runCallWith M (f + 1) st (some dst) .ccc (.int .i64) old [.bits .i32 n.toBitVec] A.oracle) :=
+  queens_placed R (Desc.placed_wrapInto (queens_wraps name old).check hf) st hm n href hr
 
 end LeanNative.Loop
