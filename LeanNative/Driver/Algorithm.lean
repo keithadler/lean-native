@@ -148,7 +148,7 @@ private def crcRule (n : Name) (body : Expr) : Option Rule := do
   let pat := "def EByte (c : UInt32) (b : UInt8) : UInt32 :=
   Nat.fold 8 (fun _ _ c => if c &&& 1 == 1 then (c >>> 1) ^^^ 0x82f63b78 else c >>> 1) (c ^^^ b.toUInt32)
 def ERoot (a : ByteArray) : UInt32 := ~~~(a.size.fold (fun i h c => EByte c a[i]) 0xffffffff)\n"
-  return ⟨"carryless-fold",pat,[(`EByte,byte),(`ERoot,n)],{abi := .crc, kernel := CrcFold.kernel},[]⟩
+  return ⟨"carryless-fold",pat,[(`EByte,byte),(`ERoot,n)],{abi := .crc, kernel := CrcFold.tailKernel},[]⟩
 
 private def workers (p n : Name) := [(p,n),(p ++ `_f,n ++ `_f)]
 
@@ -377,6 +377,15 @@ def plans (base env : Environment) : IO (List Plan) := do
     -- The match is a proposal. Where the wrapper is proved, the kernel decides.
     if let some q := Wrapped.proved? r.kernel then
       unless ← Wrapped.certified env q n (n.mangle "l_") do continue
+      if r.kernel.abi == .crc then
+        -- Also certify public eta-expansions of the matched loop, each under its own name.
+        for (alias,_) in (Compiler.LCNF.impureExt.getState env).toList do
+          unless alias.getPrefix.isAnonymous && (declRangeExt.find? env alias).isSome do continue
+          let some e := value env alias | continue
+          let .lam _ _ (.app (.const target _) (.bvar 0)) _ := clean e | continue
+          unless target == n do continue
+          if ← Wrapped.certified env q alias (alias.mangle "l_") then
+            hits := (alias.mangle "l_",r.kernel) :: hits
     hits := (n.mangle "l_", r.kernel) :: hits
   return hits
 
