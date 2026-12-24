@@ -199,6 +199,26 @@ def leaf : List String := ["xor    %eax,%eax", "ret"]
     ["xor    %eax,%eax"], [] ].all fun w => stackOf callW w == (none, false)
 #guard stackOf ["call   201 <w+0x1>", "ret"] leaf == (none, false) && stackOf ["call   100 <s>", "ret"] leaf == (none, false)
 #guard !LeanNative.Driver.Par.threadStackOk "" "s" "w"
+-- below `rsp`: up to the red zone and not lower, and the constant has to be readable
+#guard [ "mov    %rax,-0x80(%rsp)", "mov    -0x8(%rsp,%rcx,8),%rax", "mov    %rax,(%rsp)", "vmovups %zmm0,0x40(%rsp)" ].all
+  fun i => stackOf callW [i, "ret"] == (some 152, true)
+#guard [ "mov    %rax,-0x81(%rsp)", "mov    %rax,-0x400(%rsp)", "addq   $0x1,-0x400(%rsp)", "mov    %rax,-0x100(%rsp,%rcx,8)",
+    "lea    -0x400(%rsp),%rax", "mov    %rax,foo(%rsp)", "mov    %rax,0xffffffffffffff00(%rsp)", "mov    %rax,-0x100(%esp)",
+    "xchg   %rax,(%rdi)" ].all fun i => stackOf callW [i] == (none, false) &&
+      (i.startsWith "xchg" || stackOf callW [i, "ret"] == (none, false))
+-- a jump behind the last instruction
+#guard stackOf callW ["je     202 <w+0x2>", "ret", "nop"] == (none, false)
+
+open LeanNative.Driver.Par (threadStackOk) in
+/-- The worker's text as given, below a readable start function. -/
+def rawOk (worker : String) : Bool :=
+  threadStackOk ("0000000000000100 <s>:\n     100:\tret\n\n0000000000000200 <w>:\n" ++ worker) "s" "w"
+
+#guard rawOk "     200:\tret\n\nDisassembly of section .fini:\n"
+-- a line that cannot be read refuses the function, also behind an empty line
+#guard [ "     200:\tnop\n     201: sub    $0x400,%rsp\n     208:\tret\n", "     200:\tnop\n     2x1:\tsub    $0x400,%rsp\n     208:\tret\n",
+    "     200:\tnop\n     201:\tsub:\t$0x400,%rsp\n     208:\tret\n", "     200:\tret\n\t...\n",
+    "     200:\tret\n\n     201:\tsub    $0x400,%rsp\n" ].all (!rawOk ·)
 
 /-! ## `markPar` -/
 

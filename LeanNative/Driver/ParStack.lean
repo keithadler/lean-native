@@ -6,7 +6,8 @@ function and the worker. It accepts few forms and refuses the rest; a refusal me
 Why the sum is a bound: an instruction that lowers `rsp` runs at most once per call if no jump from it or from
 below it goes back to it or above it. So one call uses at most the sum of all of them. The worker calls
 nothing, and the start function calls only the worker. Assumed: `objdump` shows what the processor runs, and the
-code writes no lower than the red zone allows. Signal handlers that run on the thread are not counted. -/
+code writes no lower than the red zone allows. The check sees a breach of the red zone only where the address is
+`rsp` plus a constant, not one through an index or another register. Signal handlers that run on the thread are not counted. -/
 namespace LeanNative.Driver.Par
 
 /-- One instruction: address, operation without prefixes, operands. -/
@@ -31,12 +32,19 @@ def asmLine? (line : String) : Option Asm := do
   let ws := ((t.splitOn " ").filter (!·.isEmpty)).dropWhile asmPrefixes.contains
   return ⟨addr, ws.headD "", " ".intercalate (ws.drop 1)⟩
 
-/-- The code of `s` in the output of `objdump`; it has to be there exactly once. -/
-def asmOf (dump s : String) : Option (List Asm) :=
+/-- What `objdump` prints between two functions. -/
+def gapLine (l : String) : Bool :=
+  l.isEmpty || l.startsWith "Disassembly of section " || (l.splitOn ":     file format ").length == 2
+
+/-- The code of `s` in the output of `objdump`; it has to be there exactly once. The code ends at the first line
+    printed between functions, and a line that cannot be read refuses all of it. -/
+def asmOf (dump s : String) : Option (List Asm) := do
   let ls := dump.splitOn "\n"
   let head (l : String) := l.endsWith s!" <{s}>:"
-  if (ls.filter head).length != 1 then none
-  else some (((ls.dropWhile (!head ·)).drop 1).takeWhile (!·.endsWith ">:") |>.filterMap asmLine?)
+  guard ((ls.filter head).length == 1)
+  let body := ((ls.dropWhile (!head ·)).drop 1).takeWhile (!·.endsWith ">:")
+  guard ((body.dropWhile (!gapLine ·)).all gapLine)
+  (body.takeWhile (!gapLine ·)).mapM asmLine?
 
 /-- The constant of `$0x…,%rsp`, as a signed number. -/
 def rspConst? (args : String) : Option Int := do
@@ -44,17 +52,30 @@ def rspConst? (args : String) : Option Int := do
   let n ← if c.startsWith "$0x" then hex? (c.drop 3).toString else none
   if n < 2 ^ 63 then some n else if n < 2 ^ 64 then some ((n : Int) - 2 ^ 64) else none
 
-/-- The stack pointer as an operand, and not as the base of an address. -/
+/-- The red zone: a function may write this far below `rsp` without lowering it. -/
+def redZone : Nat := 128
+
+/-- The stack pointer as an operand, and not as the base `(%rsp` of an address. -/
 def namesRsp (args : String) : Bool :=
   ["%rsp", "%esp", "%sp", "%spl"].any fun r =>
-    (args.splitOn r).length != (args.splitOn ("(" ++ r)).length
+    (args.splitOn r).length != (if r == "%rsp" then (args.splitOn "(%rsp").length else 1)
+
+/-- Every address with the base `rsp` has a constant that is readable and not below the red zone. -/
+def inRedZone (args : String) : Bool :=
+  ((args.splitOn "(%rsp").dropLast).all fun before =>
+    let c := (before.toList.reverse.takeWhile fun c => c.isAlphanum || c == '-').reverse
+    match c with
+    | [] => true
+    | '0' :: 'x' :: n => (hex? (String.ofList n)).any (· < 2 ^ 31)
+    | '-' :: '0' :: 'x' :: n => (hex? (String.ofList n)).any (· ≤ redZone)
+    | _ => false
 
 /-- By how much one instruction lowers `rsp`; `none` if this is not one of the accepted forms. -/
 def lowers (i : Asm) : Option Nat :=
   if i.op == "sub" && (rspConst? i.args).isSome then (rspConst? i.args).map Int.toNat
   else if i.op == "add" && (rspConst? i.args).isSome then (rspConst? i.args).map fun c => (-c).toNat
   else if i.op == "mov" && i.args == "%rsp,%rbp" then some 0
-  else if namesRsp i.args then none
+  else if namesRsp i.args || !inRedZone i.args then none
   else if i.op == "push" then some 8
   else if i.op == "pop" then some 0
   else if ["push", "popf", "popa", "enter", "leave", "call", "lcall", "int", "sys", "iret", "lret", "xbegin", "ljmp",
@@ -72,13 +93,10 @@ def goalOf (args : String) : Goal :=
   | [a, _] => match hex? a with | some n => .addr n | none => .unknown
   | _ => .unknown
 
-/-- The red zone: a function may write this far below `rsp` without lowering it. -/
-def redZone : Nat := 128
-
 /-- Bytes one call of this code uses, its own return address and the red zone left out. `callee`: the entry
     of the only function it may call or jump to; the flag says whether it does. -/
 def ownStack (code : List Asm) (callee : Option Nat) : Option (Nat × Bool) := do
-  let last ← (code.filter fun i => !i.op.startsWith "nop" && i.op != "int3" && i.op != "xchg").getLast?
+  let last ← (code.filter fun i => !i.op.startsWith "nop" && i.op != "int3" && i != ⟨i.addr, "xchg", "%ax,%ax"⟩).getLast?
   guard (["ret", "jmp", "ud2"].contains last.op)
   let mut sum := 0
   let mut goes := false
@@ -87,6 +105,7 @@ def ownStack (code : List Asm) (callee : Option Nat) : Option (Nat × Bool) := d
     if i.op == "call" || i.op.startsWith "j" || i.op.startsWith "loop" then
       let .addr a := goalOf i.args | none
       if i.op != "call" && code.any (·.addr == a) then
+        guard (a ≤ last.addr)
         if a ≤ i.addr then back := (a, i.addr) :: back
       else if some a == callee then goes := true
       else none
