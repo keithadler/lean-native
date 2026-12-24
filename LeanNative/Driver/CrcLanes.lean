@@ -66,19 +66,11 @@ theorem pr (x : Vec) (j i : Nat) (h : i < 4) (g : i+j < 4) :
     pair (rot (2*j) x) i h = pair x (i+j) g := by
   unfold pair; rw [rot_get _ _ _ _ (by omega),rot_get _ _ _ _ (by omega)]
   simp [Nat.mul_add, Nat.add_right_comm]
-def rv (x : Vec) := rot 1 (Vector.zipWith VBin.xor.eval x (mulV false (mulV false x 0x4869ec38dea713f1) poly))
-theorem rv_get (x : Vec) : (rv x)[0] = high (pair x 0 (by decide)) ^^^ red (low (pair x 0 (by decide))) := by
-  unfold rv; rw [rot_get _ _ _ _ (by decide)]
+def rv (x : Vec) :=
+  let r := Vector.zipWith VBin.xor.eval x (mulV false (mulV false x 0x4869ec38dea713f1) poly)
+  mulV false (mulV true r 0x4869ec38dea713f1) poly
+theorem finish_lane (x : Vec) : wide (rv x)[1] = reduce (pair x 0 (by decide)) := by
   have a (v : Vec) : high (pair v 0 (by decide)) = v[1] := hi _ _
-  have b (v : Vec) : low (pair v 0 (by decide)) = v[0] := lo _ _
-  change _[1] = _
-  rw [← a,px,high_lin _ _,pm,pm]; rfl
-def maskV := shuf [0,8,0,8,0,8,0,8] (Vector.replicate 8 (BitVec.ofNat 64 (2^64-1))) (Vector.replicate 8 0)
-def masked (x : Vec) := Vector.zipWith VBin.and_.eval x maskV
-theorem finish_lane (x : Vec) : wide (rv (masked (rv x)))[0] = reduce (pair x 0 (by decide)) := by
-  rw [rv_get]; unfold pair masked
-  simp only [lo,hi,Vector.getElem_zipWith,VBin.eval,show maskV[0] = (-1 : W) by rfl,show maskV[1] = 0 by rfl]
-  have m (a : W) : a &&& -1 = a := by
-    exact BitVec.and_allOnes
-  rw [m]; simp [rv_get,reduce,pair]
+  rw [← a]; unfold rv
+  simp only [pm,px,ite_true,Bool.false_eq_true,ite_false,high_lin _ _]; rfl
 end LeanNative.CrcFold
