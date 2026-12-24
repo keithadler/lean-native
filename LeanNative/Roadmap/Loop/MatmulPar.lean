@@ -90,13 +90,13 @@ def boxesP : Par where
   elem := boxesS
   kind := .slices 256
 
-/-- The size from which threads are used; no theorem depends on it. -/
-def matmulPays (_ : Nat) : Nat := 1024
+/-- Threads are used above this size; no theorem depends on it. -/
+def matmulPays (_ : Nat) : Nat := 1023
 
 def matmulS : PipeStage where
   name := "lean_native_matmul_s"
   whole := matmulK
-  go W := .bin .and_ (.cmp .ule (c (matmulPays W)) (q 0))
+  go W := .bin .and_ (.cmp .ult (c (matmulPays W)) (q 0))
     (.bin .and_ (.cmp .eq (q 0 %% c 128) (c 0)) (.cmp .ult (q 0) (c (2 ^ 20))))
   lets := [packBP, packAP, tilesP]
   last := boxesP
