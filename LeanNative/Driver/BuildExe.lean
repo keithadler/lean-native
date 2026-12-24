@@ -741,13 +741,14 @@ private def unusedSym (used : List String) (base : String) : String := Id.run do
     if !used.contains s then return s
   return base
 
-def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan) (stockC : String) : Option String := do
+def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan) (stockC : String) : Option (String × List String) := do
   let ll ← lowerModuleChecked m arch
   let stockNames := (stockC.splitOn "\n").filterMap extractExportedDefSym?
   let mut used := stockNames ++ ll.fns.map (·.name) ++ ll.externs.map (·.name) ++ ll.globals.map (·.name)
   let mut programs := []
   let mut wrappers := []
   let mut fns := ll.fns
+  let mut placed := []
   for (sym,k) in plans do
     if k.abi == .crc then guard (arch == .x86_64)
     let d ← m.decls.find? (·.name == sym)
@@ -755,6 +756,19 @@ def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan
     let owned := fn.params.getLast!.ty == .ptr 0 && !d.params.getLast!.borrow
     if k.abi == .stream then guard ((d.params.take 2).all (·.borrow))
     let old := unusedSym used ("e2_fallback_" ++ sym)
+    if k.abi == .crc then
+      let q ← Wrapped.proved? k
+      let shared := programs.any fun p : Loop.K => Loop.lower p == Loop.lower q.kernel
+      guard (shared || !used.contains q.kernel.name)
+      let next := if shared then [] else [q.kernel]
+      let others := { ll with fns := (next ++ programs).map Loop.lower ++ wrappers ++ fns.filter (·.name != sym) }
+      let w ← (Wrapped.wrapper? q fn old owned others).toOption
+      used := old :: (next.map (·.name) ++ used)
+      programs := next ++ programs
+      wrappers := Loop.wrap w :: wrappers
+      placed := (w,q.kernel) :: placed
+      fns := fns.map fun f => if f.name == sym then { f with name := old } else f
+      continue
     -- walsh_machine specifies the exact function name as well as its body.
     let fixed := k.abi == .slots
     let shared := fixed && programs.any (fun p : Loop.K => Loop.lower p == Loop.lower k.kernel)
@@ -777,7 +791,8 @@ def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan
     fns := kernels ++ wrappers ++ fns }
   guard (kernels.all fun f => out.fns.find? (·.name == f.name) == some f)
   guard (!out.fns.any fun f => f.name == "calloc" || f.name == "free")
-  return Backend.LLVMAst.PP.ppModule out
+  guard (placed.all fun (w,k) => w.placed k out)
+  return (Backend.LLVMAst.PP.ppModule out, placed.map fun (w,_) => w.name)
 
 /-- The `ingest-check` CLI gate: ingest `filePath` (or `--from-olean <modName>`, choosing the input
     through `withIngestInput` exactly as `classifyAndEmitSource` does) and run

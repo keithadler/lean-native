@@ -1,6 +1,7 @@
 import Lean
 import LeanNative.Driver.InPlace
 import LeanNative.Driver.CrcFold
+import LeanNative.Driver.Wrapped
 
 namespace LeanNative.Algorithm
 open Lean
@@ -114,7 +115,7 @@ private def crcRule (n : Name) (body : Expr) : Option Rule := do
   let pat := "def EByte (c : UInt32) (b : UInt8) : UInt32 :=
   Nat.fold 8 (fun _ _ c => if c &&& 1 == 1 then (c >>> 1) ^^^ 0x82f63b78 else c >>> 1) (c ^^^ b.toUInt32)
 def ERoot (a : ByteArray) : UInt32 := ~~~(a.size.fold (fun i h c => EByte c a[i]) 0xffffffff)\n"
-  return ⟨"carryless-fold",pat,[(`EByte,byte),(`ERoot,n)],{abi := .crc, kernel := CrcFold.kernel},[]⟩
+  return ⟨"carryless-fold",pat,[(`EByte,byte),(`ERoot,n)],{abi := .crc, kernel := CrcFold.tailKernel},[]⟩
 
 private def workers (p n : Name) := [(p,n),(p ++ `_f,n ++ `_f)]
 
@@ -322,6 +323,17 @@ def plans (base env : Environment) : IO (List Plan) := do
           IO.eprintln s!"[E2-skip] {n}: different map/bias requires the same fixed walshK symbol"
           continue
     IO.eprintln s!"[E2] {r.tag} {n}"
+    if r.kernel.abi == .crc then
+      let some q := Wrapped.proved? r.kernel | continue
+      unless ← Wrapped.certified env q n (n.mangle "l_") do continue
+      -- A user's public entry may be an eta expansion of the matched loop.
+      for (alias,_) in (Compiler.LCNF.impureExt.getState env).toList do
+        unless alias.getPrefix.isAnonymous && (declRangeExt.find? env alias).isSome do continue
+        let some e := value env alias | continue
+        let .lam _ _ (.app (.const target _) (.bvar 0)) _ := clean e | continue
+        unless target == n do continue
+        if ← Wrapped.certified env q alias (alias.mangle "l_") then
+          hits := (alias.mangle "l_",r.kernel) :: hits
     hits := (n.mangle "l_", r.kernel) :: hits
   return hits
 

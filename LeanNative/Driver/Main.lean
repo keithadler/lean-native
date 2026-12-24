@@ -450,7 +450,8 @@ def runMain (args : List String) : IO UInt32 := do
         (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p => planRef.set (some p))
       let (preLL?, cacheStats) ←
         if let some plan ← planRef.get then do
-          let some txt := emitPlan nativeMod arch plan stockC | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
+          let some (txt,placed) := emitPlan nativeMod arch plan stockC | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
+          for sym in placed do IO.eprintln s!"[K1] {sym}: passed Desc.fresh, ssaCheck, Desc.placed"
           pure (some txt, ({} : ArtifactCache.DeclCacheStats))
         else if nativeMod.decls.isEmpty then
           pure (none, ({} : ArtifactCache.DeclCacheStats))
