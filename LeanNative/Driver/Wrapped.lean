@@ -5,7 +5,9 @@ import LeanNative.Roadmap.Loop.CheckDesc
 import LeanNative.Roadmap.Loop.Consume
 import LeanNative.Roadmap.Loop.MatmulDesc
 import LeanNative.Backend.ExtAttrs
+import LeanNative.Backend.ParLLVMCheck
 import LeanNative.Roadmap.Loop.SSA
+import LeanNative.Roadmap.Loop.WrapUserPar
 
 /-!
 # Kernels whose wrapper is proved
@@ -22,7 +24,7 @@ The matcher in `Algorithm.lean` only proposes. The environment of the user is no
 namespace LeanNative.Wrapped
 
 open Lean LeanNative.Backend.LLVMAst LeanNative.Driver
-open LeanNative.Loop (K Desc View Owned Checked walshDesc queensDesc intsDesc sumDesc histDesc gridChecked searchView walshKernel ssaCheck)
+open LeanNative.Loop (K Threaded Desc View Owned Checked walshDesc queensDesc intsDesc sumDesc histDesc gridChecked searchView walshKernel ssaCheck)
 
 /-- What stands for the user's function. -/
 inductive Shape where
@@ -38,6 +40,8 @@ inductive Shape where
   | consuming (v : Loop.CheckedOwn) (k c : K)
   /-- `matmulFns`: `name` takes the `Nat` apart, `word` is the wrapper, `back` makes the `Nat` again for `old` -/
   | product (name word back old : String)
+  /-- `wrap d` around the stage `s`, which runs its rounds on `W` threads or calls the kernel -/
+  | staged (d : Desc) (s : Threaded) (W : Nat)
 
 /-- The new functions. The last one has the name that Lean code calls. -/
 def Shape.fns : Shape → List LLVMFn
@@ -47,6 +51,7 @@ def Shape.fns : Shape → List LLVMFn
   | .checked v _ => v.fns
   | .consuming v _ _ => v.fns
   | .product name word back old => Loop.E3.matmulFns name word back old
+  | .staged d s W => (s.fns W).filter (·.name != s.whole.name) ++ [Loop.wrap (d.staged s)]
 
 def Shape.fresh : Shape → LLVMModule → Bool
   | .plain d => d.fresh
@@ -56,6 +61,8 @@ def Shape.fresh : Shape → LLVMModule → Bool
   | .consuming v _ _ => v.fresh
   | .product name word back old => fun M => (Loop.E3.matmulDesc word back).fresh M && !Loop.wrapTaken.contains name &&
       !Loop.reserved.contains old && [name, word, back, old].Nodup && M.fns.all fun f => ![name, old].contains f.name
+  | .staged d s W => fun M => (d.staged s).fresh M && !(s.fns W).any fun f => f.name == d.name || f.name == d.old ||
+      (f.name != s.whole.name && (Loop.fnOf M f.name).isSome)
 
 /-- The check of the finished module, which is a premise of the theorems. -/
 def Shape.placed : Shape → K → LLVMModule → Bool
@@ -65,9 +72,19 @@ def Shape.placed : Shape → K → LLVMModule → Bool
   | .checked v c => (v.placed · c)
   | .consuming v k c => (v.placed · k c)
   | .product name word back old => fun _ => Loop.E3.matmulPlaced name word back old
+  | .staged d s W => fun k M => Loop.lower k == Loop.lower s.whole && d.stagePlaced s W M
 
 /-- `wrap v.inner` names this function in a branch that is never taken. -/
 def externs : List LLVMExtern := [⟨"abort", .ptr 0, [.ptr 0, .ptr 0], none, []⟩]
+
+/-- The version of a kernel for threads. -/
+structure Parallel where
+  stage : Threaded
+  /-- When threads are used, for the receipt. -/
+  pays : Nat → String
+  library : Name := `LeanNative.Roadmap.Loop.WrapUserPar
+  lib : Name
+  statement : Name
 
 structure Proved where
   kernel : K
@@ -90,6 +107,7 @@ structure Proved where
   text (`sameText`). -/
   silent : List Name := []
   text : Name := .anonymous
+  parallel : Option Parallel := none
 
 def Proved.kernels (q : Proved) : List K := q.kernel :: q.more
 
@@ -104,9 +122,17 @@ def table : List Proved := [
   { kernel := KRules.placements 1 1, shape := fun name old _ _ _ => .ok (.plain (queensDesc name old))
     lib := `LeanNative.Loop.user_queens, statement := `LeanNative.Loop.ComputesCount },
   { kernel := Loop.MaxSub.maxlanesK, shape := fun name old owned _ _ => .ok (.plain (intsDesc name old owned))
-    lib := `LeanNative.Loop.user_ints, statement := `LeanNative.Loop.ComputesInts },
+    lib := `LeanNative.Loop.user_ints, statement := `LeanNative.Loop.ComputesInts
+    parallel := some {
+      stage := Loop.MaxSub.maxsubS
+      pays := fun W => s!"elements >= {Loop.MaxSub.payFrom W}"
+      lib := `LeanNative.Loop.user_ints_par, statement := `LeanNative.Loop.ComputesIntsPar } },
   { kernel := Loop.Divisor.divisorK, shape := fun name old _ _ _ => .ok (.plain (sumDesc name old))
-    lib := `LeanNative.Loop.user_sum, statement := `LeanNative.Loop.ComputesWord },
+    lib := `LeanNative.Loop.user_sum, statement := `LeanNative.Loop.ComputesWord
+    parallel := some {
+      stage := Loop.Divisor.divisorS
+      pays := fun W => s!"root of the odd part >= {Loop.Divisor.payFrom W}"
+      lib := `LeanNative.Loop.user_sum_par, statement := `LeanNative.Loop.ComputesWordPar } },
   { kernel := Loop.lowerBoundInto
     shape := fun name old owned new _ =>
       if owned then .ok (.record (searchView name old (innerName new name))) else .error "borrowed record"
@@ -124,7 +150,11 @@ def table : List Proved := [
     silent := [``ByteArray.get!]
     text := `ChaCha.chacha20 },
   { kernel := Loop.Hist.hist, shape := fun name old owned _ _ => .ok (.plain (histDesc name old owned))
-    lib := `LeanNative.Loop.user_histogram, statement := `LeanNative.Loop.ComputesBytes },
+    lib := `LeanNative.Loop.user_histogram, statement := `LeanNative.Loop.ComputesBytes
+    parallel := some {
+      stage := Loop.Hist.histS
+      pays := fun W => s!"bytes >= {Loop.Hist.payFrom W}"
+      lib := `LeanNative.Loop.user_histogram_par, statement := `LeanNative.Loop.ComputesBytesPar } },
   { kernel := KRules.grid 8 3 2
     more := [KRules.binary, Loop.gridOwn]
     shape := fun name old owned new ext => .ok <|
@@ -153,11 +183,18 @@ def proved? (p : KRules.Plan) : Option Proved :=
 
 def isProved (p : KRules.Plan) : Bool := (proved? p).isSome
 
+/-- The entry for the theorem about threads. -/
+def Proved.threads? (q : Proved) : Option Proved := q.parallel.map fun p =>
+  { q with library := p.library, lib := p.lib, statement := p.statement }
+
 /-- The wrapper for `fn`, or the reason why there is none. `M` is the module without `fn`, `new` makes
 names that are not in it, `bs` says which parameters are borrowed. -/
 def wrapper? (q : Proved) (fn : LLVMFn) (old : String) (owned : Bool) (bs : List Bool) (new : String → String)
-    (arch : LeanNative.IR.TargetArch) (M : LLVMModule) : Except String Shape := do
+    (arch : LeanNative.IR.TargetArch) (M : LLVMModule) (workers : Nat := 1) : Except String Shape := do
   let d ← q.shape fn.name old owned new (if Backend.ExtAttrs.extendsNarrowArgs arch then some .zeroext else none)
+  let d := match d, q.parallel with
+    | .plain d, some p => if workers > 1 then .staged d p.stage workers else .plain d
+    | _, _ => d
   let w := d.fns.getLast!
   unless w.params.map (·.ty) == fn.params.map (·.ty) && w.retTy == fn.retTy && w.cc == fn.cc &&
       w.retExtAttr == fn.retExtAttr do throw "signature"
@@ -167,10 +204,19 @@ def wrapper? (q : Proved) (fn : LLVMFn) (old : String) (owned : Bool) (bs : List
   unless d.fns.all ssaCheck do throw "ssaCheck"
   return d
 
+/-- Only the functions of the stage name the thread functions or each other; the others may name the stage and its
+sequential kernel. `Threads` speaks about the thread functions, `Threaded.placed` about the text of these functions. -/
+def soleThreads (M : LLVMModule) (s : Threaded) (W : Nat) : Bool :=
+  let mine := s.fns W
+  let hidden := ["pthread_create", "pthread_join"] ++ (mine.map (·.name)).filter fun n => n != s.name && n != s.whole.name
+  M.triple == LeanNative.IR.TargetArch.x86_64.triple && ThreadRules.threadExterns.all (M.externs.contains ·) &&
+  M.fns.all (fun f => mine.contains f || (ThreadRules.fnSyms f).all (!hidden.contains ·)) &&
+  M.globals.all fun g => (g.init.toList.flatMap ThreadRules.opSyms).all (!hidden.contains ·)
+
 /-! ## The user's function -/
 
 /-- The modules with the theorems. -/
-def libraries : List Name := (table.map (·.library)).eraseDups
+def libraries : List Name := (table.flatMap fun q => q.library :: (q.parallel.map (·.library)).toList).eraseDups
 
 /-- The driver is `.lake/build/bin/lean-native`; this is `.lake/build`. -/
 def buildDir : IO System.FilePath := return ((← IO.appPath).parent.bind (·.parent)).getD "."

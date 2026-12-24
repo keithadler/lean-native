@@ -355,7 +355,9 @@ def frontend (base : Environment) (src file : String) (modName : Name) : IO (Opt
 /-- The compiler passes `frontend` adds. -/
 def passes : List Name := [`e2ExplicitBorrow, `e2OwnStream]
 
-def plans (base env : Environment) : IO (List Plan) := do
+/-- `workers`: the number of threads that was asked for. A plan gets it if the kernel has a version for threads and
+the theorem about it is accepted for the user's function. -/
+def plans (base env : Environment) (workers : Nat := 1) : IO (List Plan) := do
   Wrapped.requireLibrary
   -- Such a program can give a function other code than its definition, and the theorems are about the definition.
   if env.constants.map₂.toList.any (·.2.type.isConstOf ``Lean.Compiler.LCNF.PassInstaller) then
@@ -382,8 +384,12 @@ def plans (base env : Environment) : IO (List Plan) := do
           continue
     IO.eprintln s!"[E2] {r.tag} {n}"
     -- The match is a proposal. Where the wrapper is proved, the kernel decides.
+    let mut threads := 1
     if let some q := Wrapped.proved? r.kernel then
       unless ← Wrapped.certified env q n (n.mangle "l_") do continue
+      if workers > 1 then
+        if let some p := q.threads? then
+          if ← Wrapped.certified env p n (n.mangle "l_") then threads := workers
       if r.kernel.abi == .crc then
         -- Also certify public eta-expansions of the matched loop, each under its own name.
         for (alias,_) in (Compiler.LCNF.impureExt.getState env).toList do
@@ -393,7 +399,10 @@ def plans (base env : Environment) : IO (List Plan) := do
           unless target == n do continue
           if ← Wrapped.certified env q alias (alias.mangle "l_") then
             hits := (alias.mangle "l_",r.kernel) :: hits
-    hits := (n.mangle "l_", r.kernel) :: hits
+    hits := (n.mangle "l_", { r.kernel with workers := threads }) :: hits
   return hits
+
+def sequentialPlans (plans : List Plan) : List Plan :=
+  plans.map fun (f, k) => (f, { k with workers := 1 })
 
 end LeanNative.Algorithm

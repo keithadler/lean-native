@@ -1,0 +1,87 @@
+import LeanNative.Driver.ParKernel
+
+/-! The checks for proved kernels on threads (`Stage.placed`, `Shape.placed`, `soleThreads`, `objectsNamed`)
+answer both ways, for every stage in the table of the driver. -/
+namespace LeanNative.Wrapped.Tests
+open LeanNative.Backend.LLVMAst LeanNative.Loop
+open LeanNative.Wrapped
+
+def d1 : Desc := sumDesc "f" "f0"
+def d2 : Desc := intsDesc "f" "f0" true
+def d3 : Desc := histDesc "f" "f0" true
+def old (d : Desc) : LLVMFn := { wrap d with name := "f0" }
+
+/-- The finished module for a wrapper around a stage. -/
+def whole (d : Desc) (s : Threaded) (W : Nat) : LLVMModule :=
+  let M := s.module W
+  { M with
+    triple := LeanNative.IR.TargetArch.x86_64.triple
+    externs := (ThreadRules.threadExterns ++ M.externs ++ LoopABI.deps).eraseDupsBy (·.name == ·.name)
+    fns := s.fns W ++ [wrap (d.staged s), old d] }
+
+def good (d : Desc) (s : Threaded) (W : Nat) (M : LLVMModule) : Bool :=
+  (Shape.staged d s W).placed s.whole M && soleThreads M s W
+
+def stages : List (Desc × Threaded) :=
+  [(d1, Divisor.divisorS), (d2, MaxSub.maxsubS), (d3, Hist.histS)]
+-- every stage of the table is here
+#guard (table.filterMap (·.parallel)).all fun p => stages.any (·.2.name == p.stage.name)
+
+/-- One more function, with this body. -/
+def withFn (is : List LLVMInstr) (M : LLVMModule) : LLVMModule :=
+  { M with fns := M.fns ++ [{ name := "g", retTy := .void, params := [], blocks := [⟨"entry", [], is, .ret none⟩] }] }
+def spoil (n : String) (M : LLVMModule) : LLVMModule :=
+  { M with fns := M.fns.map fun f => if f.name == n then { f with blocks := f.blocks.drop 1 } else f }
+
+#guard stages.all fun (d, s) => [2, 3, 4, 8, 16].all fun W =>
+  good d s W (whole d s W) && good d s W (withFn [] (whole d s W)) &&
+  good d s W (withFn [.call none .void s.name []] (whole d s W)) && (s.fns W).all fun f => f.name != s.name || ssaCheck f
+
+-- another number of threads, a changed function, a missing one
+#guard stages.all fun (d, s) =>
+  !good d s 3 (whole d s 4) && !good d s 4 (whole d s 3) &&
+  ("f" :: (s.fns 4).map (·.name)).all fun n => !good d s 4 (spoil n (whole d s 4)) &&
+    !good d s 4 { whole d s 4 with fns := (whole d s 4).fns.filter (·.name != n) }
+
+-- a function of the program that names a thread function or an inner function, or a global that does
+#guard stages.all fun (d, s) =>
+  let hidden := ["pthread_create", "pthread_join"] ++
+    ((s.fns 4).map (·.name)).filter fun n => n != s.name && n != s.whole.name
+  hidden.all fun n => !good d s 4 (withFn [.call none .void n []] (whole d s 4)) &&
+    !good d s 4 (withFn [.ptrtoint "q" 0 (.global n) .i64] (whole d s 4)) &&
+    !good d s 4 { whole d s 4 with globals := [{ name := "p", ty := .ptr 0, init := some (.global n) }] }
+
+-- another target, no declaration of the thread functions, the allocator in the module
+#guard stages.all fun (d, s) => let M := whole d s 4
+  !good d s 4 { M with triple := "i686-unknown-linux-gnu" } && !good d s 4 { M with externs := [] } &&
+  ["calloc", "free", "pthread_create"].all fun n => !good d s 4 { M with fns := M.fns ++ [{ old d with name := n }] }
+
+/-! The wrapper is chosen by the number of workers. -/
+
+def choice (W : Nat) (M : LLVMModule) : Option Bool := do
+  let q ← table.find? (·.kernel.name == Divisor.divisorK.name)
+  let r := wrapper? q (wrap d1) "f0" false [false] id .x86_64 M W
+  match r with
+  | .ok (.staged _ s W') => some (s.name == Divisor.divisorS.name && W' == W)
+  | .ok _ => some false
+  | .error _ => none
+
+def rest : LLVMModule := { whole d1 Divisor.divisorS 4 with fns := [lower Divisor.divisorK] }
+#guard choice 4 rest == some true && choice 1 rest == some false
+-- a name of the stage is taken
+#guard choice 4 { rest with fns := lower Divisor.divisorK :: [{ old d1 with name := Divisor.divisorS.name }] } == none
+
+/-! Objects: every function of the stage once, in our object only. -/
+
+open LeanNative.Driver.Par (objectsNamed libcNames Input)
+def names : List String := "f" :: (Divisor.divisorS.fns 4).map (·.name)
+def objs (other : List (String × String)) : Array Input :=
+  #[("/w/lnir.o", some (names.map ("T", ·) ++ libcNames.map ("U", ·))), ("/w/stock.o", some other)]
+#guard objectsNamed (objs [("U", "f"), ("T", "main")]) names
+#guard (names ++ libcNames).all fun n => !objectsNamed (objs [("T", n)]) names && !objectsNamed (objs [("t", n)]) names
+
+/-! Receipt. -/
+#guard LeanNative.Driver.Par.kernelEntry "l_f" Divisor.divisorS 8 ==
+  "{\"decl\":\"l_f\",\"kernel\":\"k1s_divisor_sum\",\"worker\":\"k1p_divisor_pairs__chunk\",\"schedule\":\"static\",\"workers\":8,\"threads_if\":\"root of the odd part >= 3000000\"}"
+
+end LeanNative.Wrapped.Tests

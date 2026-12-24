@@ -698,11 +698,12 @@ private def unusedSym (used : Std.HashSet String) (base : String) : String := Id
   return base
 
 /-- What `emitPlan` made: the module as text, what was done with each plan that has a proved wrapper, and the
-functions that got one. -/
+functions that got one. `threads`: the functions that use threads, with stage and number. -/
 structure Emitted where
   text : String
   notes : List String
   placed : List String
+  threads : List (String × Loop.Threaded × Nat) := []
 
 /-- The module with the kernels of `plans`, as text, and what was done with the plans that have a proved wrapper
 (`Wrapped.lean`): `wrap d` if all checks pass, otherwise the original function. If the module as a whole fails a
@@ -717,6 +718,7 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
   let mut fns := ll.fns
   let mut placed := []
   let mut notes := []
+  let mut threads := []
   -- for example a function with a C name of its own, or one that stayed in the C part
   let (plans, absent) := plans.partition fun p => m.decls.any (·.name == p.1) && ll.fns.any (·.name == p.1)
   notes := absent.map fun p => s!"{p.1}: original function kept, not a native function of the module"
@@ -731,14 +733,18 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
       let shared := programs.any fun p : Loop.K => Loop.lower p == Loop.lower q.kernel
       let next := if shared then [] else q.kernels
       let others := { ll with fns := (next ++ programs).map Loop.lower ++ wrappers ++ fns.filter (·.name != sym) }
+      -- the functions of a stage stand in the module once; a second function with the same kernel stays sequential
+      let workers := if q.parallel.all fun p => (p.stage.fns k.workers).all fun f =>
+        f.name == q.kernel.name || !used.contains f.name then k.workers else 1
       match if !shared && q.kernels.any (used.contains ·.name) then .error "kernel name taken"
-          else Wrapped.wrapper? q fn old owned (d.params.map (·.borrow)) (unusedSym (used.insert old)) arch others with
+          else Wrapped.wrapper? q fn old owned (d.params.map (·.borrow)) (unusedSym (used.insert old)) arch others workers with
       | .error why => notes := s!"{sym}: original function kept, {why}" :: notes
       | .ok w =>
         used := used.insertMany (old :: (next.map (·.name) ++ w.fns.map (·.name)))
         programs := next ++ programs
         wrappers := w.fns ++ wrappers
         placed := (sym, w, q.kernel) :: placed
+        if let .staged _ s W := w then threads := (sym, s, W) :: threads
         fns := fns.map fun f => if f.name == sym then { f with name := old } else f
         notes := s!"{sym}: wrap d around {q.kernel.name}, original {old}; passed Desc.fresh, ssaCheck, Desc.placed, printer round trip" :: notes
       continue
@@ -757,18 +763,20 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
     fns := fns.map fun f => if f.name == sym then { f with name := old } else f
   guard (programs.all (·.check))
   let kernels := programs.map Loop.lower
-  let added := (LoopABI.deps ++ Wrapped.externs).filter fun e => !ll.externs.any (·.name == e.name) && (wrappers ++ kernels).any fun f => f.blocks.any fun b =>
+  let added := ((if threads.isEmpty then [] else ThreadRules.threadExterns) ++ LoopABI.deps ++
+      (if threads.isEmpty then Wrapped.externs else [])).filter fun e => !ll.externs.any (·.name == e.name) && (wrappers ++ kernels).any fun f => f.blocks.any fun b =>
     b.body.any fun ins => match ins with | .call _ _ name .. => name == e.name | _ => false
   let some out := (Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
     externs := ll.externs ++ added
-    fns := kernels ++ wrappers ++ fns }).filter fun out => placed.all fun (_, w, k) => w.placed k out
+    fns := kernels ++ wrappers ++ fns }).filter fun out =>
+      placed.all (fun (_, w, k) => w.placed k out) && threads.all fun (_, s, W) => Wrapped.soleThreads out s W
     | do
       guard (!placed.isEmpty)
       let r ← emitPlan m arch (plans.filter (!Wrapped.isProved ·.2)) stockC
       return { r with notes := ["all original functions kept, Desc.placed or printer round trip"] }
   guard (kernels.all fun f => out.fns.find? (·.name == f.name) == some f)
   guard (!out.fns.any fun f => f.name == "calloc" || f.name == "free")
-  return { text := Backend.LLVMAst.PP.ppModule out, notes, placed := placed.map (·.1) }
+  return { text := Backend.LLVMAst.PP.ppModule out, notes, placed := placed.map (·.1), threads }
 
 /-- Inspect and classify a `.lean` source file or pre-elaborated `--from-olean <Mod>` module under `mode`,
     falling back to `withElaboratedFile` when a candidate `.olean` is absent, stale, or fails before
@@ -777,7 +785,8 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
     (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false)
     (mutate : LNIR0.Module → LNIR0.Module := id) (enableDataflow : Bool := false)
-    (onPlan : List Algorithm.Plan → IO Unit := fun _ => pure ()) (useRules : Bool := false) :
+    (onPlan : List Algorithm.Plan → IO Unit := fun _ => pure ()) (useRules : Bool := false)
+    (workers : Lean.Environment → IO Nat := fun _ => pure 1) :
     IO (LNIR0.Module × BackendReceipt × String) :=
   withIngestInput filePath fromOlean?
     (fun validationStarted label targetMod => do
@@ -800,7 +809,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         -- The kernels are matched and certified here, before a rule can change anything: the environment holds the
         -- user's functions and nothing else, so each theorem is about the user's function.
         let plans ← match base with
-          | some init => Algorithm.plans init user
+          | some init => Algorithm.plans init user (← workers user)
           | none => pure []
         -- The C part defines and calls an exported function under its chosen name; a wrapper would never run.
         let exported := (Lean.Compiler.LCNF.impureExt.getState user).toList.filterMap fun (n, _) =>
@@ -841,7 +850,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           let taken ← if proved.isEmpty then pure [] else do
             let (m, _, c) ← classify proved
             Lean.setEnv user
-            pure ((emitPlan m arch proved c).elim [] (·.placed))
+            pure ((emitPlan m arch (Algorithm.sequentialPlans proved) c).elim [] (·.placed))
           let names := (Lean.Compiler.LCNF.impureExt.getState user).toList.map (·.1)
           let own (n : Lean.Name) : Bool := taken.contains (n.mangle "l_")
           let mut takenNames : Lean.NameSet := {}

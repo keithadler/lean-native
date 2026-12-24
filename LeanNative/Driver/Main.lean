@@ -1,6 +1,7 @@
 import LeanNative
 import LeanNative.Driver.Telemetry
 import LeanNative.Driver.Par
+import LeanNative.Driver.ParKernel
 
 namespace LeanNative.Driver
 
@@ -446,19 +447,35 @@ def runMain (args : List String) : IO UInt32 := do
       let arch := TargetArch.hostDefault
       let enableDataflow := rest.contains "--enable-dataflow"
       let start ← IO.monoMsNow
-      let (built, parRefused) ← Par.tryBuild rest srcPath mode arch ltoMode optFlag outBin recPath enableDataflow
+      let tryPar := Par.tryBuild rest srcPath mode arch ltoMode optFlag outBin recPath enableDataflow
         fromOlean?.isSome start (computeTargetDigest srcPath fromOlean?) stage4Out
+      -- with proved kernels the kernels come first, and `Par` gets only a program without them
+      let kernelWorkers ← Par.kernelWorkers rest mode enableDataflow fromOlean?.isSome
+      let (built, parRefused) ← if kernelWorkers.isSome then pure (false, none) else tryPar
       if built then return 0
+      let refusedRef ← IO.mkRef parRefused
+      -- `none`: the executable with threads was published and reported
       let build (useRules : Bool) := do
         let planRef ← IO.mkRef (none : Option (List LeanNative.Algorithm.Plan))
         let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
           (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p => planRef.set (some p))
           (useRules := useRules)
+          (workers := fun env => pure (if Par.hasStartup env then 1 else kernelWorkers.getD 1))
+        let plan? ← planRef.get
+        let receipts := Par.kernelReceipts mode arch ltoMode optFlag enableDataflow (kernelWorkers.getD 1)
+          (computeTargetDigest srcPath fromOlean?) stage4Out
+        let (built, refused) ← match kernelWorkers, plan? with
+          | none, _ => pure (false, parRefused)
+          | some _, none => tryPar
+          | some W, some plan =>
+            Par.tryKernels W nativeMod recp stockC plan useRules arch optFlag outBin recPath start receipts
+        if built then return none
+        refusedRef.set refused
         let (preLL?, cacheStats) ←
           if nativeMod.decls.isEmpty then
             pure (none, ({} : ArtifactCache.DeclCacheStats))
-          else if let some plan ← planRef.get then do
-            let some r := emitPlan nativeMod arch plan stockC | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
+          else if let some plan := plan? then do
+            let some r := emitPlan nativeMod arch (Algorithm.sequentialPlans plan) stockC | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
             for n in r.notes do IO.eprintln s!"[K1] {n}"
             -- with rules, `plan` has only proved plans whose wrapper was placed before; the rules must not change that
             if useRules then
@@ -470,13 +487,14 @@ def runMain (args : List String) : IO UInt32 := do
             | some (txt, st) => pure (some txt, st)
             | none => throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
         let _ ← buildExecutableFromClassified nativeMod recp stockC outBin arch optFlag ltoMode preLL?
-        return (recp, cacheStats)
+        return some (recp, cacheStats)
       let withRules : IO _ := do
         if (← IO.getEnv "LEAN_NATIVE_RULES") == some "1" then
           try return ← build true
           catch e => IO.eprintln s!"[lean-native] rules: build failed, building without rules (the [route] lines above do not hold): {(e.toString.take 2000)}"
         build false
-      let (recp, cacheStats) ← withRules
+      let some (recp, cacheStats) ← withRules | return 0
+      let parRefused ← refusedRef.get
       let targetDigest ← computeTargetDigest srcPath fromOlean?
       let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag enableDataflow
       let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp cacheStats stage4Out

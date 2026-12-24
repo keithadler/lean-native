@@ -54,6 +54,8 @@ structure Plan where
   abi : ABI
   kernel : K
   checkInput : Option K := none
+  /-- More than 1 only if the theorem for threads holds for this function. -/
+  workers : Nat := 1
 
 structure Stream where
   constants : List Nat

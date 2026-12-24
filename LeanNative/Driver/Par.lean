@@ -69,11 +69,11 @@ def sha256Of (path : String) : IO String := do
   return ((out.stdout.splitOn " ").headD "")
 
 /-- Adds the parallel fields to a receipt's JSON object. -/
-def withFields (json outBin : String) (spec : Option (String × Nat × Nat)) (refused : Option String) :
-    IO String := do
+def withFields (json outBin : String) (spec : Option (String × Nat × Nat)) (refused : Option String)
+    (kernels : List String := []) : IO String := do
   let entry := fun (f, W, minN) =>
     s!"\{\"decl\":\"{escJson f}\",\"worker\":\"{escJson (ThreadRules.workerName f)}\",\"schedule\":\"static\",\"workers\":{W},\"min_n\":{minN}}"
-  let fields := s!",\"dataflow_parallel\":[{",".intercalate (spec.toList.map entry)}]" ++
+  let fields := s!",\"dataflow_parallel\":[{",".intercalate (spec.toList.map entry ++ kernels)}]" ++
     s!",\"executable_sha256\":\"{← sha256Of outBin}\"" ++
     (match refused with | some r => s!",\"dataflow_parallel_refused\":\"{escJson r}\"" | none => "")
   return (json.dropEnd 1).toString ++ fields ++ "}"
@@ -136,10 +136,9 @@ def inputSymbols (paths : Array String) : IO (Array Input) :=
 
 def libcNames : List String := ["pthread_create", "pthread_join", "abort"]
 
-/-- Our object `lnir.o` defines every parallel symbol once and leaves the thread functions undefined; no other
+/-- Our object `lnir.o` defines every one of `helpers` once and leaves the thread functions undefined; no other
     object given to the linker defines any of them. -/
-def objectsOk (inputs : Array Input) (f : String) : Bool :=
-  let helpers := f :: ThreadRules.madeNames f
+def objectsNamed (inputs : Array Input) (helpers : List String) : Bool :=
   let ours (i : Input) := (System.FilePath.mk i.1).fileName == some "lnir.o"
   let defines (t : String) := !["U", "w", "v"].contains t
   (inputs.filter ours).size == 1 && inputs.all fun i =>
@@ -151,9 +150,11 @@ def objectsOk (inputs : Array Input) (f : String) : Bool :=
           libcNames.all fun n => syms.any (·.2 == n) && syms.all fun (t, s) => s != n || t == "U"
       else syms.all fun (t, s) => !defines t || !(helpers ++ libcNames).contains s
 
-/-- The objects pass `objectsOk`. The executable defines every parallel symbol once, the thread functions
+def objectsOk (inputs : Array Input) (f : String) : Bool := objectsNamed inputs (f :: ThreadRules.madeNames f)
+
+/-- The objects pass `objectsNamed`. The executable defines every one of `helpers` once, the thread functions
     nowhere, and its dynamic symbol table, which the loader reads, imports each with a GLIBC version. -/
-def parLinkOk (exe : String) (inputs : Array Input) (f : String) : IO Bool := do
+def parLinkOk (exe : String) (inputs : Array Input) (helpers : List String) : IO Bool := do
   let some all ← nmSymbols #[exe] | return false
   let some dynamic ← nmSymbols #["-D", "--with-symbol-versions", exe] | return false
   let definedOnce (n : String) :=
@@ -161,7 +162,7 @@ def parLinkOk (exe : String) (inputs : Array Input) (f : String) : IO Bool := do
   let fromGlibc (n : String) :=
     (all ++ dynamic).all (fun (t, s) => (s != n && !s.startsWith (n ++ "@")) || t == "U") &&
     dynamic.any fun (t, s) => t == "U" && s.startsWith (n ++ "@GLIBC_")
-  return objectsOk inputs f && (f :: ThreadRules.madeNames f).all definedOnce && libcNames.all fromGlibc
+  return objectsNamed inputs helpers && helpers.all definedOnce && libcNames.all fromGlibc
 
 /-- Clears the mark of rule 2 after the optimizer has run. -/
 def unmarked (name? : Option String) (m : LNIR0.Module) : LNIR0.Module :=
@@ -219,7 +220,7 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
     catch ex =>
       IO.eprintln s!"{ex}"
       return .error "link"
-    if !(← parLinkOk staged (← inputs.get) f) then return .error "link"
+    if !(← parLinkOk staged (← inputs.get) (f :: ThreadRules.madeNames f)) then return .error "link"
     if !(← stackOk staged [ThreadRules.startName f, ThreadRules.workerName f]) then return .error "stack"
     IO.FS.rename (stage / (name ++ ".lnir.ll")) (outBin ++ ".lnir.ll")
     IO.FS.rename staged outBin
