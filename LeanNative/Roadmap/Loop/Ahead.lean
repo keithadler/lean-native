@@ -61,7 +61,8 @@ def Stmt.touch (dist : Nat → Nat) (A : List Nat) (x : Nat) (step : BitVec 64) 
 /-- The input of the first prefetch, and the size from which it is worth it. -/
 def Stmt.fetched : Stmt → Option (Nat × Nat)
   | .prefetch (.inp j) off _ => some (j, smallInput off)
-  | .seq a b => a.fetched <|> b.fetched
+  | .seq a b | .ite _ a b => a.fetched <|> b.fetched
+  | .for_ _ _ _ _ b | .alloc _ _ b | .while_ _ _ b => b.fetched
   | _ => none
 
 /-- The loop `new` with prefetches if the input has at least the given size, else `old`. The caches hold a small input,
@@ -90,11 +91,19 @@ def Stmt.ahead (dist : Nat → Nat) (A : List Nat) : Stmt → Stmt
   | .seq a b => .seq (a.ahead dist A) (b.ahead dist A)
   | .for_ x lo hi (.lit step) body =>
     if body.loops then .for_ x lo hi (.lit step) (body.ahead dist A)
-    else
-      let b := body.touch dist A x step
-      choose b.fetched (.for_ x lo hi (.lit step) body) (.for_ x lo hi (.lit step) b)
+    else .for_ x lo hi (.lit step) (body.touch dist A x step)
   | .for_ x lo hi step body => .for_ x lo hi step (body.ahead dist A)
   | .alloc b size body => .alloc b size (body.ahead dist A)
+  | s => s
+
+/-- `ahead` for large inputs only. The choice is made once, before an outermost loop: with both inner loops inside one
+outer loop, the compiler kept more of the plain one's values in memory. -/
+def Stmt.aheadLarge (dist : Nat → Nat) (A : List Nat) : Stmt → Stmt
+  | .seq a b => .seq (a.aheadLarge dist A) (b.aheadLarge dist A)
+  | .for_ x lo hi step body =>
+    let new := (Stmt.for_ x lo hi step body).ahead dist A
+    choose new.fetched (.for_ x lo hi step body) new
+  | .alloc b size body => .alloc b size (body.aheadLarge dist A)
   | s => s
 
 /-- Eight rounds ahead, and nothing for strides below a cache line. -/
@@ -279,11 +288,30 @@ theorem ahead_exec (dist : Nat → Nat) {A : List Nat} (inp : Nat → ByteArray)
       simp only [Stmt.ahead]
       split
       · exact for_ahead ha (ih hb) h
-      · exact choose_exec _ (for_ahead ha (touch_exec dist x _ inp body fun j hj hm => hb j hj (mem_inside hm)) h)
+      · exact for_ahead ha (touch_exec dist x _ inp body fun j hj hm => hb j hj (mem_inside hm)) h
     | _ => exact for_ahead ha (ih hb) h
   | alloc b size body ih =>
     intro ha s h
     simp only [Stmt.ahead, Stmt.exec]
+    rw [ih ha (s := s.push b (size.eval s.vars).toNat) h]
+  | _ => intros; rfl
+
+theorem aheadLarge_exec (dist : Nat → Nat) {A : List Nat} (inp : Nat → ByteArray) (t : Stmt) :
+    (∀ j ∈ A, (.i64, j) ∉ t.inside) → ∀ {s : St}, Sized A inp s →
+    (t.aheadLarge dist A).exec inp s = t.exec inp s := by
+  induction t with
+  | seq a b iha ihb =>
+    intro ha s h
+    simp only [Stmt.inside, List.mem_append, not_or] at ha
+    simp only [Stmt.aheadLarge, Stmt.exec]
+    rw [iha (fun j hj => (ha j hj).1) h,
+      ihb (fun j hj => (ha j hj).2) (h.exec a fun j hj hm => (ha j hj).1 (mem_inside hm))]
+  | for_ x lo hi step body _ =>
+    intro ha s h
+    exact choose_exec _ (ahead_exec dist inp _ ha h)
+  | alloc b size body ih =>
+    intro ha s h
+    simp only [Stmt.aheadLarge, Stmt.exec]
     rw [ih ha (s := s.push b (size.eval s.vars).toNat) h]
   | _ => intros; rfl
 
@@ -292,11 +320,11 @@ def K.inputs (k : K) : List Nat :=
   (List.range k.params.length).filter fun j => k.params[j]? == some .bytes && !k.body.inside.contains (.i64, j)
 
 /-- The kernel with prefetches; `dist` gives the distance for a stride, 0 for none. -/
-def K.ahead (dist : Nat → Nat) (k : K) : K := { k with body := k.body.ahead dist k.inputs }
+def K.ahead (dist : Nat → Nat) (k : K) : K := { k with body := k.body.aheadLarge dist k.inputs }
 
 theorem K.ahead_run (dist : Nat → Nat) (k : K) {xs : List Arg} (h : Sized k.inputs (inputBuf xs) (k.start xs)) :
     (k.ahead dist).run xs = k.run xs :=
-  ahead_exec dist _ k.body (fun j hj => by
+  aheadLarge_exec dist _ k.body (fun j hj => by
     have := (List.mem_filter.mp hj).2
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at this
     exact this.2) h

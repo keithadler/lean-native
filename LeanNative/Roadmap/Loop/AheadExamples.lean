@@ -41,6 +41,10 @@ def limit (body : Stmt) : Option Nat :=
 #guard limit (scan (.lit 8) (line (.bin .shl (.var 1) (.lit 3)))) = some 8388608
 #guard ((one (scan (.lit 16) (.vload 2 .i64 0 (.inp 0) (.var 1)))).ahead eightSteps).body matches .for_ ..
 
+-- With nested loops the choice is made once, before the outer one.
+#guard ((one (.for_ 2 (.lit 0) (.lit 9) (.lit 1) (scan (.lit 64) (line (.var 1))))).ahead eightSteps).body matches
+  .ite _ (.for_ _ _ _ _ (.for_ ..)) (.for_ _ _ _ _ (.for_ ..))
+
 -- A stride below a line, for the distance in steps.
 #guard fetches eightSteps (scan (.lit 16) (.vload 2 .i64 0 (.inp 0) (.var 1))) = 0
 -- Single bytes.
