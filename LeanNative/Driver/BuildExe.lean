@@ -786,6 +786,29 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
   guard (!out.fns.any fun f => f.name == "calloc" || f.name == "free")
   return { text := Backend.LLVMAst.PP.ppModule out, notes, placed := placed.map (·.1) ++ walks.map (·.top), threads }
 
+/-- Pick an available C/LLVM compiler (`clang` preferred for `.ll` and ThinLTO; bundled toolchain `clang` checked first). -/
+def resolveClangBin (sysroot : System.FilePath) : IO String := do
+  let bundled := sysroot / "bin" / "clang"
+  if ← bundled.pathExists then return bundled.toString
+  for cand in ["clang", "clang-18", "clang-19"] do
+    let probe ← IO.Process.output { cmd := "sh", args := #["-c", s!"command -v {cand}"] }
+    if probe.exitCode == 0 && !probe.stdout.trimAscii.isEmpty then
+      return probe.stdout.trimAscii.toString
+  throw <| IO.userError "[lean-native] clang not found in Lean sysroot or PATH"
+
+/-- Whether the processor this build compiles for has all `features`: clang answers, with the `-march` that `buildExe`
+gives it. The build machine is asked only through `-march=native`. No answer means no. -/
+def targetHas (features : List String) : IO Bool := do
+  let cpu := match ← IO.getEnv "LEAN_NATIVE_MARCH" with
+    | none | some "" => "native"
+    | some cpu => cpu
+  let answer ← (do
+    let clang ← resolveClangBin (← resolveLeanSysroot)
+    IO.Process.output { cmd := clang, args := #[s!"-march={cpu}", "-dM", "-E", "-x", "c", "/dev/null"] }).toBaseIO
+  let .ok out := answer | return false
+  let defined := out.stdout.splitOn "\n" |>.map (·.splitOn " ")
+  return out.exitCode == 0 && features.all fun f => defined.any (·.take 2 == ["#define", s!"__{f}__"])
+
 /-- Inspect and classify a `.lean` source file or pre-elaborated `--from-olean <Mod>` module under `mode`,
     falling back to `withElaboratedFile` when a candidate `.olean` is absent, stale, or fails before
     validation starts (`withIngestInput`). Both routes run `ingestValidatedForMode`; `strict` makes
@@ -826,10 +849,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           if exported.contains s then IO.eprintln s!"[K1] {s}: original function kept, it has a C name of its own"
         let plans := plans.filter (!exported.contains ·.1)
         let plans ← if plans.any (fun p => p.2.abi == .crc) then do
-          let cpu ← try IO.FS.readFile "/proc/cpuinfo" catch _ => pure ""
-          let flags := (cpu.splitOn "\n").filter (·.startsWith "flags")
-          let ok := arch == .x86_64 && !flags.isEmpty && flags.all fun line =>
-            ["avx512f", "vpclmulqdq"].all (line.splitOn " " |>.contains ·)
+          let ok ← if arch == .x86_64 then targetHas ["AVX512F", "VPCLMULQDQ"] else pure false
           pure (plans.filter fun p => ok || p.2.abi != .crc)
         else pure plans
         let trees ← if base.isSome then TreeRule.plans user (exported ++ plans.map (·.1)) else pure []
@@ -921,16 +941,6 @@ def ingestMutantFromEnv : IO (LNIR0.Module → LNIR0.Module) := do
   match (← IO.getEnv "LEAN_NATIVE_INGEST_MUTANT").getD "" with
   | "" => return id
   | sym => return dupBinderMutant sym
-
-/-- Pick an available C/LLVM compiler (`clang` preferred for `.ll` and ThinLTO; bundled toolchain `clang` checked first). -/
-def resolveClangBin (sysroot : System.FilePath) : IO String := do
-  let bundled := sysroot / "bin" / "clang"
-  if ← bundled.pathExists then return bundled.toString
-  for cand in ["clang", "clang-18", "clang-19"] do
-    let probe ← IO.Process.output { cmd := "sh", args := #["-c", s!"command -v {cand}"] }
-    if probe.exitCode == 0 && !probe.stdout.trimAscii.isEmpty then
-      return probe.stdout.trimAscii.toString
-  throw <| IO.userError "[lean-native] clang not found in Lean sysroot or PATH"
 
 def runCheckedCmd (cmd : String) (args : Array String) : IO String := do
   let out ← IO.Process.output { cmd := cmd, args := args }
