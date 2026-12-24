@@ -251,12 +251,12 @@ theorem unbox_lanes (s : St) {l i j : Nat} (hl : l < 16)
   rfl
 
 theorem pair_exec {s : St} {a : Array Int32} {p i m j : Nat} (hin : inp 0 = slots32 a)
-    (h11 : Num s 11 p) (h7 : Num s 7 i) (h6 : Num s 6 m) (hj : j < 8)
+    (h11 : Num s 31 p) (h7 : Num s 27 i) (h6 : Num s 26 m) (hj : j < 8)
     (hb : p + i + 8 + 15 * m ≤ a.size) (hN : a.size ≤ 2 ^ 32) :
     ((pair j).exec inp s).ok = s.ok ∧ ∀ k, k < 8 →
       lv ((pair j).exec inp s) (30 + j) (2 * k) = wd a (p + i + j * m + k) ∧
       lv ((pair j).exec inp s) (30 + j) (2 * k + 1) = wd a (p + i + (j + 8) * m + k) := by
-  have off : ∀ (t : St) j, j < 16 → Num t 11 p → Num t 7 i → Num t 6 m →
+  have off : ∀ (t : St) j, j < 16 → Num t 31 p → Num t 27 i → Num t 26 m →
       EvN t.vars (segOff j) ((p + i + j * m) * 8) ∧ p + i + j * m + 8 ≤ a.size := by
     intro t j hj h11 h7 h6
     have hm : j * m ≤ 15 * m := Nat.mul_le_mul_right m (by omega)
@@ -294,7 +294,7 @@ theorem pair_exec {s : St} {a : Array Int32} {p i m j : Nat} (hin : inp 0 = slot
 def segOf (l : Nat) : Nat := l / 2 + 8 * (l % 2)
 
 theorem pairs_exec {s : St} {a : Array Int32} {p i m : Nat} (hin : inp 0 = slots32 a)
-    (h11 : Num s 11 p) (h7 : Num s 7 i) (h6 : Num s 6 m)
+    (h11 : Num s 31 p) (h7 : Num s 27 i) (h6 : Num s 26 m)
     (hb : p + i + 8 + 15 * m ≤ a.size) (hN : a.size ≤ 2 ^ 32) :
     let t := (block ((List.range 8).map pair)).exec inp s
     t.ok = s.ok ∧ (∀ j, j < 8 → ∀ k, k < 8 → lv t (30 + j) (2 * k) = wd a (p + i + j * m + k) ∧
@@ -368,7 +368,7 @@ def Lanes (a : Array Int32) (p m i : Nat) (s : St) : Prop :=
   ∀ l, l < 16 → LaneOk (fun k => el a (p + segOf l * m + k)) i (lnOf s l) (lv s 4 l)
 
 theorem round_exec {s : St} {a : Array Int32} {p i m : Nat} (hin : inp 0 = slots32 a)
-    (h11 : Num s 11 p) (h7 : Num s 7 i) (h6 : Num s 6 m) (hi : i + 8 ≤ 8128)
+    (h11 : Num s 31 p) (h7 : Num s 27 i) (h6 : Num s 26 m) (hi : i + 8 ≤ 8128)
     (hb : p + i + 8 + 15 * m ≤ a.size) (hN : a.size ≤ 2 ^ 32) (H : Lanes a p m i s) :
     (round.exec inp s).ok = s.ok ∧ Lanes a p m (i + 8) (round.exec inp s) := by
   let s1 := (block ((List.range 8).map pair)).exec inp s

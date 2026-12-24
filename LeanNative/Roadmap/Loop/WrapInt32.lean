@@ -188,7 +188,8 @@ theorem bestRun32_correct {A : Allocator} {M : LLVMModule} {W : Nat} {e : BitVec
     (argsRep32 hm ho h) (bestRun32_inBounds a h) (bestRun32_splits a h) hl hr
   unfold Par.RunsAsSeq at this
   rw [bestRun32_value a h] at this
-  exact this
+  obtain ⟨F, m', h1, _, h2⟩ := this
+  exact ⟨F, m', h1, h2⟩
 
 /-! ## Concrete arrays -/
 

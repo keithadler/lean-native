@@ -11,8 +11,8 @@ the state of the scan. If not, the state stays as it is. In both cases the loop 
 elements of the chunk that are left (after a failed test: all of them).
 
 64-bit variables: 0 size in bytes, 1 elements, 2 counter of the scalar loop, 3 best sum, 4 best sum
-that ends here, 5 and 9 as in `maxsubK`, 6 length of a segment, 7 position in the segments, 8 first
-element for the scalar loop, 10 end of the chunk, 11 start of the chunk. Lane variables: 0 sums,
+that ends here, 5 and 9 as in `maxsubK`, 26 length of a segment, 27 position in the segments, 28 first
+element for the scalar loop, 30 end of the chunk, 31 start of the chunk. Lane variables: 0 sums,
 1 prefixes, 2 suffixes, 3 best parts, 4 bits, 10 and 11 loads, 30-37 elements by segment, 40-47 and
 50-57 the transposition, 60-67 elements by position.
 -/
@@ -38,7 +38,7 @@ def vmax (a b : L16) : L16 := .bin .add b (relu (.bin .sub a b))
 def halves (h : Nat) : List Nat := (List.range 16).map fun l => l / 2 * 2 + h + l % 2 * 16
 
 /-- The byte offset of the current element of segment `j`. -/
-def segOff (j : Nat) : Exp .i64 := .bin .shl (v64 11 + v64 7 + c64 j * v64 6) (c64 3)
+def segOff (j : Nat) : Exp .i64 := .bin .shl (v64 31 + v64 27 + c64 j * v64 26) (c64 3)
 
 /-- Eight elements of segments `j` and `j + 8`, unboxed. -/
 def pair (j : Nat) : Stmt :=
@@ -99,26 +99,26 @@ def join (g : Nat) : Stmt :=
     set 3 (smax (v64 3) (smax (wide 4) (v64 4 + wide 2))), set 4 (smax (wide 3) (v64 4 + wide 1))]
 
 def joins : Stmt :=
-  .seq (block ((List.range 16).map join)) (set 8 (v64 11 + .bin .shl (v64 6) (c64 4)))
+  .seq (block ((List.range 16).map join)) (set 28 (v64 31 + .bin .shl (v64 26) (c64 4)))
 
-def lanes : Stmt := .for_ 7 (c64 0) (v64 6) (c64 8) round
+def lanes : Stmt := .for_ 27 (c64 0) (v64 26) (c64 8) round
 
 /-- The end of the chunk and the length of its segments, a multiple of 8. The segments are a little shorter than
 possible: at a distance of 2 ^ k elements all 16 would use the same lines of the first cache. -/
 def bounds : Stmt :=
-  block [set 10 (.sel (.cmp .ult (v64 1) (v64 11 + c64 130048)) (v64 1) (v64 11 + c64 130048)),
-    set 6 (.bin .shl (.bin .lshr (v64 10 - v64 11) (c64 7) - .bin .lshr (v64 10 - v64 11) (c64 14)) (c64 3)),
-    set 8 (v64 11)]
+  block [set 30 (.sel (.cmp .ult (v64 1) (v64 31 + c64 130048)) (v64 1) (v64 31 + c64 130048)),
+    set 26 (.bin .shl (.bin .lshr (v64 30 - v64 31) (c64 7) - .bin .lshr (v64 30 - v64 31) (c64 14)) (c64 3)),
+    set 28 (v64 31)]
 
 def chunk : Stmt :=
   .seq bounds (.seq clear (.seq lanes (.seq bits (.seq
     (.ite (.cmp .ult (v32 0) (.lit (BitVec.ofNat 32 (2 ^ 18)))) joins .skip)
-    (.for_ 2 (v64 8) (v64 10) (c64 1) step)))))
+    (.for_ 2 (v64 28) (v64 30) (c64 1) step)))))
 
 def maxlanesK : K where
   name := "k1_max_subarray_lanes"
   params := [.bytes]
-  body := .seq (set 1 (.bin .lshr (v64 0) (c64 3))) (.for_ 11 (c64 0) (v64 1) (c64 130048) chunk)
+  body := .seq (set 1 (.bin .lshr (v64 0) (c64 3))) (.for_ 31 (c64 0) (v64 1) (c64 130048) chunk)
   out := .word .i64 (v64 3)
 
 end LeanNative.Loop.MaxSub

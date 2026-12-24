@@ -126,7 +126,7 @@ theorem sys_heap {P : Par} {W : Nat} (k : AllocBlock) (h : (sys P W refuse mix).
 /-- (a) `max_subarray` of 5, -7, 3 with three threads: every premise is met, whichever
 threads are refused and however the others interleave. -/
 theorem maxSubarray_threads (refuse : BitVec 64 → ByteMem → Bool) (mix : BitVec 64 → ByteMem → Nat → MemByte → MemByte) :
-    Par.RunsAsSeq (maxSubarrayP.parModule 3) maxSubarrayP (sys maxSubarrayP 3 refuse mix).oracle
+    Par.RunsAsSeq (maxSubarrayP.parModule 3) maxSubarrayP (sys maxSubarrayP 3 refuse mix)
       { mem := lentMem, globals := startAt maxSubarrayP } [.bytes threeWords]
       [.ptr 4096, .bits .i64 24] 8200 := by
   obtain ⟨S, hS⟩ := maxSubarray_splits threeWords (B := 7) (by decide +kernel) (by decide +kernel)
@@ -139,7 +139,7 @@ theorem maxSubarray_threads (refuse : BitVec 64 → ByteMem → Bool) (mix : Bit
 
 /-- (b) `out[i] = 2 * a[i] + a[2 - i]` with two threads that both read all of `a`. -/
 theorem scale_threads (refuse : BitVec 64 → ByteMem → Bool) (mix : BitVec 64 → ByteMem → Nat → MemByte → MemByte) :
-    Par.RunsAsSeq (scaleP.parModule 2) scaleP (sys scaleP 2 refuse mix).oracle
+    Par.RunsAsSeq (scaleP.parModule 2) scaleP (sys scaleP 2 refuse mix)
       { mem := lentMem, globals := startAt scaleP }
       [.bytes threeWords, .bytes threeWords, .word .i64 2]
       [.ptr 4096, .bits .i64 24, .ptr 4096, .bits .i64 24, .bits .i64 2] 8200 :=
@@ -155,14 +155,14 @@ theorem scale_threads (refuse : BitVec 64 → ByteMem → Bool) (mix : BitVec 64
 
 /-- (c) Two threads started, both half done when the parent goes on. -/
 theorem scale_halves : Par.RunsAsSeq (scaleP.parModule 2) scaleP
-    (sys scaleP 2 (fun _ _ => false) ThreadRules.LL.Schedule.halves).oracle
+    (sys scaleP 2 (fun _ _ => false) ThreadRules.LL.Schedule.halves)
     { mem := lentMem, globals := startAt scaleP } [.bytes threeWords, .bytes threeWords, .word .i64 2]
     [.ptr 4096, .bits .i64 24, .ptr 4096, .bits .i64 24, .bits .i64 2] 8200 := scale_threads (fun _ _ => false) ThreadRules.LL.Schedule.halves
 
 /-- (d) Three threads: those with an argument block below `a` do nothing before their join, the others are
 done at once, so the last started is done first. -/
 theorem maxSubarray_reversed (a : BitVec 64) : Par.RunsAsSeq (maxSubarrayP.parModule 3) maxSubarrayP
-    (sys maxSubarrayP 3 (fun _ _ => false) (ThreadRules.LL.Schedule.reversed a)).oracle
+    (sys maxSubarrayP 3 (fun _ _ => false) (ThreadRules.LL.Schedule.reversed a))
     { mem := lentMem, globals := startAt maxSubarrayP } [.bytes threeWords]
     [.ptr 4096, .bits .i64 24] 8200 :=
   maxSubarray_threads (fun _ _ => false) (ThreadRules.LL.Schedule.reversed a)

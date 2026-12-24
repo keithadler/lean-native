@@ -23,16 +23,16 @@ theorem free_fills {A : Allocator} {m0 m : ByteMem} {kc : AllocBlock} {p z : Bit
     (hb : b.size = z.toNat) (hH : Holds m p.toNat b)
     (hl : z.toNat ≠ 0 → ∃ k ∈ m0.allocs, k.base ≤ p.toNat ∧ p.toNat + z.toNat ≤ k.base + k.size) :
     ∃ m', A.oracle "free" [.ptr (BitVec.ofNat 64 kc.base)] m = some ⟨none, m'⟩ ∧
-      Fills m0 (.buf b) p z m' := by
+      Fills m0 (.buf b) p z m' ∧ A.Room 0 m' := by
   have hkc : kc ∈ m.allocs := e ▸ List.mem_cons_self ..
-  obtain ⟨m', h1, h2, h3, _⟩ := A.free m kc 0 hm hkc hh hr
+  obtain ⟨m', h1, h2, h3, h5⟩ := A.free m kc 0 hm hkc hh hr
   have hap := hm.apart
   rw [e, List.pairwise_cons] at hap
   have hold : ∀ k ∈ m0.allocs, k ∈ m.allocs := fun k hk => e ▸ List.mem_cons_of_mem _ hk
   have hne : ∀ k ∈ m0.allocs, k.base ≠ kc.base := fun k hk =>
     (hap.1 k hk).ne (hm.sane kc hkc) (hm.sane k (hold k hk))
-  refine ⟨m', h1, ?_, fun k hk a ha hn => (h3 k (hold k hk) (hne k hk) a ha).trans (hs k hk a ha hn),
-    b, rfl, hb, fun i hi => ?_⟩
+  refine ⟨m', h1, ⟨?_, fun k hk a ha hn => (h3 k (hold k hk) (hne k hk) a ha).trans (hs k hk a ha hn),
+    b, rfl, hb, fun i hi => ?_⟩, h5⟩
   · rw [h2, e, List.filter_cons_of_neg (by simp), List.filter_eq_self]
     exact fun k hk => decide_eq_true (hne k hk)
   · obtain ⟨k, hk, g1, g2⟩ := hl (by omega)
@@ -215,6 +215,7 @@ theorem runs (hL : Linked M P W) (T : Threads A M gl (startName P.name) e)
         (vs ++ [.ptr p, .bits .i64 (BitVec.ofNat 64 (P.total (P.rounds xs)))]) = some s ∧
       Steps M A.oracle s (P.parentCode W) st' ∧
       Fills m0 (P.parDenote W xs) p (BitVec.ofNat 64 (P.total (P.rounds xs))) st'.mem ∧
+      A.Room 0 st'.mem ∧
       evalOperand st' (reg (2 * P.params.length)) = .ptr p := by
   -- arguments
   obtain ⟨sa, a1, a2, a3, a4, a5, a6, _⟩ := bind_ok ha (j := 0) (st := { mem := m0, globals := gl })
@@ -329,7 +330,7 @@ theorem runs (hL : Linked M P W) (T : Threads A M gl (startName P.name) e)
     (.reg _ hR5.out) hR5.outv hres G.1
   have hzn : z.toNat = P.total (P.rounds xs) := by rw [← hz]; exact ofNat_toNat (by omega)
   have hal6 : s6.mem.allocs = kc :: m0.allocs := (w3.trans (e4.1.trans d5)).trans c7
-  obtain ⟨m', x1, x2⟩ := free_fills (p := p) (z := z) (b := B) (hS4.wf.same (w3.trans e4.1)) hal6 c2
+  obtain ⟨m', x1, x2, x3⟩ := free_fills (p := p) (z := z) (b := B) (hS4.wf.same (w3.trans e4.1)) hal6 c2
     (A.room_cells hroom5 w3 w4) (fun b hb a hin hn => by
       rw [hzn] at hn
       have hno : ¬ (kc.base ≤ a ∧ a < kc.base + P.ctlSize W) := fun h => hS.ctl_old h.1 h.2 hb hin
@@ -344,7 +345,7 @@ theorem runs (hL : Linked M P W) (T : Threads A M gl (startName P.name) e)
       obtain ⟨b, b1, _, b3, b4, _⟩ := hl h0
       exact ⟨b, b1, b3, b4⟩)
   have hR6 := hR5.move w2 (Nat.le_refl _)
-  refine ⟨s0, { s6 with mem := m' }, hbind, ?_, w6 ▸ x2, hR6.outv⟩
+  refine ⟨s0, { s6 with mem := m' }, hbind, ?_, w6 ▸ x2, x3, hR6.outv⟩
   unfold parentCode
   simp only [hc]
   refine (Steps.of_all r1.run).append (Steps.append (a := [_]) (t := s3)
@@ -370,10 +371,11 @@ theorem lower_correct (hL : Linked M P W) (st : ExecState)
     (hl : Lent st.mem xs vs p (BitVec.ofNat 64 (P.total (P.rounds xs))))
     (hr : A.Room (W * T.cost + allocCost (P.ctlSize W)) st.mem) :
     ∃ F m', Fills st.mem (P.parDenote W xs) p (BitVec.ofNat 64 (P.total (P.rounds xs))) m' ∧
+      A.Room 0 m' ∧
       ∀ f, F ≤ f → ∀ dst, runCallWith M f st (some dst) .ccc ptrTy P.name
         (vs ++ [.ptr p, .bits .i64 (BitVec.ofNat 64 (P.total (P.rounds xs)))]) A.oracle =
         .inr (bindReg { st with mem := m' } dst (.ptr p)) := by
-  obtain ⟨s, st', h1, h2, h3, h4⟩ := runs hL T he hal hm ha hok ht hl hr
+  obtain ⟨s, st', h1, h2, h3, h5, h4⟩ := runs hL T he hal hm ha hok ht hl hr
   have hE : Ends M A.oracle (P.parentFn W) s
       ⟨bn 0, [], P.parentCode W, .ret (some (ptrTy, reg (2 * P.params.length)))⟩
       (.returned (some (.ptr p)) st'.mem) :=
@@ -382,7 +384,7 @@ theorem lower_correct (hL : Linked M P W) (st : ExecState)
       rw [h4]
   obtain ⟨F, h⟩ := call_all (fn := P.parentFn W) (st := st) (ty := ptrTy) hL.name
     (hL.hosts.fns _ (by simp [parFns])) rfl rfl h1 hE
-  exact ⟨F, st'.mem, h3, h⟩
+  exact ⟨F, st'.mem, h3, h5, h⟩
 
 end Par
 

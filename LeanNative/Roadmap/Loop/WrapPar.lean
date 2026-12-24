@@ -111,7 +111,7 @@ theorem Desc.WrapsPar.contract (h : d.WrapsPar P) (hL : Par.Linked M P W)
     subst hg
     rw [h2] at ha
     rw [hz] at hl ⊢
-    have : Par.RunsAsSeq M P A.oracle st xs us p := by
+    have : Par.RunsAsSeq M P A st xs us p := by
       unfold Par.Splittable at hs
       cases hk : P.kind with
       | slices s => rw [hk] at hs; exact Par.correct_slices hk hL st T he hal hm ha hb hs hl hr
@@ -119,7 +119,7 @@ theorem Desc.WrapsPar.contract (h : d.WrapsPar P) (hL : Par.Linked M P W)
         rw [hk] at hs
         obtain ⟨S, hs⟩ := hs
         exact Par.correct_reduce hk hL st T he hal hm ha hb hs hl hr
-    obtain ⟨F, m', a1, a2⟩ := this
+    obtain ⟨F, m', a1, _, a2⟩ := this
     exact ⟨m', a1, F, fun f hf => by rw [h1]; exact a2 f hf dst⟩
   unfold Desc.Kernel
   unfold Desc.size at hbuf ⊢

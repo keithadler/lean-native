@@ -33,11 +33,12 @@ theorem shaped_of_rep {m : ByteMem} (h : ArgsRep m P.params xs vs) : P.shaped xs
   obtain ⟨_, _, _, _, _, _, a6, _⟩ := bind_ok h (j := 0) (st := { mem := m }) (zero_bound _) (zero_rel _)
   exact a6
 
-/-- What a call of the parallel function does: it is as if `P.seq` had run. -/
-def RunsAsSeq (M : LLVMModule) (P : Par) (O : Oracle) (st : ExecState) (xs : List Arg)
+/-- What a call of the parallel function does: it is as if `P.seq` had run, and the allocator can go on. -/
+def RunsAsSeq (M : LLVMModule) (P : Par) (A : Allocator) (st : ExecState) (xs : List Arg)
     (vs : List LLVMVal) (p : BitVec 64) : Prop :=
-  ∃ F m', Fills st.mem (P.seq.denote xs) p (P.seq.outSize xs) m' ∧ ∀ f, F ≤ f → ∀ dst,
-    runCallWith M f st (some dst) .ccc ptrTy P.name (vs ++ [.ptr p, .bits .i64 (P.seq.outSize xs)]) O =
+  ∃ F m', Fills st.mem (P.seq.denote xs) p (P.seq.outSize xs) m' ∧ A.Room 0 m' ∧
+    ∀ f, F ≤ f → ∀ dst,
+    runCallWith M f st (some dst) .ccc ptrTy P.name (vs ++ [.ptr p, .bits .i64 (P.seq.outSize xs)]) A.oracle =
       .inr (bindReg { st with mem := m' } dst (.ptr p))
 
 /-- **Writes into disjoint slices.** -/
@@ -46,7 +47,7 @@ theorem correct_slices {s : Nat} (hk : P.kind = .slices s) (hL : Linked M P W) (
     (he : st.globals.lookup (startName P.name) = some e) (hal : ∀ k, A.Heap k → k.base % 8 = 0)
     (hm : WF st.mem) (ha : ArgsRep st.mem P.params xs vs) (hok : P.seq.inBounds xs = true)
     (ht : P.rounds xs * s < 2 ^ 63) (hl : Lent st.mem xs vs p (P.seq.outSize xs))
-    (hr : A.Room (W * T.cost + allocCost (P.ctlSize W)) st.mem) : RunsAsSeq M P A.oracle st xs vs p := by
+    (hr : A.Room (W * T.cost + allocCost (P.ctlSize W)) st.mem) : RunsAsSeq M P A st xs vs p := by
   have hx := shaped_of_rep ha
   have h := lower_correct hL st T he hal hm ha ((slices_ok hk hL.indep hx ht hL.pos).mp hok)
     (by simp only [total, hk]; exact ht) (seq_outSize ▸ hl) hr
@@ -67,7 +68,7 @@ theorem correct_reduce {u : List (BitVec 64)} {one join : List (Exp .i64)}
     {S : Nat → Nat → List (BitVec 64)}
     (hS : Splits (P.joinW join) u (P.value one xs) (P.rounds xs) S)
     (hl : Lent st.mem xs vs p (P.seq.outSize xs))
-    (hr : A.Room (W * T.cost + allocCost (P.ctlSize W)) st.mem) : RunsAsSeq M P A.oracle st xs vs p := by
+    (hr : A.Room (W * T.cost + allocCost (P.ctlSize W)) st.mem) : RunsAsSeq M P A st xs vs p := by
   have hx := shaped_of_rep ha
   have hs := hL.small
   have hw := width_small hs

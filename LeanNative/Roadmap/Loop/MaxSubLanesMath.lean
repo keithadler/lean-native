@@ -10,7 +10,7 @@ def el (a : Array Int32) (i : Nat) : Int := (val a i).toInt
 /-! ## The summary of a segment -/
 
 /-- Sum, best prefix, best suffix and best part of the first `m` elements of `f` (0 for empty). -/
-structure Sm where
+@[ext] structure Sm where
   su : Int
   pr : Int
   sf : Int
