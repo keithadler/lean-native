@@ -2,21 +2,28 @@ import Lean
 import LeanNative.Rewrite.Rules
 
 /-!
-# Rewriting a program with proved general equations
+# Rewriting a finished program with proved general equations
 
 `LEAN_NATIVE_RULES=1` turns this on. A rule is a theorem
 
   `theorem r {params} (unfold₁ : ∀ xs, g xs = body) … (side₁ : P) … (guard : test = true) : naive params = fast params`
 
-from the rules library. For every definition `f` of the program, right after the command that defines it, the engine
-looks for subterms that are instances of `naive`, proves the hypotheses, defines `f._fast` and has the kernel check
-`f = f._fast`. That theorem is registered as a `csimp` lemma, so later definitions call `f._fast`. The hypotheses:
+from the rules library. The order of events:
 
-* `unfold…`: `g` was matched with a recursive helper of the program; its unfold lemma is matched with `body`.
-* `guard…`: tested at run time; `f._fast` is `if test then fast else f`.
-* all others: closed by the fixed tactic list `sideTactic`.
+1. The program is elaborated and compiled by stock Lean, under exactly its own imports (`withElaboratedFile`). The engine
+   starts from that finished environment and never elaborates the program again, so no part of it can see the library.
+2. The rules library is copied into the finished environment (`bringLibrary`).
+3. In every definition `f` the engine looks for instances of `naive`, proves the hypotheses and defines `f._fast` and the
+   theorem `f = f._fast` (`processDecl`). The hypotheses:
+   * `unfold…`: `g` was matched with a recursive helper of the program; its unfold lemma is matched with `body`.
+   * `guard…`: tested at run time; `f._fast` is `if test then fast else f`.
+   * all others: closed by the fixed tactic list `sideTactic`.
+4. `f` is kept as it is if compiled code reachable from it need not be the code of its definition (`checkCone`).
+5. The kernel checks `f = f._fast` again, with everything below it, on top of a fresh import of the program's own imports
+   (`recheck`).
+6. The compiled code of `f` becomes a call of `f._fast` (`redirect`). All other code stays what stock Lean generated.
 
-If anything fails, nothing is added to the environment and the original definition is compiled.
+If anything fails, the finished environment is used unchanged.
 Matching looks at terms only, never at names or sizes.
 -/
 
@@ -132,32 +139,92 @@ where
 
 /-! ## Constants that must not take part -/
 
-/-- Constants of the program (not of imported modules) reachable from `e`. -/
-partial def programConsts (e : Expr) : CoreM NameSet := do
-  let env ← getEnv
-  let rec go (todo : List Name) (seen : NameSet) : NameSet :=
-    match todo with
-    | [] => seen
-    | n :: rest =>
-      if seen.contains n || (env.getModuleIdxFor? n).isSome then go rest seen
-      else
-        let more := match env.find? n with
-          | some (.defnInfo c) => c.value.getUsedConstants.toList
-          | some (.opaqueInfo c) => c.value.getUsedConstants.toList
-          | _ => []
-        go (more ++ rest) (seen.insert n)
-  return go e.getUsedConstants.toList {}
+/-- Printing to the error stream from pure code: the naive and the fast form may do it a different number of times. -/
+def noisy : List Name := [``dbgTrace, ``dbgTraceVal, ``dbgTraceIfShared, ``dbgStackTrace, ``dbgSleep, ``panic, ``panicCore,
+  ``panicWithPos, ``panicWithPosWithDecl]
 
-/-- Why the compiled code of `n` need not be the code of its definition. -/
-def overridden? (n : Name) : CoreM (Option String) := do
+/-- By convention the toolchain marks functions that may panic with `!`. -/
+def isNoisy (n : Name) : Bool :=
+  noisy.contains n || (match n with | .str _ s => s.contains '!' | _ => false)
+
+/-- What has to be known about the finished program. -/
+structure Program where
+  /-- the environment stock Lean left behind -/
+  env : Environment
+  /-- real path of the toolchain's library -/
+  toolchain : String
+  /-- constants `a` of equations `a = b` stated by the program: any of them may have been a `csimp` lemma for a while -/
+  replaced : NameSet
+
+/-- Does the module of `n` belong to the toolchain? -/
+def ofToolchain (p : Program) (cache : IO.Ref (Std.HashMap Nat Bool)) (i : ModuleIdx) : IO Bool := do
+  if let some b := (← cache.get)[i.toNat]? then return b
+  let some m := p.env.header.moduleNames[i.toNat]? | return false
+  let b ← try pure ((← IO.FS.realPath (← findOLean m)).toString.startsWith (p.toolchain ++ "/")) catch _ => pure false
+  cache.modify (·.insert i.toNat b)
+  return b
+
+def equatedConst? (type : Expr) : Option Name :=
+  match type.eq? with
+  | some (_, .const a _, .const _ _) => some a
+  | _ => none
+
+def Program.ofEnv (env : Environment) (sysroot : System.FilePath) : IO Program := do
+  let p : Program := { env, toolchain := (← IO.FS.realPath (sysroot / "lib" / "lean")).toString, replaced := {} }
+  let cache ← IO.mkRef {}
+  let mut replaced := env.constants.map₂.foldl (init := ({} : NameSet)) fun s _ c =>
+    if let some a := equatedConst? c.type then s.insert a else s
+  for i in [0:env.header.moduleData.size] do
+    unless ← ofToolchain p cache i do
+      for c in env.header.moduleData[i]!.constants do
+        if let some a := equatedConst? c.type then replaced := replaced.insert a
+  return { p with replaced }
+
+def isRecursive (env : Environment) (n : Name) : Bool :=
+  (Structural.eqnInfoExt.find? env n).isSome || (WF.eqnInfoExt.find? env n).isSome ||
+    (PartialFixpoint.eqnInfoExt.find? env n).isSome
+
+/-- Why the compiled code of the program's constant `n` need not be the code of its definition. `implemented_by` and
+`extern` cannot be withdrawn or made local, so the final state shows every use of them. -/
+def overridden? (env : Environment) (n : Name) : Option String :=
+  if (Compiler.getImplementedBy? env n).isSome then some s!"{n} is implemented_by another function"
+  else if isExtern env n then some s!"{n} is extern"
+  else if hasInitAttr env n then some s!"{n} is computed by an initializer"
+  else if env.contains (Compiler.mkUnsafeRecName n) && !isRecursive env n then some s!"{n} has foreign compiled code"
+  else match env.find? n with
+    | some (.defnInfo c) => if c.safety != .safe then some s!"{n} is unsafe or partial" else none
+    | some (.opaqueInfo _) => some s!"{n} is opaque"
+    | some (.axiomInfo _) => some s!"{n} is an axiom"
+    | _ => none
+
+/-- Look at everything the code of `roots` can reach. The reason to refuse, if there is one. -/
+def checkCone (p : Program) (roots : List Expr) : CoreM (Option String) := do
   let env ← getEnv
-  if (Compiler.getImplementedBy? env n).isSome then return some s!"{n} is implemented_by another function"
-  if isExtern env n then return some s!"{n} is extern"
-  if (Compiler.CSimp.ext.getState env).map.contains n then return some s!"{n} has a csimp lemma"
-  match env.find? n with
-  | some (.defnInfo c) => if c.safety != .safe then return some s!"{n} is unsafe or partial"
-  | some (.opaqueInfo _) => return some s!"{n} is opaque"
-  | _ => pure ()
+  let cache ← IO.mkRef {}
+  let mut seen : NameSet := {}
+  let mut todo := roots.flatMap (·.getUsedConstants.toList)
+  while true do
+    let n :: rest := todo | break
+    todo := rest
+    if seen.contains n || (Compiler.isUnsafeRecName? n).isSome then continue
+    seen := seen.insert n
+    if p.replaced.contains n then return some s!"{n} may have been replaced by a csimp lemma"
+    match env.getModuleIdxFor? n with
+    | some i =>
+      unless ← ofToolchain p cache i do return some s!"{n} belongs to an imported module outside the toolchain"
+      -- the toolchain's own code is trusted; it is only searched for constants the program replaced
+      if p.replaced.isEmpty then continue
+    | none =>
+      if p.env.contains n then
+        if let some why := overridden? env n then return some why
+    match env.find? n with
+    | some (.defnInfo c) =>
+      let used := c.value.getUsedConstants.toList
+      if p.env.contains n && (env.getModuleIdxFor? n).isNone then
+        if let some d := used.find? isNoisy then return some s!"{n} uses {d}, which writes to the error stream"
+      todo := used ++ todo
+    | some (.opaqueInfo c) => todo := c.value.getUsedConstants.toList ++ todo
+    | _ => pure ()
   return none
 
 /-! ## One rule at one term -/
@@ -274,14 +341,6 @@ structure Search where
   refusals : Array String := #[]
   matchNs : Nat := 0
 
-/-- Put the values of `let` variables into `e`, so that the check for overridden constants sees them. -/
-def letValues (e : Expr) : MetaM Expr :=
-  Meta.transform e (pre := fun e => do
-    let .fvar x := e | return .continue
-    match ← x.getValue? with
-    | some v => return .visit v
-    | none => return .continue)
-
 /-- Look for rule instances in `body` from the outside in and return `(new body, proof of body = new body)`.
 Guards stay with the term they belong to: `if guard then fast else term`. -/
 def rewriteBody (body : Expr) (st : IO.Ref Search) : MetaM (Option (Expr × Expr)) := do
@@ -293,16 +352,13 @@ def rewriteBody (body : Expr) (st : IO.Ref Search) : MetaM (Option (Expr × Expr
       | .miss => pure ()
       | .refused why => st.modify fun s => { s with refusals := s.refusals.push s!"{r}: {why}" }
       | .hit h =>
-        for c in ← programConsts (← letValues e) do
-          if let some why ← overridden? c then
-            st.modify fun s => { s with refusals := s.refusals.push s!"{r}: {why}" }
-            return .continue
         st.modify fun s => { s with hits := s.hits.push h }
         match h.guard? with
         | none => return .done { expr := h.fast, proof? := some h.proof }
         | some g =>
           let c ← mkEq g (mkConst ``true)
-          let new ← mkAppM ``ite #[c, h.fast, e]
+          -- the instance is named: the program may have instances of its own
+          let new ← mkAppOptM ``ite #[none, c, mkApp2 (mkConst ``instDecidableEqBool) g (mkConst ``true), h.fast, e]
           let pf ← mkAppM ``LeanNative.Rules.guarded #[h.proof]
           return .done { expr := new, proof? := some pf }
     return .continue
@@ -332,88 +388,250 @@ partial def rewriteSteps (body : Expr) (st : IO.Ref Search) : MetaM (Option (Exp
 
 def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
-/-- Try to replace `f`. All changes to the environment are undone if anything fails. -/
-def processDecl (f : Name) : CoreM Unit := do
+def say (s : String) : IO Unit := IO.eprintln s!"[lean-native] rules: {s}"
+
+/-- Try to define `f._fast` and to prove `f = f._fast`. All changes to the environment are undone if anything fails. -/
+def processDecl (p : Program) (f : Name) : CoreM Bool := do
   let env0 ← getEnv
-  let some (.defnInfo info) := env0.find? f | return
-  if info.safety != .safe || f.isInternalDetail || isNoncomputable env0 f then return
-  if ← Meta.MetaM.run' (isProp info.type <||> isTypeFormerType info.type) then return
-  if info.value.getUsedConstants.contains f then return
+  let some (.defnInfo info) := env0.find? f | return false
+  if info.safety != .safe || f.isInternalDetail || isNoncomputable env0 f then return false
+  if ← Meta.MetaM.run' (isProp info.type <||> isTypeFormerType info.type) then return false
+  if info.value.getUsedConstants.contains f then return false
   let st ← IO.mkRef ({} : Search)
   let t0 ← IO.monoNanosNow
-  let say (s : String) : CoreM Unit := IO.eprintln s!"[lean-native] rules: {f}: {s}"
-  try
-    let res ← Meta.MetaM.run' <| withOptions (fun o => o.setBool `linter.all false) do
-      lambdaTelescope info.value fun xs body => do
-        let some (new, pf) ← rewriteSteps body st | return none
-        let hits := (← st.get).hits
-        if let some why ← overridden? f then
-          say s!"not rewritten, {why}"; return none
-        let us := info.levelParams.map mkLevelParam
-        let fast := f ++ `_fast
-        let value ← instantiateMVars (← mkLambdaFVars xs new)
-        let t1 ← IO.monoNanosNow
-        addAndCompile <| .defnDecl {
-          name := fast, levelParams := info.levelParams, type := info.type, value,
-          hints := .abbrev, safety := .safe }
-        let type ← mkEq (mkConst f us) (mkConst fast us)
-        let mut p := pf
-        for x in xs.reverse do p ← mkFunExt (← mkLambdaFVars #[x] p)
-        let thm := f ++ `_eq_fast
-        addDecl <| .thmDecl { name := thm, levelParams := info.levelParams, type, value := ← instantiateMVars p }
-        let axioms ← collectAxioms thm
-        for a in axioms do
-          unless allowedAxioms.contains a do throwError "the equation depends on the axiom {a}"
-        Compiler.CSimp.add thm .global
-        let t2 ← IO.monoNanosNow
-        return some (hits, t1, t2)
-    match res with
-    | some (hits, t1, t2) =>
+  let ok ← try
+    Meta.MetaM.run' <| lambdaTelescope info.value fun xs body => do
+      let some (new, pf) ← rewriteSteps body st | return false
+      let hits := (← st.get).hits
+      let us := info.levelParams.map mkLevelParam
+      let fast := f ++ `_fast
+      let value ← instantiateMVars (← mkLambdaFVars xs new)
+      if let some why ← checkCone p [mkConst f us, value] then
+        say s!"{f}: not rewritten, {why}"
+        return false
+      let t1 ← IO.monoNanosNow
+      addAndCompile <| .defnDecl {
+        name := fast, levelParams := info.levelParams, type := info.type, value,
+        hints := .abbrev, safety := .safe }
+      let type ← mkEq (mkConst f us) (mkConst fast us)
+      let mut p := pf
+      for x in xs.reverse do p ← mkFunExt (← mkLambdaFVars #[x] p)
+      let thm := f ++ `_eq_fast
+      addDecl <| .thmDecl { name := thm, levelParams := info.levelParams, type, value := ← instantiateMVars p }
+      for a in ← collectAxioms thm do
+        unless allowedAxioms.contains a do throwError "the equation depends on the axiom {a}"
+      let t2 ← IO.monoNanosNow
       let names := ", ".intercalate (hits.toList.map (toString ·.rule))
-      say s!"replaced by {f}._fast with {names} (matching and side conditions {(t1 - t0) / 1000} us, definition, kernel check and compilation {(t2 - t1) / 1000} us)"
-    | none => setEnv env0
+      say s!"{f}: equal to {f}._fast by {names} (matching and side conditions {(t1 - t0) / 1000} us, definition, kernel check and compilation {(t2 - t1) / 1000} us)"
+      return true
   catch e =>
-    setEnv env0
-    say s!"not rewritten, {← e.toMessageData.toString}"
-  for r in (← st.get).refusals.toList.eraseDups do say s!"original code kept for {r.replace "\n" " "}"
+    say s!"{f}: not rewritten, {← e.toMessageData.toString}"
+    pure false
+  for r in (← st.get).refusals.toList.eraseDups do say s!"{f}: original code kept for {r.replace "\n" " "}"
+  unless ok do setEnv env0
+  return ok
 where
   mkFunExt (h : Expr) : MetaM Expr := mkAppM ``funext #[h]
 
-/-! ## The frontend loop -/
+/-! ## The rules library in the finished environment -/
 
-/-- Elaborate `src` like `Lean.Elab.runFrontend`, command by command, with the rules library imported and every new
-definition offered to the rules. `none` if there was any error; the caller then uses the ordinary frontend. -/
-def elaborate (src filePath : String) (opts : Options) (modName : Name) : IO (Option Environment) := do
-  let ictx := Parser.mkInputContext src filePath
-  let (header, pstate, msgs) ← Parser.parseHeader ictx
-  let imports := Elab.headerToImports header
-  let env ← importModules (loadExts := true) (imports.push { module := rulesModule }) opts
-  let env := env.setMainModule modName
-  if msgs.hasErrors then return none
-  let mut st : Frontend.State := { commandState := Command.mkState env msgs opts, parserState := pstate, cmdPos := pstate.pos }
-  let mut done := false
-  while !done do
-    let before := st.commandState.env
-    let (d, st') ← (Frontend.processCommand.run { inputCtx := ictx }).run st
-    st := st'
-    done := d
-    if st.commandState.messages.hasErrors then return none
-    let env := st.commandState.env
-    let news := env.constants.map₂.foldl (init := #[]) fun acc n _ =>
-      if before.constants.map₂.contains n then acc else acc.push n
-    if news.isEmpty then continue
-    let ctx : Core.Context := { fileName := filePath, fileMap := ictx.fileMap, options := opts, maxHeartbeats := 400000000 }
-    let ((), s) ← (news.forM processDecl).toIO ctx { env }
-    st := { st with commandState := { st.commandState with env := s.env } }
-  if st.commandState.messages.hasErrors then return none
-  return some st.commandState.env
+/-- Constants whose code is needed by the code of `n`. Recursive functions are compiled from their recursion equations. -/
+def codeConsts (lib : Environment) (n : Name) : List Name :=
+  match lib.find? (Compiler.mkUnsafeRecName n) <|> lib.find? n with
+  | some (.defnInfo c) => c.value.getUsedConstants.toList.map fun m => (Compiler.isUnsafeRecName? m).getD m
+  | _ => []
 
-/-- Drop the call of the library's module initializer from `EmitC` output: all library code that is used has been
-inlined or specialised into the program. (If something was left, linking fails and the program is built without rules.) -/
-def dropLibraryInit (env : Environment) (c : String) : String :=
-  let pkg? := (env.getModuleIdx? rulesModule).bind (env.getModulePackageByIdx? ·)
-  let fn := mkModuleInitializationFunctionName rulesModule pkg?
-  let c := String.join (c.splitOn s!"lean_object* {fn}(uint8_t builtin);\n")
-  String.join (c.splitOn s!"res = {fn}(builtin);\nif (lean_io_result_is_error(res)) return res;\nlean_dec_ref(res);\n")
+/-- Private names of the library's modules get a public name of their own: private names of different modules may not meet
+in one file. -/
+def publicName (n : Name) : Name :=
+  match privatePrefix? n with
+  | some p => (`LeanNative.Rules.Private ++ p.replacePrefix `_private .anonymous).components.foldl (init := .anonymous)
+      (fun acc c => match c with | .num _ k => .str acc s!"m{k}" | c => acc ++ c) ++ privateToUserName n
+  | none => n
+
+partial def publicExpr (e : Expr) : Expr :=
+  e.replace fun
+    | .const n us => some (.const (publicName n) us)
+    | .proj n i b => if isPrivateName n then some (.proj (publicName n) i (publicExpr b)) else none
+    | _ => none
+
+/-- Copy the library, with the attributes that matter for matching and compilation, and compile what the right sides of
+the rules use. The kernel does not look at the copies here: `recheck` sends all that an equation rests on to it. -/
+def bringLibrary (lib : Environment) : CoreM Unit := do
+  let mine (n : Name) : Bool := match lib.getModuleIdxFor? n with
+    | some i => (`LeanNative).isPrefixOf lib.header.moduleNames[i.toNat]!
+    | none => false
+  if (← getEnv).constants.map₂.toList.any (fun (n, _) => (`LeanNative.Rules).isPrefixOf n) then
+    throwError "the program has constants in the namespace of the rules library"
+  -- depth first, dependencies before users
+  let mut todo : List (Name × Bool) := (`LeanNative.Rules.guarded :: ruleTable).map (·, false)
+  let mut seen : NameSet := {}
+  let mut order : Array Name := #[]
+  while true do
+    let (n, done) :: rest := todo | break
+    todo := rest
+    if done then
+      order := order.push n
+      continue
+    if seen.contains n then continue
+    seen := seen.insert n
+    let env ← getEnv
+    unless mine n do
+      -- shared with the program only if both have it from the toolchain
+      unless env.contains n && (env.getModuleIdxFor? n).isSome do throwError "{n} is not available under the program's imports"
+      continue
+    if env.contains n then throwError "the program imports the rules library"
+    let some c := lib.find? n | throwError "{n} not found"
+    let twin := Compiler.mkUnsafeRecName n
+    let deps := c.getUsedConstantsAsSet.toList ++ (match c with | .inductInfo i => i.ctors | _ => []) ++
+      (if (Compiler.isUnsafeRecName? n).isSome then [] else if lib.contains twin then [twin] else [])
+    todo := deps.map (·, false) ++ (n, true) :: todo
+  for o in order do
+    let n := publicName o
+    if (← getEnv).contains n then continue
+    match lib.find? o with
+    | some (.defnInfo d) =>
+      let d := { d with name := n, type := publicExpr d.type, value := publicExpr d.value, all := [n] }
+      addDecl <| if d.safety == .safe then .defnDecl d else .mutualDefnDecl [d]
+      setReducibilityStatus n (getReducibilityStatusCore lib o)
+      if let some k := Compiler.getInlineAttribute? lib o then
+        match Compiler.setInlineAttribute (← getEnv) n k with
+        | .ok env => setEnv env
+        | .error e => throwError e
+      if let some ps := Compiler.specializeAttr.getParam? lib o then
+        match Compiler.specializeAttr.setParam (← getEnv) n ps with
+        | .ok env => setEnv env
+        | .error e => throwError e
+    | some (.thmInfo t) => addDecl (.thmDecl { t with name := n, type := publicExpr t.type, value := publicExpr t.value, all := [n] })
+    | some (.inductInfo i) =>
+      unless i.all == [i.name] do throwError "mutual inductive type in the rules library"
+      let ctors := i.ctors.filterMap fun c => (lib.find? c).map fun k => { name := publicName c, type := publicExpr k.type }
+      addDecl (.inductDecl i.levelParams i.numParams [{ name := n, type := publicExpr i.type, ctors }] false)
+    | some (.ctorInfo _) | some (.recInfo _) => pure ()
+    | _ => throwError "unexpected constant {n} in the rules library"
+  -- code: everything the right sides reach
+  let mut roots : List (Name × Bool) := []
+  for r in ruleTable do
+    let some (.thmInfo t) := lib.find? r | throwError "{r} not found"
+    let rhs ← Meta.MetaM.run' <| forallTelescope t.type fun _ e => do
+      let some (_, _, rhs) := e.eq? | throwError "{r} is not an equation"
+      return rhs
+    roots := rhs.getUsedConstants.toList.map (·, false) ++ roots
+  let mut visited : NameSet := {}
+  while true do
+    let (n, done) :: rest := roots | break
+    roots := rest
+    if done then
+      unless ← Meta.MetaM.run' (do let t := (← getConstInfo (publicName n)).type; isProp t <||> isTypeFormerType t) do compileDecls #[publicName n]
+      continue
+    if visited.contains n || !mine n then continue
+    visited := visited.insert n
+    if let some (.defnInfo _) := lib.find? n then
+      roots := (codeConsts lib n).map (·, false) ++ (n, true) :: roots
+
+/-! ## The last check, and the new code -/
+
+/-- Send the equations and everything they rest on to the kernel once more, on top of a fresh import of the program's
+imports. Nothing the program did to its environment (options, unchecked declarations) can matter here. -/
+def recheck (thms : Array Name) : CoreM Unit := do
+  let env ← getEnv
+  let base ← importModules env.header.imports {}
+  let mut todo := thms.toList
+  let mut news : Std.HashMap Name ConstantInfo := {}
+  while true do
+    let n :: rest := todo | break
+    todo := rest
+    if news.contains n || base.contains n then continue
+    let some c := env.find? n | throwError "{n} not found"
+    if c.isUnsafe || c.isPartial then throwError "{n} is unsafe or partial"
+    news := news.insert n c
+    todo := c.getUsedConstantsAsSet.toList ++ (match c with | .inductInfo i => i.ctors ++ i.all | _ => []) ++ todo
+  let r ← base.toKernelEnv.replay news
+  for n in thms do
+    unless (r.find? n).isSome do throwError "{n} was not checked"
+
+open Compiler.LCNF in
+/-- Values of this compiler type may be counted references. -/
+def counted (type : Expr) : Bool := type == ImpureType.object || type == ImpureType.tobject
+
+open Compiler.LCNF in
+/-- Make the compiled code of `f` a call of `f._fast`. Callers were compiled against the signature of `f`, so that stays:
+an argument `f` borrows and `f._fast` consumes gets a new reference, one that `f` consumes and `f._fast` borrows is
+released after the call. -/
+def redirect (f : Name) : CoreM Unit := do
+  let some d := impureExt.getState (← getEnv) |>.find? f | throwError "{f} has no code of its own"
+  let some new := impureExt.getState (← getEnv) |>.find? (f ++ `_fast) | throwError "{f}._fast has no code"
+  let .code _ := d.value | throwError "{f} has no code of its own"
+  if d.params.isEmpty then throwError "{f} is a constant"
+  unless d.type == new.type && d.params.map (·.type) == new.params.map (·.type) do
+    throwError "{f} and {f}._fast have different types in the compiler"
+  let res : LetDecl .impure := {
+    fvarId := ← mkFreshFVarId, binderName := `r, type := d.type,
+    value := .fap (f ++ `_fast) (d.params.map (.fvar ·.fvarId)) }
+  let mut code : Code .impure := .return res.fvarId
+  for p in d.params, q in new.params do
+    if counted p.type && !p.borrow && q.borrow then
+      code := .dec p.fvarId 1 (!(p.type == ImpureType.object)) false none code
+  code := .let res code
+  for p in d.params, q in new.params do
+    if counted p.type && p.borrow && !q.borrow then
+      code := .inc p.fvarId 1 (!(p.type == ImpureType.object)) false code
+  modifyEnv (impureExt.modifyState · (·.insert f { d with value := .code code }))
+
+open Compiler.LCNF in
+/-- Remove library code that nothing calls. -/
+def dropUnused (stock : Environment) : CoreM Unit := do
+  let all := impureExt.getState (← getEnv)
+  let mut todo := (impureExt.getState stock).toList.map (·.1)
+  let mut keep : NameSet := {}
+  while true do
+    let n :: rest := todo | break
+    todo := rest
+    if keep.contains n then continue
+    let some d := all.find? n | continue
+    keep := keep.insert n
+    let .code c := d.value | continue
+    let used ← (c.forM fun
+      | .let l _ => match l.value with
+        | .fap g _ _ | .pap g _ _ => modify (g :: ·)
+        | _ => pure ()
+      | _ => pure () : StateT (List Name) CoreM Unit).run []
+    todo := used.2.flatMap (fun g => [g, g ++ `_boxed]) ++ todo
+  modifyEnv (impureExt.modifyState · fun s => s.foldl (init := s) fun s n _ => if keep.contains n then s else s.erase n)
+
+/-- Apply the rules to a finished program. On any failure the result is `env`. -/
+def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : System.FilePath) : IO Environment := do
+  if env.header.isModule then
+    say "not used for files with a `module` header"
+    return env
+  if env.constants.map₂.toList.any (·.2.type.isConstOf ``Compiler.LCNF.PassInstaller) then
+    say "not used for programs that change the compiler"
+    return env
+  let t0 ← IO.monoMsNow
+  let ctx : Core.Context := { fileName, fileMap, options := {}, maxHeartbeats := 400000000 }
+  let act : CoreM Unit := do
+    let p ← Program.ofEnv env sysroot
+    let lib ← importModules #[{ module := rulesModule }] {}
+    withOptions (debug.skipKernelTC.set · true) (bringLibrary lib)
+    let t1 ← IO.monoMsNow
+    let names := (env.constants.map₂.foldl (init := #[]) fun acc n _ => acc.push n).qsort Name.lt
+    let done ← names.filterM (processDecl p)
+    if done.isEmpty then
+      setEnv env
+      return
+    let t2 ← IO.monoMsNow
+    recheck (done.map (· ++ `_eq_fast))
+    let t3 ← IO.monoMsNow
+    for f in done do
+      try redirect f; say s!"{f}: replaced by {f}._fast"
+      catch e => say s!"{f}: not replaced, {← e.toMessageData.toString}"
+    dropUnused env
+    say s!"library {t1 - t0} ms, definitions {t2 - t1} ms, second kernel check {t3 - t2} ms"
+  try
+    let ((), s) ← act.toIO ctx { env }
+    return s.env
+  catch e =>
+    say s!"original program kept, {e}"
+    return env
 
 end LeanNative.Driver.RuleEngine
