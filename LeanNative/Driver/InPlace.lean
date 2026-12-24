@@ -35,8 +35,28 @@ def check (k : K) : Bool := match k.body with
       decide (k.out = .into (q 2)) && decide (k.body = (program k.name pre work).body)
   | _ => false
 
+-- The source folds over floor(size/64) whole blocks. In the last batch
+-- guard each 64-byte access, with all reads still before all writes.
+def blockBytes := (q 2 >>> 6) <<< 6
+def guarded (f : Nat → Stmt) (j : Nat) := Stmt.ite (.cmp .ule (off (j+1)) (q 2)) (f j) .skip
+def partialBatch := Stmt.seq (chunks (guarded readChunk) 0 15) (chunks (guarded storeChunk) 0 15)
+def allSizes (name : String) (pre work : Stmt) : K :=
+  {name, params := [.bytes,.bytes,.bytes], out := .into blockBytes
+   body := .seq pre (.for_ 3 0 blockBytes 1024 (.seq work
+     (.ite (.cmp .ule (off 16) (q 2)) (.seq (chunks readChunk 0 16) (chunks storeChunk 0 16)) partialBatch)))}
+
+def checkAll (k : K) : Bool := match k.body with
+  | .seq pre (.for_ _ _ _ _ (.seq work _)) =>
+    k.check && quiet pre && quiet work && k.params == [.bytes,.bytes,.bytes] &&
+      decide (k.out = .into blockBytes) && decide (k.body = (allSizes k.name pre work).body)
+  | _ => false
+
 end LeanNative.InPlace
 
 def LeanNative.KRules.stream (s : LeanNative.KRules.Stream) : LeanNative.Loop.K :=
   let (pre,work) := streamParts s
   LeanNative.InPlace.program "e2_stream" pre work
+
+def LeanNative.KRules.streamAll (s : LeanNative.KRules.Stream) : LeanNative.Loop.K :=
+  let (pre,work) := streamParts s
+  LeanNative.InPlace.allSizes "e2_stream" pre work
