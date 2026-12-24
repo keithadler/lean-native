@@ -50,17 +50,17 @@ def packAP : Par where
 /-- The vector for columns `16 h, …, 16 h + 15` of row `y` of a tile. -/
 def accP (y h : Nat) : Nat := 100 + y * 2 + h
 def cellP (y h : Nat) : Q := q 7 * c 65536 + (q 18 * c 4096 + q 17 * c 128 + c (y * 512 + 64 * h))
-def loadP : List Stmt := (List.range 8).flatMap fun y => (List.range 2).map fun h =>
-  .vload 16 .i32 (accP y h) (.priv 0) (cellP y h)
+def loadP : List Stmt := (List.range 8).flatMap fun y => (List.range 2).flatMap fun h =>
+  [.vload 16 .i32 (accP y h) (.priv 0) (cellP y h)]
 def rowP (y : Nat) : List Stmt :=
   [.load .i32 40 (.inp 4) (q 32 + q 15 * c 32 + c (4 * y)), .vset 16 .i32 59 (.splat (.var 40))] ++
-    (List.range 2).map fun h =>
-      .vset 16 .i32 (accP y h) (.bin .add (w (accP y h)) (.bin .mul (w (60 + h)) (w 59)))
+    (List.range 2).flatMap fun h =>
+      [.vset 16 .i32 (accP y h) (.bin .add (w (accP y h)) (.bin .mul (w (60 + h)) (w 59)))]
 def stepP : List Stmt :=
-  ((List.range 2).map fun h => .vload 16 .i32 (60 + h) (.inp 3) (q 33 + q 15 * c 128 + c (64 * h))) ++
+  ((List.range 2).flatMap fun h => [.vload 16 .i32 (60 + h) (.inp 3) (q 33 + q 15 * c 128 + c (64 * h))]) ++
     (List.range 8).flatMap rowP
-def storeP : List Stmt := (List.range 8).flatMap fun y => (List.range 2).map fun h =>
-  .vstore 16 .i32 0 (cellP y h) (w (accP y h))
+def storeP : List Stmt := (List.range 8).flatMap fun y => (List.range 2).flatMap fun h =>
+  [.vstore 16 .i32 0 (cellP y h) (w (accP y h))]
 def tileP : List Stmt :=
   [.set .i64 33 (((q 14 * c 4 + q 17) * q 0 + q 12) * c 128), .set .i64 32 (((q 16 * c 16 + q 18) * q 0 + q 12) * c 32)] ++
     (loadP ++ (for' 15 (c 0) (q 13) 1 stepP :: storeP))
