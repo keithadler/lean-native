@@ -6,7 +6,7 @@ bes="def best2 (a : Array Int32) (_j : Nat) (_s _b : Int64) : Int64 := a.size.to
 two="def sum2 (n : UInt64) : UInt64 := n + 1\n"
 R="def run"
 PROGRAMS={
-"max_subarray":(2,"maxSubarray",(0,1,2,3,8,127,128,129,300),{
+"max_subarray":(3,"maxSubarray",(0,1,2,3,8,127,128,129,300),{
  "same_original":[],
  "same_names":([("def bestFrom (a","def go (a"),("    bestFrom a (j","    go a (j"),("def maxSubarray (a","def answer (a"),("=> bestFrom a i","=> go a i"),(":= maxSubarray a",":= answer a")],"answer"),
  "constant_start":[("0 best) 0","0 best) 1")], "constant_sum":[("bestFrom a i 0 best","bestFrom a i 1 best")], "constant_step":[("(j + 1) s","(j + 2) s")],
@@ -30,7 +30,7 @@ PROGRAMS={
  "theorem_name":[before(R,"def maxSubarray._native := 0\n")],
  "symbol_taken":[before(M,"@[export k1_max_subarray_lanes, noinline] def mine (x : UInt64) : UInt64 := x + 1\n"),("UInt64 := r.toUInt64","UInt64 := mine r.toUInt64")],
 }),
-"divisor_sum":(3,"divisorSum",(0,1,2,3,6,12,100,1000,5040),{
+"divisor_sum":(4,"divisorSum",(0,1,2,3,6,12,100,1000,5040),{
  "same_original":[], "same_names":([("def divisorSum (n","def sigma (n"),(":= divisorSum n",":= sigma n")],"sigma"),
  "constant_start":[("else acc) 0","else acc) 1")], "constant_first":[("i.toUInt64 + 1\n    if","i.toUInt64 + 2\n    if")], "constant_test":[("n % d == 0","n % d == 1")],
  "operator_order":[("acc + d","acc * 31 + d")], "operator_minus":[("acc + d","acc - d")], "operator_xor":[("acc + d","acc ^^^ d")],
@@ -46,7 +46,7 @@ PROGRAMS={
  "theorem_name":[before(R,"def divisorSum._native := 0\n")],
  "symbol_taken":[before(R,"@[export k1_divisor_sum, noinline] def mine (x : UInt64) : UInt64 := x + 1\n"),("UInt64 := r\n","UInt64 := mine r\n")],
 }),
-"lower_bound":(4,"lowerBounds",(1,2,3,4,8,16,17,64,257,1000),{
+"lower_bound":(5,"lowerBounds",(1,2,3,4,8,16,17,64,257,1000),{
  "same_original":[],
  "same_names":([("  keys : Array","  ks : Array"),("  queries : Array","  qs : Array"),("  sorted : ∀ i, (h : i + 1 < keys.size) → keys[i] ≤ keys[i + 1]","  up : ∀ j, (g : j + 1 < ks.size) → ks[j] ≤ ks[j + 1]"),
    ("def firstGE (keys","def go (keys"),("else firstGE keys","else go keys"),("def lowerBounds (x","def answers (x"),("x.queries.map fun q => (firstGE x.keys q","x.qs.map fun v => (go x.ks v"),(":= lowerBounds x",":= answers x")],"answers"),
@@ -73,7 +73,7 @@ PROGRAMS={
  "theorem_name":[before("def run","def lowerBounds._native := 0\n")],
  "symbol_taken":[before("def run","@[export k1_lower_bounds, noinline] def mine (x : Output) : Output := x.push 1\n"),("Output := lowerBounds x","Output := mine (lowerBounds x)")],
 }),
-"chacha20":(5,"chacha20",(0,63,64,1023,1024,1025,2048,5120,16384),{
+"chacha20":(6,"chacha20",(0,63,64,1023,1024,1025,2048,5120,16384),{
  "same_original":[],
  "same_names":([("def keyByte","def ksByte"),("^^^ keyByte s","^^^ ksByte s"),("def doubleRound","def dbl"),("=> doubleRound s","=> dbl s"),("def chacha20","def encrypt"),(":= chacha20 x",":= encrypt x")],"encrypt"),
  "constant_word":[("0x61707865","0x61707866")], "constant_rotation":[("s[a]) 16)","s[a]) 15)")], "constant_rotation_last":[("s[c]) 7)","s[c]) 8)")],
@@ -103,7 +103,7 @@ PROGRAMS={
  "symbol_taken_own":[before("def run","@[export k1_stream_own, noinline] def mine (x : Output) : Output := x.push 1\n"),("Output := chacha20 x.key x.nonce x.msg","Output := mine (chacha20 x.key x.nonce x.msg)")],
  "symbol_taken_stream":[before("def run","@[export e2_stream, noinline] def mine (x : Output) : Output := x.push 1\n"),("Output := chacha20 x.key x.nonce x.msg","Output := mine (chacha20 x.key x.nonce x.msg)")],
 }),
-"histogram":(6,"histogram",(0,1,7,8,9,255,256,1000,5000),{
+"histogram":(7,"histogram",(0,1,7,8,9,255,256,1000,5000),{
  "same_original":[],
  "same_names":([("def count (a","def howMany (a"),("def histogram (a","def table (a"),("=> count a b",  "=> howMany a b"),(":= histogram a",":= table a")],"table"),
  "constant_start":[("else c) 0","else c) 1")], "constant_step":[("then c + 1","then c + 2")], "constant_bins_255":[("range 256","range 255")], "constant_bins_257":[("range 256","range 257")],
@@ -125,7 +125,7 @@ PROGRAMS={
  "theorem_name":[before("def run","def histogram._native := 0\n")],
  "symbol_taken":[before("def run","@[export v4_histogram, noinline] def mine (x : Output) : Output := x.push 1\n"),("Output := histogram a","Output := mine (histogram a)")],
 }),
-"life":(7,"life",(0,1,2,3,63,64,65,128,192),{
+"life":(8,"life",(0,1,2,3,63,64,65,128,192),{
  "same_original":[],
  "same_names":([("def neighbours (n","def around (n"),("neighbours n g x y","around n g x y"),("def step (n","def tick (n"),("=> step n g","=> tick n g"),("def life (n","def evolve (n"),(":= life x.n",":= evolve x.n")],"evolve"),
  "constant_rounds_7":[("Nat.fold 8","Nat.fold 7")], "constant_rounds_9":[("Nat.fold 8","Nat.fold 9")], "constant_born":[("c == 3 ||","c == 4 ||")], "constant_survive":[("(c == 2 &&","(c == 1 &&")],
@@ -152,5 +152,25 @@ PROGRAMS={
  "theorem_name":[before("def run","def life._native := 0\n")],
  "symbol_taken_kernel":[before("def run","@[export e2_loop, noinline] def mine (x : Output) : Output := x.push 1\n"),("Output := life x.n x.cells","Output := mine (life x.n x.cells)")],
  "symbol_taken_check":[before("def run","@[export e2_check, noinline] def mine (x : Output) : Output := x.push 1\n"),("Output := life x.n x.cells","Output := mine (life x.n x.cells)")],
+}),
+"crc32c":(0,"crc32c",(0,1,2,3,7,8,15,16,17,63,64,65,127,128,129,191,192,255,256,257,511,512,513,1023,1024,1025,4095,4096,4097,10000,16384,65537),{
+ "same_original":[],
+ "same_names":([("def crcByte (c","def oneByte (c"),("=> crcByte c","=> oneByte c"),("def crc32c (a","def check (a"),(":= crc32c a",":= check a")],"check"),
+ "constant_polynomial":[("0x82f63b78","0xedb88320")], "constant_start":[("0xffffffff)","0xfffffffe)")], "constant_rounds":[("Nat.fold 8","Nat.fold 7")], "constant_test":[("c &&& 1 == 1","c &&& 1 == 0")], "constant_shift":[("else c >>> 1","else c >>> 2")],
+ "operator_final_missing":[("~~~(a.size","(a.size")], "operator_plus":[("(c >>> 1) ^^^ 0x","(c >>> 1) + 0x")], "operator_input":[("(c ^^^ b.toUInt32)","(c + b.toUInt32)")],
+ "input_swapped_equal_value":[("(c ^^^ b.toUInt32)","(b.toUInt32 ^^^ c)")], "test_prop_equal_value":[("c &&& 1 == 1","c &&& 1 = 1")], "read_get_equal_value":[("fun i h c => crcByte c a[i]","fun i _ c => crcByte c (a.get! i)")],
+ "bound":[("(a.size.fold (fun i h c => crcByte c a[i])","((a.size - 1).fold (fun i h c => crcByte c a[i])")], "element_first":[("crcByte c a[i]","crcByte c (a[0]'(by omega))")], "element_mapped":[("crcByte c a[i]","crcByte c (a[i] + 1)")], "read_order":[("crcByte c a[i]","crcByte c (a[a.size - 1 - i]'(by omega))")],
+ "instance_xor":[before("def crcByte","instance : HXor UInt32 UInt32 UInt32 := ⟨fun x y => x + y⟩\n")], "instance_beq":[before("def crcByte","instance (priority := high) low : BEq UInt32 := ⟨fun x y => x != y⟩\n")],
+ "implemented_by":[before("def crcByte","def byte2 (c : UInt32) (_b : UInt8) : UInt32 := c + 1\n@[implemented_by byte2]\n")],
+ "implemented_by_root":[before("def crc32c","def other (a : ByteArray) : UInt32 := a.size.toUInt32\n@[implemented_by other]\n")],
+ "csimp":[before("def crc32c","def byte3 := crcByte\ntheorem all : @crcByte = @byte3 := rfl\nattribute [csimp] all\n")],
+ "csimp_axiom":[before("def crc32c","def byte4 (c : UInt32) (_b : UInt8) : UInt32 := c + 1\naxiom all : @crcByte = @byte4\nattribute [csimp] all\n")],
+ "extern":[before("def crcByte","@[extern \"other_byte\"]\n")], "trace":[("crcByte c a[i]","crcByte (dbgTrace \"p\" fun _ => c) a[i]")],
+ "axiom_in_proof":[before("def crcByte","axiom trust {p : Prop} : p\n"),("crcByte c a[i]","crcByte c (a[i]'trust)")],
+ "same_input_used_after":[("Output := crc32c a","Output := crc32c a + a.size.toUInt32 + (a.get! 0).toUInt32")],
+ "same_called_twice":[("Output := crc32c a","Output := crc32c a ^^^ crc32c (a.push 7)")],
+ "same_library_name_unused":[before("def run","def LeanNative.CrcFold.crcByte (_a : ByteArray) : UInt32 := 5\n")],
+ "theorem_name":[before("def run","def crc32c._native := 0\n")],
+ "symbol_taken":[before("def run","@[export e2_crc, noinline] def mine (x : Output) : Output := x + 1\n"),("Output := crc32c a","Output := mine (crc32c a)")],
 }),
 }
