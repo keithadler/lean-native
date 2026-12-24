@@ -109,7 +109,7 @@ def histDesc (name old : String) (owned : Bool) : Desc where
 def crcDesc (name old : String) (owned : Bool) : Desc where
   name := name
   old := old
-  kernel := CrcFold.tailKernel.name
+  kernel := CrcFold.longKernel.name
   params := [.bytes owned]
   guard := .cmp .ule (CrcFold.c 256) (.var 0)
   ret := .word .i32
