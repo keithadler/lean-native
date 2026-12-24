@@ -214,3 +214,94 @@ def solve (a : Array UInt32) : UInt64 :=
   let two := one.filter fun (x : UInt32) => x &&& 5 != 0
   let three := two.map fun (x : UInt32) => x ^^^ (x >>> 7)
   three.foldl (fun acc x => acc + x.toUInt64) 0''')
+
+# ---- stock: the program must stay the one stock Lean elaborates and compiles
+D='''def divisorSum (n : UInt64) : UInt64 :=
+  n.toNat.fold (fun i _ acc =>
+    let d := i.toUInt64 + 1
+    if n % d == 0 then acc + d else acc) 0'''
+def stock(name,before="",f=D,after="",imports="",show=""):
+    (here/"stock").mkdir(exist_ok=True)
+    (here/"stock"/(name+".lean")).write_text("\n\n".join(x.strip("\n") for x in [imports,before,f,after,f'''def main : IO Unit := do
+  for n in [1, 12, 97, 360, 5040, 65536, 720720].map Nat.toUInt64 do
+    IO.println s!"{{n}} {{divisorSum n}}{show}"'''] if x)+"\n")
+stock("variant_visible1",'''/-- reported against round 1: the program could see the rules library -/
+def k : UInt64 := by
+  first
+    | exact (fun (_ : LeanNative.Rules.Divisors.zeros 1 = LeanNative.Rules.Divisors.zeros 1) => (1 : UInt64)) rfl
+    | exact 0''',show=" {k}")
+stock("variant_visible2",'''/-- does grind or simp know the lemmas of the library, is there an instance? -/
+elab "library" : term => do
+  let env ← getEnv
+  let n := env.constants.fold (init := 0) fun k n _ => if (`LeanNative).isPrefixOf n then k + 1 else k
+  let m := env.header.moduleNames.filter (`LeanNative).isPrefixOf |>.size
+  return mkStrLit s!"{n} {m} {env.header.imports.size}"
+def k : String := library''',imports="import Lean\nopen Lean Elab Term",show=" {k}")
+stock("variant_visible3",'''/-- a definition of the program that has the name of a library function without its namespace -/
+def zeros (n : Nat) : Nat := n + 5
+def rule : Nat := by first | exact LeanNative.Rules.guarded.casesOn | exact zeros 3''',show=" {rule}")
+O="def other (_ : UInt64) : UInt64 := 7"
+stock("refuse_implemented_by_after","/-- reported against round 1 -/\n"+O,after="attribute [implemented_by other] divisorSum")
+stock("refuse_csimp_after",'''def other (n : UInt64) : UInt64 := dbgTrace "other" fun _ => n.toNat.fold (fun i _ acc =>
+    let d := i.toUInt64 + 1
+    if n % d == 0 then acc + d else acc) 0''',after="@[csimp] theorem divisorSum_eq : @divisorSum = @other := rfl")
+stock("refuse_csimp_local",'''def other (n : UInt64) : UInt64 := dbgTrace "other" fun _ => n.toNat.fold (fun i _ acc =>
+    let d := i.toUInt64 + 1
+    if n % d == 0 then acc + d else acc) 0''',after='''theorem divisorSum_eq : @divisorSum = @other := rfl
+section
+attribute [local csimp] divisorSum_eq
+def user (n : UInt64) : UInt64 := divisorSum n
+end''',show=" {user n}")
+G=D.replace("then acc + d","then acc + el d")
+stock("refuse_helper_after","def slow (d : UInt64) : UInt64 := d + 1\ndef el (d : UInt64) : UInt64 := d",G,"def early (n : UInt64) : UInt64 := divisorSum n\nattribute [implemented_by slow] el",show=" {early n} {el n}")
+stock("refuse_helper_deep","@[implemented_by Nat.succ] def el3 (d : Nat) : Nat := d\ndef el2 (d : Nat) : Nat := el3 d\ndef el (d : UInt64) : UInt64 := (el2 d.toNat).toUInt64",G)
+stock("refuse_helper_extern",'def el (d : UInt64) : UInt64 := d',G,'attribute [extern "lean_uint64_complement"] el',show=" {el n}")
+stock("refuse_helper_csimp_local",'''def el (d : UInt64) : UInt64 := d
+def el' (d : UInt64) : UInt64 := dbgTrace "el" fun _ => d
+theorem el_eq : @el = @el' := rfl
+attribute [local csimp] el_eq''',G)
+stock("refuse_toolchain_csimp_local",'''def loud (d : UInt64) : UInt64 := dbgTrace "loud" fun _ => ~~~d
+theorem loud_eq : @UInt64.complement = @loud := rfl
+section
+attribute [local csimp] loud_eq
+def el (d : UInt64) : UInt64 := ~~~(~~~d)
+end''',D.replace("then acc + d","then acc + el d"))
+# (a program with its own `el._unsafe_rec` is refused too; stock Lean crashes on it, so there is nothing to compare with)
+stock("refuse_trace",'def el (d : UInt64) : UInt64 := dbgTrace s!"el {d}" fun _ => d',G)
+stock("refuse_panic",'def el (d : UInt64) : UInt64 := if d > 1000 then panic! "large" else d',G)
+stock("refuse_clash1","def LeanNative.Rules.guarded : Nat := 3",show=" {LeanNative.Rules.guarded}")
+stock("refuse_clash2","def divisorSum._fast (n : UInt64) : UInt64 := n",show=" {divisorSum._fast n}")
+stock("variant_instance",after='''/-- the program's own way to decide `x = true` prints something; the engine must not pick it up for its run-time tests -/
+def loud (x : Bool) : Decidable (x = true) := dbgTrace "decide" fun _ => instDecidableEqBool x true
+@[implemented_by loud] def quiet (x : Bool) : Decidable (x = true) := instDecidableEqBool x true
+instance (priority := high) (x : Bool) : Decidable (x = true) := quiet x''')
+stock("refuse_pass",'''@[cpass] def nothing : PassInstaller where
+  phase := .base
+  install passes := return passes''',imports="import Lean\nopen Lean Compiler LCNF")
+(here/"stock"/"refuse_unchecked.lean").write_text('''import Lean
+open Lean Elab Command
+
+/-! A false lemma that the kernel never saw makes the side condition of the rule provable: the elements are not bounded. -/
+run_cmd liftCoreM <| withOptions (·.setBool `debug.skipKernelTC true) <| addDecl <| Declaration.thmDecl {
+    name := `bogus, levelParams := [], type := mkConst ``False, value := mkConst ``True.intro }
+@[grind =] theorem small (x : Int64) : x.toInt = 0 := bogus.elim
+
+def bestFrom (a : Array Int64) (j : Nat) (s best : Int64) : Int64 :=
+  if h : j < a.size then
+    let s := s + a[j]
+    bestFrom a (j + 1) s (if s > best then s else best)
+  else best
+
+def solve (a : Array Int64) : Int64 :=
+  a.size.fold (fun i _ best => bestFrom a i 0 best) 0
+
+def main : IO Unit := do
+  IO.println s!"{solve ((Array.range 3000).map fun i => if i % 2 == 0 then 9223372036854775807 else -9223372036854775000)}"
+''')
+for how,mod in {"implemented_by":"def slow (d : UInt64) : UInt64 := d + 1\n@[implemented_by slow] def el (d : UInt64) : UInt64 := d",
+  "csimp":'def loud (d : UInt64) : UInt64 := dbgTrace "el" fun _ => d\ndef el (d : UInt64) : UInt64 := d\n@[csimp] theorem el_eq : @el = @loud := rfl',
+  "extern":'@[extern "lean_uint64_complement"] def el (d : UInt64) : UInt64 := d',"plain":"def el (d : UInt64) : UInt64 := d"}.items():
+    m="E7"+"".join(w.title() for w in how.split("_"))
+    (here/"stock"/"modules").mkdir(exist_ok=True); (here/"stock"/"modules"/(m+".lean")).write_text(mod+"\n")
+    stock("refuse_import_"+how,"",G,imports="import "+m)
+stock("variant_import",imports="import Std.Data.HashMap")

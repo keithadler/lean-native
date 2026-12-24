@@ -358,11 +358,9 @@ def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `
   unsafe Lean.enableInitializersExecution
   let src ← IO.FS.readFile filePath
   let opts : Lean.Options := {}
-  let ruled? ← if useRules then RuleEngine.elaborate src filePath opts modName else pure none
-  let some env ← match ruled? with
-      | some env => pure (some env)
-      | none => Lean.Elab.runFrontend src opts filePath modName
+  let some env ← Lean.Elab.runFrontend src opts filePath modName
     | throw <| IO.userError s!"[lean-native] elaboration failed for {filePath}"
+  let env ← if useRules then RuleEngine.run env filePath src.toFileMap sysroot else pure env
   let ctx : Lean.Core.Context := { fileName := filePath, fileMap := src.toFileMap, options := opts }
   Prod.fst <$> act.toIO ctx { env := env }
 
@@ -703,13 +701,16 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
       withElaboratedFile effectiveSrcPath `Main (useRules := useRules) do
         if mode == .lnir then
           let env ← Lean.getEnv
-          if env.header.imports.any (fun imp => imp.module != `Init && !(useRules && imp.module == RuleEngine.rulesModule)) then
+          if env.header.imports.any (fun imp => imp.module != `Init) then
             Lean.throwError "[lean-native] --backend=lnir standalone driver supports only Init imports"
         -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
         let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
         let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
+        let own := (← RuleEngine.engineCode.get).toList.map (LCNFIngest.mangleDeclName "")
+        let (ownDecls, decls) := rawMod.decls.partition (own.contains ·.name)
+        let rawMod := { rawMod with decls }
+        let initFallbacks := initFallbacks ++ ownDecls.map fun d => (d.name, "rules_engine_code")
         let env ← Lean.getEnv
-        let cOut := if useRules then RuleEngine.dropLibraryInit env cOut else cOut
         let cands := if enableDataflow then dataflowCandidates env "" else []
         let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
           enableDataflow cands
@@ -839,38 +840,6 @@ def extractModuleInitSym (stockC : String) : String :=
     | none => none
   hits.getLastD "initialize_Main"
 
-/-- Force-included after `lean.h` when the rule engine is on. A copy made because an array is shared has one owner.
-Without this fact clang repeats the ownership test on every write of a loop. -/
-def freshCopyHeader : String := "#include <lean/lean.h>
-static inline lean_object * ln_own_sarray(lean_object * a) {
-    if (LEAN_LIKELY(lean_is_exclusive(a))) return a;
-    lean_object * r = lean_copy_sarray_nonlinear(a, lean_sarray_capacity(a));
-    __builtin_assume(r->m_rc == 1);
-    return r;
-}
-static inline lean_object * ln_own_array(lean_object * a) {
-    if (LEAN_LIKELY(lean_is_exclusive(a))) return a;
-    lean_object * r = lean_copy_expand_array_nonlinear(a, false);
-    __builtin_assume(r->m_rc == 1);
-    return r;
-}
-static inline lean_object * ln_byte_array_uset(lean_object * a, size_t i, uint8_t v) {
-    lean_object * r = ln_own_sarray(a); lean_sarray_cptr(r)[i] = v; return r;
-}
-static inline lean_object * ln_float_array_uset(lean_object * a, size_t i, double v) {
-    lean_object * r = ln_own_sarray(a); lean_float_array_cptr(r)[i] = v; return r;
-}
-static inline lean_object * ln_array_uset(lean_object * a, size_t i, lean_object * v) {
-    lean_object * r = ln_own_array(a); lean_object ** p = lean_array_cptr(r) + i; lean_dec(*p); *p = v; return r;
-}
-#define lean_byte_array_uset ln_byte_array_uset
-#define lean_float_array_uset ln_float_array_uset
-#define lean_array_uset ln_array_uset
-#define lean_byte_array_fset(a, i, v) ln_byte_array_uset(a, lean_unbox(i), v)
-#define lean_float_array_fset(a, i, v) ln_float_array_uset(a, lean_unbox(i), v)
-#define lean_array_fset(a, i, v) ln_array_uset(a, lean_unbox(i), v)
-"
-
 /-- Compile and link an already-classified `(nativeMod, receipt, stockC)` bundle to a native binary at `outBin`. -/
 def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendReceipt)
     (stockC outBin : String) (arch : TargetArch := TargetArch.hostDefault)
@@ -904,10 +873,6 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
   try
     let overriddenNames := nativeMod.decls.map (·.name)
     let stockCPath := (workDir / "stock.c").toString
-    let freshFlags ← if (← IO.getEnv "LEAN_NATIVE_RULES") == some "1" then
-        IO.FS.writeFile (workDir / "own.h") freshCopyHeader
-        pure #["-include", (workDir / "own.h").toString]
-      else pure #[]
     let mainWrapperPath := (workDir / "driver_main.c").toString
     let stockObj := (workDir / "stock.o").toString
     let mainObj := (workDir / "driver_main.o").toString
@@ -967,7 +932,7 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         "}\n"
       )
       stockHasMain := (effectiveStockC.splitOn "\nint main(").length > 1 || effectiveStockC.startsWith "int main("
-      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ freshFlags ++ #[stockCPath, "-o", stockObj])
+      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", stockObj])
       if !stockHasMain then
         let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[mainWrapperPath, "-o", mainObj])
       linkInputs := if stockHasMain then #[stockObj] else #[mainObj, stockObj]
