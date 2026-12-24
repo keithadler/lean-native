@@ -118,6 +118,42 @@ theorem Holds.read {n : Nat} {m : ByteMem} {p : Nat} {b : ByteArray} (h : Holds 
     rw [show p + off + 1 = p + (off + 1) from by omega, ih (by omega)]
     rfl
 
+/-- As `Holds`, but where the buffer has the byte of `q`, the memory may have anything. -/
+def HoldsS (q : Option ByteArray) (m : ByteMem) (p : Nat) (b : ByteArray) : Prop :=
+  ∀ i, i < b.size → m.readByte (p + i) = .init (getB b i).toBitVec ∨ ∃ d, q = some d ∧ getB b i = getB d i
+
+theorem Holds.soft {q : Option ByteArray} {m : ByteMem} {p : Nat} {b : ByteArray} (h : Holds m p b) :
+    HoldsS q m p b := fun i hi => .inl (h i hi)
+
+theorem HoldsS.hard {q : Option ByteArray} {m : ByteMem} {p : Nat} {b : ByteArray}
+    (h : HoldsS q m p b) (hq : q = none) : Holds m p b := fun i hi =>
+  (h i hi).resolve_right fun ⟨_, e, _⟩ => by rw [hq] at e; cases e
+
+theorem HoldsS.frame {q : Option ByteArray} {m m' : ByteMem} {p : Nat} {b : ByteArray}
+    (h : HoldsS q m p b) (he : ∀ i, i < b.size → m'.readByte (p + i) = m.readByte (p + i)) :
+    HoldsS q m' p b := fun i hi => (h i hi).imp_left (he i hi).trans
+
+theorem HoldsS.setB {q : Option ByteArray} {m : ByteMem} {p : Nat} {b : ByteArray}
+    (h : HoldsS q m p b) {i : Nat} (hi : i < b.size) (v : Nat) :
+    HoldsS q (m.writeAt (p + i) (.init (BitVec.ofNat 8 (v % 256)))) p
+      (Loop.setB b i (UInt8.ofNat (v % 256))) := by
+  intro j hj
+  rw [size_setB] at hj
+  rw [readByte_writeAt, getB_setB b i j _ hi]
+  by_cases e : j = i
+  · subst e; simp only [ite_true]; exact .inl rfl
+  · rw [ite_eq_right (by omega), ite_eq_right e]; exact h j hj
+
+theorem HoldsS.write {q : Option ByteArray} {n : Nat} {m : ByteMem} {p : Nat} {b : ByteArray}
+    (h : HoldsS q m p b) {off : Nat} (hs : off + n ≤ b.size) (v : Nat) :
+    HoldsS q (m.writeBytesAt (p + off) (ByteMem.initBytes (ByteMem.natToLEBytes n v))) p
+      (writeLE b off n v) := by
+  induction n generalizing m b off v with
+  | zero => exact h
+  | succ n ih =>
+    simp only [ByteMem.natToLEBytes, ByteMem.initBytes, ByteMem.writeBytesAt, writeLE]
+    exact ih (h.setB (by omega) v) (by rw [size_setB]; omega) (v / 256)
+
 /-! ## Blocks -/
 
 theorem Apart.symm {k k' : AllocBlock} (h : Apart k k') : Apart k' k := Or.symm h

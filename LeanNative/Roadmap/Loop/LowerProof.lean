@@ -9,23 +9,23 @@ namespace LeanNative.Loop
 open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 
 theorem correct_skip : Correct .skip := by
-  intro G pm vm n l cur st s fn T r _ hs _ _ _ _
+  intro G pm vm n l cur st s fn T r _ _ hs _ _ _ _
   exact ⟨st, hs, .refl _ _, fun _ h => h⟩
 
 theorem correct_seq {a b : Stmt} (iha : Correct a) (ihb : Correct b) : Correct (.seq a b) := by
-  intro G pm vm n l cur st s fn T r hG hs hl hok hus here
+  intro G pm vm n l cur st s fn T r hG hq hs hl hok hus here
   have hlat := exec_later G.inp b (a.exec G.inp s)
   simp only [lowerS, List.append_assoc] at here
   have sa := lowerS_static a (pm := pm) l cur hs.vb
-  obtain ⟨st1, h1, f1, run1⟩ := iha hG hs hl (hlat.1 hok) (Nat.le_trans hlat.2 hus) here
-  obtain ⟨st2, h2, f2, run2⟩ := ihb hG h1 (by have := sa.hcur; have := sa.hl; omega) hok hus
+  obtain ⟨st1, h1, f1, run1⟩ := iha hG (hq.imp_right fun h => (Bool.and_eq_true_iff.mp h).1) hs hl (hlat.1 hok) (Nat.le_trans hlat.2 hus) here
+  obtain ⟨st2, h2, f2, run2⟩ := ihb hG (hq.imp_right fun h => (Bool.and_eq_true_iff.mp h).2) h1 (by have := sa.hcur; have := sa.hl; omega) hok hus
     here.right
   refine ⟨st2, h2, f1.trans f2 sa.hn, fun res hr => ?_⟩
   simp only [lowerS, List.append_assoc]
   exact run1 res (run2 res hr)
 
 theorem correct_set (w : IntWidth) (x : Nat) (e : Exp w) : Correct (.set w x e) := by
-  intro G pm vm n l cur st s fn T r _ hs _ _ _ _
+  intro G pm vm n l cur st s fn T r _ _ hs _ _ _ _
   obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok e hs.vb hs.vr
   exact Goes.instrs r1 ((hs.regs f1 m1 le).setVar (.int w, x) (op.int w) e1) f1
 
@@ -33,7 +33,7 @@ theorem byteSize_pos (w : IntWidth) : 0 < w.byteSize := by cases w <;> decide
 
 theorem correct_load (w : IntWidth) (x : Nat) (src : Src) (off : Exp .i64) :
     Correct (.load w x src off) := by
-  intro G pm vm n l cur st s fn T r hG hs _ hok _ _
+  intro G pm vm n l cur st s fn T r hG hq hs _ hok _ _
   obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok off hs.vb hs.vr
   have hs1 := hs.regs f1 m1 le
   obtain ⟨o, ho⟩ : ∃ o : BitVec 64, o = off.eval s.vars := ⟨_, rfl⟩
@@ -41,7 +41,7 @@ theorem correct_load (w : IntWidth) (x : Nat) (src : Src) (off : Exp .i64) :
     subst ho; exact of_decide_eq_true (Bool.and_eq_true_iff.mp hok).2
   have e1' : evalOperand st1 (lowerE vm off n).op = .bits .i64 o := by rw [ho]; exact e1
   have hw := byteSize_pos w
-  obtain ⟨k, hk, p, op', ep, h1, h2, h3, h4⟩ := hs1.src hG src (by omega)
+  obtain ⟨k, hk, p, op', ep, h1, h2, h3, h4⟩ := hs1.src hG src hq (by omega)
   have wf := hs1.mi.wf hG
   let c := lowerE vm off n
   let a := BitVec.ofNat 64 (p.toNat + o.toNat)
@@ -70,7 +70,7 @@ theorem correct_load (w : IntWidth) (x : Nat) (src : Src) (off : Exp .i64) :
 
 theorem correct_store (w : IntWidth) (b : Nat) (off : Exp .i64) (e : Exp w) :
     Correct (.store w b off e) := by
-  intro G pm vm n l cur st s fn T r hG hs _ hok _ _
+  intro G pm vm n l cur st s fn T r hG hq hs _ hok _ _
   obtain ⟨o, ho⟩ : ∃ o : BitVec 64, o = off.eval s.vars := ⟨_, rfl⟩
   have hb : o.toNat + w.byteSize ≤ (s.bufs.get b).size := by
     subst ho
@@ -142,7 +142,7 @@ theorem jump_mk (st : ExecState) {f g : VMap} {l l' cur : Nat} (vs : List Var) (
 
 theorem correct_ite (c : Exp .i1) {a b : Stmt} (iha : Correct a) (ihb : Correct b) :
     Correct (.ite c a b) := by
-  intro G pm vm n l cur st s fn T r hG hs _ hok hus here
+  intro G pm vm n l cur st s fn T r hG hq hs _ hok hus here
   obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok c hs.vb hs.vr
   let cc := lowerE vm c n
   let ca := lowerS a pm vm cc.n (l + 3) l
@@ -178,7 +178,7 @@ theorem correct_ite (c : Exp .i1) {a b : Stmt} (iha : Correct a) (ihb : Correct 
     have hex : (Stmt.ite c a b).exec G.inp s = a.exec G.inp s := by
       simp only [Stmt.exec, ht, ite_true]
     rw [hex] at hok hus ⊢
-    obtain ⟨st3, hs3, f3, run3⟩ := iha hG hs2 (by omega : l < l + 3) hok hus here1.tail
+    obtain ⟨st3, hs3, f3, run3⟩ := iha hG (hq.imp_right fun h => (Bool.and_eq_true_iff.mp h).1) hs2 (by omega : l < l + 3) hok hus here1.tail
     have hj := jump_mk st3 (cur := ca.cur) (l := ca.cur) (l' := cb.cur) vs cb.n sa.vb sb.vb (.inl rfl)
     simp only [ite_true] at hj
     refine ⟨jump st3 ca.cur ph, ?_, ?_, fun res hr => ?_⟩
@@ -196,7 +196,7 @@ theorem correct_ite (c : Exp .i1) {a b : Stmt} (iha : Correct a) (ihb : Correct 
     have hex : (Stmt.ite c a b).exec G.inp s = b.exec G.inp s := by
       simp only [Stmt.exec, ht, Bool.false_eq_true, ite_false]
     rw [hex] at hok hus ⊢
-    obtain ⟨st3, hs3, f3, run3⟩ := ihb hG (hs2.regs (st' := st2) (.refl _ _) rfl sa.hn)
+    obtain ⟨st3, hs3, f3, run3⟩ := ihb hG (hq.imp_right fun h => (Bool.and_eq_true_iff.mp h).2) (hs2.regs (st' := st2) (.refl _ _) rfl sa.hn)
       (by omega : l + 1 < ca.l) hok hus here1.tail.right.tail
     have hj := jump_mk st3 (cur := cb.cur) (l := ca.cur) (l' := cb.cur) vs cb.n sa.vb sb.vb (.inr ⟨rfl, hne⟩)
     simp only [Ne.symm hne, ite_false] at hj
@@ -222,7 +222,7 @@ theorem SRel.sameVar {G : Geo} {pm : Nat → Operand} {vm : VMap} {n : Nat} {st 
 
 theorem correct_for (x : Nat) (lo hi step : Exp .i64) {body : Stmt} (ih : Correct body) :
     Correct (.for_ x lo hi step body) := by
-  intro G pm vm n l cur st s fn T r hG hs hl hok hus here
+  intro G pm vm n l cur st s fn T r hG hq hs hl hok hus here
   obtain ⟨⟨st1, r1, e1, f1, m1⟩, le1, op1⟩ := lowerE_ok lo hs.vb hs.vr
   have hs1 := hs.regs f1 m1 le1
   obtain ⟨⟨st2, r2, e2, f2, m2⟩, le2, op2⟩ := lowerE_ok hi hs1.vb hs1.vr
@@ -299,7 +299,7 @@ theorem correct_for (x : Nat) (lo hi step : Exp .i64) {body : Stmt} (ih : Correc
     rw [(Op.reg (n := iv + 1) iv (Nat.lt_succ_self _)).eval fc, hLi]
     exact eval_reg_bind _ _ _
   have f5 : Frame iv st3 st5 := f4.trans fc (Nat.le_succ _)
-  obtain ⟨st6, hs6, f6, run6⟩ := loop_ok (st0 := st3) ih hG (x := x) (l := l) (l0 := cur) (iv := iv)
+  obtain ⟨st6, hs6, f6, run6⟩ := loop_ok (st0 := st3) ih hG hq (x := x) (l := l) (l0 := cur) (iv := iv)
     (ch := ch.op) (cd := cd.op) (vs := vs) (r := r) (h := hi.eval s.vars) (d := step.eval s.vars)
     (old := s.vars.get (.i64, x)) (phis := ph) (cl := cl.op) rfl hl hs3.vb
     (fun hb => (hs3.pb hb).1) (fun hj => (hs3.ib hj).1) (op2.mono le3) op3
@@ -435,15 +435,14 @@ theorem alloc_enter {G : Geo} {pm : Nat → Operand} {vm : VMap} {n : Nat} {st1 
         · subst e
           obtain rfl := Option.some.inj (layb.symm.trans h)
           simp only [s2, St.push, Bufs.get_put_same, size_zeros]
-          refine ⟨hsz, hz63, fun i hi => ?_⟩
+          refine ⟨hsz, hz63, Holds.soft fun i hi => ?_⟩
           rw [size_zeros] at hi
           rw [getB_zeros]; exact hzero i hi
         · rw [layn e] at h
           simp only [s2, St.push, Bufs.get_put_ne _ _ e]
           obtain ⟨h1, h2, h3⟩ := hs1.mi.priv h
-          refine ⟨h1, h2, fun i hi => ?_⟩
           obtain ⟨g1, _, g2, g3⟩ := hG.mem h
-          exact (hkeep' _ g1 _ ⟨by omega, by omega⟩).trans (h3 i hi)
+          exact ⟨h1, h2, h3.frame fun i hi => hkeep' _ g1 _ ⟨by omega, by omega⟩⟩
       · by_cases e : c' = b
         · subst e; rw [layb] at h; cases h
         · rw [layn e] at h
@@ -453,7 +452,7 @@ theorem alloc_enter {G : Geo} {pm : Nat → Operand} {vm : VMap} {n : Nat} {st1 
 
 theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct body) :
     Correct (.alloc b size body) := by
-  intro G pm vm n l cur st s fn T r hG hs hl hok hus here
+  intro G pm vm n l cur st s fn T r hG hq hs hl hok hus here
   obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok size hs.vb hs.vr
   have hs1 := hs.regs f1 m1 le
   obtain ⟨z, hz⟩ : ∃ z : BitVec 64, z = size.eval s.vars := ⟨_, rfl⟩
@@ -481,7 +480,7 @@ theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct bo
   have hle := Nat.le_succ c.n
   simp only [lowerS, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
     List.cons_append, List.nil_append] at here
-  obtain ⟨st3, hs3, f3, run3⟩ := ih hG' hs2 hl hok hus here.right.tail
+  obtain ⟨st3, hs3, f3, run3⟩ := ih hG' (.inl (hq.resolve_right (by simp [Stmt.inputsOnly]))) hs2 hl hok hus here.right.tail
   let cb := lowerS body pm' vm (c.n + 1) l cur
   have hk3 : k ∈ st3.mem.allocs := by
     rw [hs3.mi.allocs]; show k ∈ m'.allocs; rw [hal']; exact List.mem_cons_self ..
@@ -515,7 +514,7 @@ theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct bo
         · subst e
           simp only [Bufs.get_put_same]
           obtain ⟨h1, h2, h3⟩ := hs1.mi.priv h
-          refine ⟨h1, h2, fun i hi => ?_⟩
+          refine ⟨h1, h2, h3.frame fun i hi => ?_⟩
           have hin : In (k'.base + i) k'.blk := ⟨by omega, by omega⟩
           have hnl : ∀ b' r', G'.lay b' = some r' → ¬ r'.Has (k'.base + i) := fun b' r' h' => by
             by_cases e : b' = c'
@@ -525,13 +524,13 @@ theorem correct_alloc (b : Nat) (size : Exp .i64) {body : Stmt} (ih : Correct bo
             · rw [layn e] at h'
               exact hG.apart h h' (Ne.symm e) ⟨by omega, by omega⟩
           refine (back _ hm _ hin).trans ((hs3.mi.kept k'.blk ?_ _ hin hnl).trans
-            ((hkeep' _ hm _ hin).trans (h3 i hi)))
+            (hkeep' _ hm _ hin))
           show k'.blk ∈ m'.allocs
           rw [hal']; exact List.mem_cons_of_mem _ hm
         · simp only [Bufs.get_put_ne _ _ e]
           obtain ⟨h1, h2, h3⟩ := hs3.mi.priv ((layn e).trans h)
           have h1 : (s3.bufs.get c').size ≤ k'.size := h1
-          exact ⟨h1, h2, fun i hi => (back _ hm _ ⟨by omega, by omega⟩).trans (h3 i hi)⟩
+          exact ⟨h1, h2, h3.frame fun i hi => back _ hm _ ⟨by omega, by omega⟩⟩
       · by_cases e : c' = b
         · subst e; simp only [Bufs.get_put_same]; exact hs.mi.none h
         · simp only [Bufs.get_put_ne _ _ e]; exact hs3.mi.none ((layn e).trans h)
@@ -569,7 +568,7 @@ theorem SRel.back {G : Geo} {pm : Nat → Operand} {vm vm' : VMap} {n m : Nat} {
 
 /-- The rounds of `while_`, entered at the header, after its phis. -/
 theorem while_ok {G : Geo} {pm : Nat → Operand} {vm : VMap} {fn : LLVMFn} {T : Terminator}
-    {body : Stmt} (ih : Correct body) (c : Exp .i1) (hG : G.OK) {l l0 n : Nat} {r : List Item}
+    {body : Stmt} (ih : Correct body) (c : Exp .i1) (hG : G.OK) (hq : G.soft = none ∨ body.inputsOnly = true) {l l0 n : Nat} {r : List Item}
     {st0 : ExecState} {vs : List Var} (hvs : vs = body.assigned.eraseDups) (hl0 : l0 < l)
     (hvm : VBound n vm) (hpb : ∀ {b k}, G.lay b = some k → Op n (pm b))
     (hib : ∀ {j}, (G.inp j).size ≠ 0 → 2 * j < n) {vmH : VMap} (hvmH : vmH = vm.setRegs n vs)
@@ -634,7 +633,7 @@ theorem while_ok {G : Geo} {pm : Nat → Operand} {vm : VMap} {fn : LLVMFn} {T :
       have hlat := while_later (c := fun t => truth (c.eval t.vars)) (exec_later G.inp body) N
         (body.exec G.inp s)
       have hs2 := hs.regs (st' := jump st1 l []) f1 m1 le
-      obtain ⟨st3, hs3, f3, run3⟩ := ih hG hs2 (by omega : l + 1 < l + 3) (hlat.1 hok)
+      obtain ⟨st3, hs3, f3, run3⟩ := ih hG hq hs2 (by omega : l + 1 < l + 3) (hlat.1 hok)
         (Nat.le_trans hlat.2 hus) (by rw [← hcb]; exact hbody)
       rw [← hcb] at hs3 run3
       have hcur : l0 ≠ cb.cur := by
@@ -663,7 +662,7 @@ theorem while_ok {G : Geo} {pm : Nat → Operand} {vm : VMap} {fn : LLVMFn} {T :
 
 theorem correct_while (fuel : Exp .i64) (c : Exp .i1) {body : Stmt} (ih : Correct body) :
     Correct (.while_ fuel c body) := by
-  intro G pm vm n l cur st s fn T r hG hs hl hok hus here
+  intro G pm vm n l cur st s fn T r hG hq hs hl hok hus here
   let vs := body.assigned.eraseDups
   let vmH := vm.setRegs n vs
   let cc := lowerE vmH c (n + vs.length)
@@ -685,7 +684,7 @@ theorem correct_while (fuel : Exp .i64) (c : Exp .i1) {body : Stmt} (ih : Correc
   rw [← hj] at hs1
   have f1 : Frame n st (jump st cur (mkPhis vm cb.vm (bn cur) (bn cb.cur) n vs)) := by
     rw [hj]; exact commit_frame _ vs n _
-  obtain ⟨st', h1, h2, h3⟩ := while_ok ih c hG (vs := vs) rfl hl hs.vb (fun hb => (hs.pb hb).1)
+  obtain ⟨st', h1, h2, h3⟩ := while_ok ih c hG hq (vs := vs) rfl hl hs.vb (fun hb => (hs.pb hb).1)
     (fun hj => (hs.ib hj).1) (vmH := vmH) rfl (cc := cc) rfl (cb := cb) rfl (hdr := hdr) rfl here
     (fuel.eval s.vars).toNat _ s hs1 f1 hok hus
   refine ⟨st', h1, h2, fun res hr => ?_⟩

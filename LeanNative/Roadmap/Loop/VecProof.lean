@@ -689,13 +689,13 @@ theorem MInv.writes {G : Geo} (hG : G.OK) {b : Nat} {k : Area} (hk : G.lay b = s
 
 theorem correct_vset (k : Nat) (w : IntWidth) (x : Nat) (e : VExp k w) (hc : e.check = true) :
     Correct (.vset k w x e) := by
-  intro G pm vm n l cur st s fn T r _ hs _ _ _ _
+  intro G pm vm n l cur st s fn T r _ _ hs _ _ _ _
   obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, _⟩ := lowerV_ok e hc hs.vb hs.vr
   exact Goes.instrs r1 ((hs.regs f1 m1 le).setVar (.vec k w, x) (lowerV_static e hs.vb).2 e1) f1
 
 theorem correct_lane (k : Nat) (w : IntWidth) (x : Nat) (e : VExp k w) (i : Nat)
     (hc : e.check = true) (hi : i < k) : Correct (.lane k w x e i) := by
-  intro G pm vm n l cur st s fn T r _ hs _ _ _ _
+  intro G pm vm n l cur st s fn T r _ _ hs _ _ _ _
   obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, _⟩ := lowerV_ok e hc hs.vb hs.vr
   have hs1 := hs.regs f1 m1 le
   let c := lowerV vm e n
@@ -717,7 +717,7 @@ theorem correct_lane (k : Nat) (w : IntWidth) (x : Nat) (e : VExp k w) (i : Nat)
 
 theorem correct_vload (k : Nat) (w : IntWidth) (x : Nat) (src : Src) (off : Exp .i64)
     (hk : laneOk k w = true) : Correct (.vload k w x src off) := by
-  intro G pm vm n l cur st s fn T r hG hs _ hok _ _
+  intro G pm vm n l cur st s fn T r hG hq hs _ hok _ _
   obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok off hs.vb hs.vr
   have hs1 := hs.regs f1 m1 le
   obtain ⟨o, ho⟩ : ∃ o : BitVec 64, o = off.eval s.vars := ⟨_, rfl⟩
@@ -727,11 +727,11 @@ theorem correct_vload (k : Nat) (w : IntWidth) (x : Nat) (src : Src) (off : Exp 
   have e1' : evalOperand st1 (lowerE vm off n).op = .bits .i64 o := by rw [ho]; exact e1
   have hw : 0 < k * w.byteSize :=
     Nat.mul_pos (Nat.pos_of_ne_zero (laneOk_ok hk).2.1) (byteSize_pos w)
-  obtain ⟨q, hq, p, op', ep, h1, h2, h3, h4⟩ := hs1.src hG src (by omega)
+  obtain ⟨q, hqm, p, op', ep, h1, h2, h3, h4⟩ := hs1.src hG src hq (by omega)
   have wf := hs1.mi.wf hG
   let c := lowerE vm off n
   let a := BitVec.ofNat 64 (p.toNat + o.toNat)
-  have ha : a.toNat = p.toNat + o.toNat := add_toNat (wf.sane q hq) (by omega)
+  have ha : a.toNat = p.toNat + o.toNat := add_toNat (wf.sane q hqm) (by omega)
   let st2 := bindReg st1 (rn c.n) (.ptr a)
   let v : Vector (BitVec w.bits) k := Vector.ofFn fun i =>
     BitVec.ofNat w.bits (readLE (src.get G.inp s) (o.toNat + i * w.byteSize) w.byteSize)
@@ -739,7 +739,7 @@ theorem correct_vload (k : Nat) (w : IntWidth) (x : Nat) (src : Src) (off : Exp 
   have f3 : Frame c.n st1 st3 := (Frame.bind _ _ (Nat.le_refl _)).trans
     (.bind _ _ (Nat.le_succ _)) (Nat.le_refl _)
   have hc : accessCheck st2.mem a (k * w.byteSize) 1 false = none :=
-    access_ok (m := st1.mem) wf hq hw (by rw [ha]; omega) (by rw [ha]; omega) _ (by simp)
+    access_ok (m := st1.mem) wf hqm hw (by rw [ha]; omega) (by rw [ha]; omega) _ (by simp)
   have hx : ∀ i, i < k → ByteMem.bytesToNat? (st2.mem.readBytesAt (a.toNat + i * w.byteSize)
       w.byteSize) = some (readLE (src.get G.inp s) (o.toNat + i * w.byteSize) w.byteSize) := by
     intro i hi
@@ -759,7 +759,7 @@ theorem correct_vload (k : Nat) (w : IntWidth) (x : Nat) (src : Src) (off : Exp 
 
 theorem correct_vstore (k : Nat) (w : IntWidth) (b : Nat) (off : Exp .i64) (e : VExp k w)
     (hk : laneOk k w = true) (hce : e.check = true) : Correct (.vstore k w b off e) := by
-  intro G pm vm n l cur st s fn T r hG hs _ hok _ _
+  intro G pm vm n l cur st s fn T r hG hq hs _ hok _ _
   obtain ⟨o, ho⟩ : ∃ o : BitVec 64, o = off.eval s.vars := ⟨_, rfl⟩
   have hb : o.toNat + k * w.byteSize ≤ (s.bufs.get b).size := by
     subst ho
@@ -781,12 +781,12 @@ theorem correct_vstore (k : Nat) (w : IntWidth) (b : Nat) (off : Exp .i64) (e : 
   obtain ⟨⟨st2, r2, e2, f2, m2⟩, le2, _⟩ := lowerV_ok e hce hs1.vb hs1.vr
   have op2 := (lowerV_static e hs1.vb).2
   have hs2 := hs1.regs f2 m2 le2
-  cases hq : G.lay b with
-  | none => rw [hs.mi.none hq] at hb; omega
+  cases hq' : G.lay b with
+  | none => rw [hs.mi.none hq'] at hb; omega
   | some q =>
-    obtain ⟨hm, hwr, hlo, hhi⟩ := hG.mem hq
+    obtain ⟨hm, hwr, hlo, hhi⟩ := hG.mem hq'
     have hsane := hG.wf.sane _ hm
-    obtain ⟨h1, h2, _⟩ := hs2.mi.priv hq
+    obtain ⟨h1, h2, _⟩ := hs2.mi.priv hq'
     have hbase := base_area hG.wf hm hlo hhi (by omega)
     let c := lowerE vm off n
     let d := lowerV vm e c.n
@@ -803,7 +803,7 @@ theorem correct_vstore (k : Nat) (w : IntWidth) (b : Nat) (off : Exp .i64) (e : 
     rw [hex]
     refine Goes.instrs (st' := st4) (fun rc => ?_) ?_ ((f1.trans f2 le1).trans f4
       (Nat.le_trans le1 le2))
-    · have g1 := step_gep rc st2 d.n (hs2.pb hq).2 ((op1.eval f2).trans e1') (by omega)
+    · have g1 := step_gep rc st2 d.n (hs2.pb hq').2 ((op1.eval f2).trans e1') (by omega)
       have g2 := step_vstore (st := st3) rc hk (eval_reg_bind _ _ _) op2 (Vector.length_toList)
         ((op2.eval (Frame.bind st2 (.ptr a) (Nat.le_refl d.n))).trans e2) hc
       rw [execInstrs_append rc _ _ _ _ (r1 rc), execInstrs_append rc _ _ _ _ (r2 rc)]
@@ -818,7 +818,7 @@ theorem correct_vstore (k : Nat) (w : IntWidth) (b : Nat) (off : Exp .i64) (e : 
           ((Op.reg _ (hs2.ib hj).1).eval f4).trans (hs2.ib hj).2⟩
       · show MInv G (st2.mem.writeBytesAt a.toNat _) _
         rw [ha]
-        exact hs2.mi.writes hG hq (byteSize_pos w) ws (by rw [hwl]; exact hb)
+        exact hs2.mi.writes hG hq' (byteSize_pos w) ws (by rw [hwl]; exact hb)
 
 /-- The lowering of statements is correct. -/
 theorem lowerS_ok : ∀ s : Stmt, s.check = true → Correct s

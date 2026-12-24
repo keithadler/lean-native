@@ -165,17 +165,17 @@ def lentLay (k : AllocBlock) (p z : Nat) : Nat → Option Area :=
   fun c => if c = 0 ∧ z ≠ 0 then some ⟨k, p, z⟩ else none
 
 theorem lend_enter {A : Allocator} {inp : Nat → ByteArray} {R : Nat} {m : ByteMem}
-    {ik : Nat → AllocBlock} {ip : Nat → BitVec 64} (hG : Geo.OK ⟨A, inp, R, m, fun _ => none, ik, ip⟩)
+    {ik : Nat → AllocBlock} {ip : Nat → BitVec 64} (hG : Geo.OK ⟨A, inp, R, m, fun _ => none, ik, ip, none⟩)
     {pm : Nat → Operand} {vm : VMap} {n n' : Nat} {st st' : ExecState} {s : St}
-    (hs : SRel ⟨A, inp, R, m, fun _ => none, ik, ip⟩ pm vm n st s) (hm : st.mem = m)
+    (hs : SRel ⟨A, inp, R, m, fun _ => none, ik, ip, none⟩ pm vm n st s) (hm : st.mem = m)
     (hf : Frame n st st') (hn : n ≤ n') {k : AllocBlock} {p z : BitVec 64}
     (hz : z.toNat < 2 ^ 63)
     (hk : z.toNat ≠ 0 → k ∈ m.allocs ∧ k.writable = true ∧ k.base ≤ p.toNat ∧
       p.toNat + z.toNat ≤ k.base + k.size ∧ ∀ j, (inp j).size ≠ 0 → k ≠ ik j)
     (hc : Cleared m p.toNat z.toNat st'.mem) {o : Operand} (oo : Op n' o)
     (eo : evalOperand st' o = .ptr p) :
-    Geo.OK ⟨A, inp, R, st'.mem, lentLay k p.toNat z.toNat, ik, ip⟩ ∧
-    SRel ⟨A, inp, R, st'.mem, lentLay k p.toNat z.toNat, ik, ip⟩
+    Geo.OK ⟨A, inp, R, st'.mem, lentLay k p.toNat z.toNat, ik, ip, none⟩ ∧
+    SRel ⟨A, inp, R, st'.mem, lentLay k p.toNat z.toNat, ik, ip, none⟩
       (pushPtr pm 0 o) vm n' st' (s.lend 0 z.toNat) := by
   have lay : ∀ {b r}, lentLay k p.toNat z.toNat b = some r →
       b = 0 ∧ z.toNat ≠ 0 ∧ r = ⟨k, p.toNat, z.toNat⟩ := fun {b r} h => by
@@ -210,7 +210,7 @@ theorem lend_enter {A : Allocator} {inp : Nat → ByteArray} {R : Nat} {m : Byte
     · refine ⟨rfl, fun {b r} h => ?_, fun {b} h => ?_, fun _ _ _ _ _ => rfl, ?_⟩
       · obtain ⟨rfl, _, rfl⟩ := lay h
         simp only [St.lend, Bufs.get_put_same, size_zeros]
-        refine ⟨Nat.le_refl _, hz, fun i hi => ?_⟩
+        refine ⟨Nat.le_refl _, hz, Holds.soft fun i hi => ?_⟩
         rw [size_zeros] at hi
         rw [getB_zeros]; exact hc.zero i hi
       · by_cases e : b = 0

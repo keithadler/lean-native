@@ -43,9 +43,9 @@ def Handed (m : ByteMem) (xs : List Arg) (vals : List LLVMVal) (p : BitVec 64) (
     p.toNat + b.size ≤ k.base + k.size ∧ ∀ q ∈ inputPtrs xs vals, ¬ In q.toNat k)
 
 theorem hand_enter {A : Allocator} {inp : Nat → ByteArray} {R : Nat} {m : ByteMem}
-    {ik : Nat → AllocBlock} {ip : Nat → BitVec 64} (hG : Geo.OK ⟨A, inp, R, m, fun _ => none, ik, ip⟩)
+    {ik : Nat → AllocBlock} {ip : Nat → BitVec 64} (hG : Geo.OK ⟨A, inp, R, m, fun _ => none, ik, ip, none⟩)
     {pm : Nat → Operand} {vm : VMap} {n n' : Nat} {st st' : ExecState} {s : St}
-    (hs : SRel ⟨A, inp, R, m, fun _ => none, ik, ip⟩ pm vm n st s) (hm : st.mem = m)
+    (hs : SRel ⟨A, inp, R, m, fun _ => none, ik, ip, none⟩ pm vm n st s) (hm : st.mem = m)
     (hf : Frame n st st') (hn : n ≤ n') {k : AllocBlock} {p : BitVec 64} {b : ByteArray}
     (hz : b.size < 2 ^ 63)
     (hk : b.size ≠ 0 → k ∈ m.allocs ∧ k.writable = true ∧ k.base ≤ p.toNat ∧
@@ -53,8 +53,8 @@ theorem hand_enter {A : Allocator} {inp : Nat → ByteArray} {R : Nat} {m : Byte
     (hb : Holds m p.toNat b)
     (hc : Cleared m p.toNat 0 st'.mem) {o : Operand} (oo : Op n' o)
     (eo : evalOperand st' o = .ptr p) :
-    Geo.OK ⟨A, inp, R, st'.mem, lentLay k p.toNat b.size, ik, ip⟩ ∧
-    SRel ⟨A, inp, R, st'.mem, lentLay k p.toNat b.size, ik, ip⟩ (pushPtr pm 0 o) vm n' st'
+    Geo.OK ⟨A, inp, R, st'.mem, lentLay k p.toNat b.size, ik, ip, none⟩ ∧
+    SRel ⟨A, inp, R, st'.mem, lentLay k p.toNat b.size, ik, ip, none⟩ (pushPtr pm 0 o) vm n' st'
       { s with bufs := s.bufs.put 0 b, ok := s.ok && decide (b.size < 2 ^ 63) } := by
   have lay : ∀ {c r}, lentLay k p.toNat b.size c = some r →
       c = 0 ∧ b.size ≠ 0 ∧ r = ⟨k, p.toNat, b.size⟩ := fun {c r} h => by

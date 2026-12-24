@@ -33,6 +33,22 @@ structure Geo where
   /-- block and pointer of each borrowed input -/
   ik : Nat → AllocBlock
   ip : Nat → BitVec 64
+  /-- `some q`: the content of the buffers at the start was unknown to the machine, and the run is told
+  as if it had been `q`. Memory agrees with a buffer except where the buffer still has the byte of `q`.
+  Only statements that never read a private buffer are translated in this mode. -/
+  soft : Option ByteArray
+
+/-- Neither a load from a private buffer nor an allocation. -/
+def Src.isInp : Src → Bool
+  | .inp _ => true
+  | .priv _ => false
+
+def Stmt.inputsOnly : Stmt → Bool
+  | .load _ _ src _ | .vload _ _ _ src _ => src.isInp
+  | .seq a b | .ite _ a b => a.inputsOnly && b.inputsOnly
+  | .for_ _ _ _ _ body | .while_ _ _ body => body.inputsOnly
+  | .alloc _ _ _ => false
+  | _ => true
 
 structure Geo.OK (G : Geo) : Prop where
   wf : WF G.m0
@@ -48,7 +64,7 @@ structure Geo.OK (G : Geo) : Prop where
 structure MInv (G : Geo) (m : ByteMem) (s : St) : Prop where
   allocs : m.allocs = G.m0.allocs
   priv : ∀ {b k}, G.lay b = some k → (s.bufs.get b).size ≤ k.size ∧
-    (s.bufs.get b).size < 2 ^ 63 ∧ Holds m k.base (s.bufs.get b)
+    (s.bufs.get b).size < 2 ^ 63 ∧ HoldsS G.soft m k.base (s.bufs.get b)
   none : ∀ {b}, G.lay b = none → (s.bufs.get b).size = 0
   kept : ∀ k ∈ G.m0.allocs, ∀ a, In a k → (∀ b r, G.lay b = some r → ¬ r.Has a) →
     m.readByte a = G.m0.readByte a
@@ -156,6 +172,7 @@ theorem SRel.commit {f : VMap} {m : Nat} {st' : ExecState} {vs : List Var}
 
 /-- The buffer that a load reads lies in one block. -/
 theorem SRel.src (h : SRel G pm vm n st s) (hG : G.OK) (src : Src)
+    (hq : G.soft = none ∨ src.isInp = true)
     (hs : 0 < (src.get G.inp s).size) :
     ∃ k ∈ st.mem.allocs, ∃ p : BitVec 64, Op n (srcPtr pm src) ∧
       evalOperand st (srcPtr pm src) = .ptr p ∧ k.base ≤ p.toNat ∧
@@ -179,7 +196,7 @@ theorem SRel.src (h : SRel G pm vm n st s) (hG : G.OK) (src : Src)
       have he := base_area hG.wf hm h4 h5 (by omega)
       refine ⟨k.blk, h.mi.allocs ▸ hm, _, (h.pb hk).1, (h.pb hk).2, ?_⟩
       rw [he]
-      exact ⟨h4, by omega, h2, h3⟩
+      exact ⟨h4, by omega, h2, h3.hard (hq.resolve_right (by simp [Src.isInp]))⟩
 
 theorem add_toNat {a o : BitVec 64} {k : AllocBlock} (hs : Sane k)
     (h : a.toNat + o.toNat < k.base + k.size) :
@@ -215,9 +232,7 @@ theorem MInv.write {m : ByteMem} (h : MInv G m s) (hG : G.OK) {b : Nat} {k : Are
       exact ⟨h1, h2, h3.write hs v⟩
     · rename_i e
       obtain ⟨h4, h5, h6⟩ := h.priv hk'
-      refine ⟨h4, h5, fun i hi => ?_⟩
-      rw [out _ (hG.apart hk' hk e ⟨by omega, by omega⟩)]
-      exact h6 i hi
+      exact ⟨h4, h5, h6.frame fun i hi => out _ (hG.apart hk' hk e ⟨by omega, by omega⟩)⟩
   · simp only [get_modify _ _ _ _ hb]
     split
     · rename_i e; subst e; rw [hn] at hk; cases hk
@@ -273,7 +288,7 @@ theorem step_incr (rc : RunCall) (st : ExecState) (m : Nat) {a b : Operand} {i d
 /-- The body statement `body` is translated correctly, in every surrounding. -/
 def Correct (body : Stmt) : Prop :=
   ∀ {G : Geo} {pm : Nat → Operand} {vm : VMap} {n l cur : Nat} {st : ExecState} {s : St}
-    {fn : LLVMFn} {T : Terminator} {r : List Item}, G.OK → SRel G pm vm n st s → cur < l →
+    {fn : LLVMFn} {T : Terminator} {r : List Item}, G.OK → (G.soft = none ∨ body.inputsOnly = true) → SRel G pm vm n st s → cur < l →
     (body.exec G.inp s).ok = true → (body.exec G.inp s).used ≤ G.R →
     Here fn T ((lowerS body pm vm n l cur).items ++ r) →
     Goes fn T G pm n st cur (lowerS body pm vm n l cur) (body.exec G.inp s) r
@@ -286,7 +301,7 @@ theorem ult_ofNat {i : Nat} {h : BitVec 64} (hi : i < 2 ^ 64) :
 
 /-- The loop of `lowerS`, entered at the test, for the rounds that are left.
 `iv` is the counter, `vs` the variables carried around, `vm` the operands before the loop. -/
-theorem loop_ok {body : Stmt} (ih : Correct body) (hG : G.OK) {x l l0 iv : Nat}
+theorem loop_ok {body : Stmt} (ih : Correct body) (hG : G.OK) (hq : G.soft = none ∨ body.inputsOnly = true) {x l l0 iv : Nat}
     {ch cd : Operand} {vs : List Var} {r : List Item} {st0 : ExecState}
     {h d : BitVec 64} {old : BitVec 64} {phis : List PhiNode} {cl : Operand}
     (hvs : vs = (body.assigned.filter (· ≠ (.i64, x))).eraseDups) (hl0 : l0 < l)
@@ -364,7 +379,7 @@ theorem loop_ok {body : Stmt} (ih : Correct body) (hG : G.OK) {x l l0 iv : Nat}
       (t.setVar (.i64, x) (BitVec.ofNat 64 i)))
       (fun i t => Later.trans (t := t.setVar _ _) ⟨id, Nat.le_refl _⟩ (exec_later G.inp body _))
       d.toNat N (i + d.toNat) s3
-    obtain ⟨st3, hs3, f3, run3⟩ := ih hG hs2 (by omega : l + 1 < l + 3) (hlater.1 hok)
+    obtain ⟨st3, hs3, f3, run3⟩ := ih hG hq hs2 (by omega : l + 1 < l + 3) (hlater.1 hok)
       (Nat.le_trans hlater.2 hus) (by rw [← hcb]; exact hbody)
     rw [← hcb] at hs3 run3
     have ft : Frame iv st0 st3 := (hf.trans f2 (by omega)).trans f3 (by omega)
