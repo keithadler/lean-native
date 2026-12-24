@@ -96,7 +96,9 @@ theorem step_keep {cl : String → Bool} {R : RunCall}
     simp only [stepInstrBy]
     split
     · split <;> simp [KeepMem, bindReg]
-    · exact hR _ _ _ _ _ _ hm
+    · split
+      · split <;> simp [KeepMem, bindReg]
+      · exact hR _ _ _ _ _ _ hm
   all_goals first
     | (simp only [stepInstrBy]; exact binResult_keep ..)
     | (simp only [stepInstrBy]; exact divOrRem_keep ..)

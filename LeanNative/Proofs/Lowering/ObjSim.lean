@@ -31,7 +31,9 @@ theorem call_mem {R : RunCall} {ok : String → Bool} {σ σ' : ExecState} {r : 
     simp only [stepInstrBy] at h
     split at h
     · split at h <;> simp at h <;> subst h <;> rfl
-    · exact hMF _ _ _ _ _ _ hok h
+    · split at h
+      · split at h <;> simp at h <;> subst h <;> rfl
+      · exact hMF _ _ _ _ _ _ hok h
   simp only [execInstrsBy] at hx
   split at hx
   · simp at hx
