@@ -15,7 +15,7 @@ abbrev w64 : LLVMType := .int .i64
 abbrev w32 : LLVMType := .int .i32
 /-- Byte `n` of the object: the header of a constructor object without pointer fields has 8 bytes. -/
 def at_ (r : String) (obj : String) (n : Nat) : LLVMInstr :=
-  .getelementptr r true (.int .i8) (.reg obj) [(.i64, .constInt .i64 (BitVec.ofNat 64 n))]
+  .getelementptr r false (.int .i8) (.reg obj) [(.i64, .constInt .i64 (BitVec.ofNat 64 n))]
 
 /-- What a thread runs: the worker, its word returned as a pointer. -/
 def startFn (f : String) : LLVMFn :=
@@ -70,7 +70,7 @@ def pureWorker (fn : LLVMFn) : Option LLVMFn := do
   return fn
 
 /-- Version of the thread operations and of the code `lowerParFrom` adds; part of the parallel cache key. -/
-def interfaceVersion : String := "1"
+def interfaceVersion : String := "2"
 
 /-- `m` with the two thread operations declared, as the code generator is given it. -/
 def withThreadOps (m : Module) (f : String) : Module :=

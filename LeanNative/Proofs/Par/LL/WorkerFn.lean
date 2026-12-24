@@ -4,7 +4,6 @@ import LeanNative.Proofs.Par.LL.SeqFn
 # The worker of an accepted module computes the value of its chunk
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -17,7 +16,7 @@ open LeanNative.Replace (K Exp lower)
 theorem varReg_us (v u : Nat) : (varReg v u).toList.count '_' = 1 := by
   rw [varReg_toList]
   have h : ∀ n, (natDigits n).count '_' = 0 := fun n => List.count_eq_zero.mpr (natDigits_no_us n)
-  simp [List.count_cons, List.count_append, h]
+  simp [List.count_append, h]
 
 theorem varReg_ne_p (v u v' u' : Nat) : varReg v u ≠ varReg v' u' ++ "_p" := by
   intro h
@@ -55,7 +54,7 @@ def got (st : LowerState) (j : VarId) : LowerState :=
 theorem get_op {st : LowerState} {a j : VarId} {x : RegName} {n : Nat} (h : st.lookupVar? a = some (.obj, .reg x)) (hn : n < 2 ^ 31) :
     lowerPrimOp st j i64 (.projScalar n .i64) [a] = some ([getAt (varReg j st.nextTmp) x n], got st j) := by
   have : ¬ 2 ^ 31 ≤ n := by omega
-  simp [lowerPrimOp, h, hn, this, ctorGetScalarShim?, emitRtCall, LowerState.freshVarReg, getAt, got, getSym]
+  simp [lowerPrimOp, h, this, ctorGetScalarShim?, emitRtCall, LowerState.freshVarReg, getAt, got, getSym]
   first | done | decide | rfl
 
 theorem got_look (st : LowerState) (j x : VarId) :
@@ -88,11 +87,11 @@ theorem loadArg_id {is : List LLVMInstr} (h : ∀ i ∈ is, isCall i = false) : 
 
 /-- One load of the worker. -/
 theorem get_steps {M : LLVMModule} {O : Oracle} {st : ExecState} {k : AllocBlock} {r x : RegName} {n : Nat} {v : LLVMVal}
-    (hx : evalOperand st (.reg x) = .ptr (BitVec.ofNat 64 k.base)) (hm : WF st.mem) (hk : k ∈ st.mem.allocs) (h8 : k.base % 8 = 0)
+    (hx : evalOperand st (.reg x) = .ptr (BitVec.ofNat 64 k.base)) (hm : Heap st.mem) (hk : k ∈ st.mem.allocs) (h8 : k.base % 8 = 0)
     (hs : 32 ≤ k.size) (h : n % 8 = 0) (h' : n < 24) (hv : word st.mem (k.base + (8 + n)) = v) :
     Steps M O st (loadArg (getAt r x n)) (bindReg (bindReg st (r ++ "_p") (.ptr (BitVec.ofNat 64 (k.base + (8 + n))))) r v) := by
   rw [loadArg_get r x h h', ← hv]
-  exact Steps.cons (fun rc => step_at rc hx hm hk (Nat.le_refl _) (by omega) (by omega))
+  exact Steps.cons (fun rc => step_at rc hx (by omega))
     (Steps.one fun rc => load8 rc r (st := bindReg st _ _) hm (eval_bind ..) (by omega) hk (by omega) (by omega))
 
 theorem eval_ne {σ : ExecState} {r r' : RegName} {v : LLVMVal} (h : r' ≠ r) :
@@ -102,7 +101,7 @@ theorem eval_ne {σ : ExecState} {r r' : RegName} {v : LLVMVal} (h : r' ≠ r) :
 theorem worker_gives {ll : LLVMModule} {f : String} {e : Exp} {sigs : Sigs} {g0 g : LLVMFn} {xs : List String} (he : ownE e = true)
     (hf : ll.fns.find? (·.name == workerName f) = some g)
     (h : lowerDeclToFn sigs (loopWorker (workerName f) (chunkK e)) = some (g0, xs)) (hp : pureWorker g0 = some g)
-    (O : Oracle) (gl : List (GlobalSym × BitVec 64)) {μ : ByteMem} {k : AllocBlock} (hm : WF μ) (hk : k ∈ μ.allocs)
+    (O : Oracle) (gl : List (GlobalSym × BitVec 64)) {μ : ByteMem} {k : AllocBlock} (hm : Heap μ) (hk : k ∈ μ.allocs)
     (h8 : k.base % 8 = 0) (hs : 32 ≤ k.size) {n w j : BitVec 64} (w0 : word μ (k.base + 8) = .bits .i64 n)
     (w1 : word μ (k.base + 16) = .bits .i64 w) (w2 : word μ (k.base + 24) = .bits .i64 j) :
     Gives ll O gl w64 (workerName f) [.ptr (BitVec.ofNat 64 k.base)] μ

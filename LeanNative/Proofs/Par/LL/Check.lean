@@ -25,7 +25,7 @@ theorem names_of_check {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W 
   · intro n hn
     have hn : n ∈ rtExterns.map (·.name) := hn
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hn
-    exact extern_free h2 (by simpa using List.all_eq_true.mp hr.1 x hx)
+    exact extern_free h2 (by simpa using List.all_eq_true.mp hr.1.2 x hx)
   · intro hf
     have : ∀ g ∈ intrinsics, "llvm.".toList.isPrefixOf g.toList = true := by decide
     rw [this f hf] at hr
@@ -35,8 +35,8 @@ theorem names_of_check {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W 
 theorem threads_ok_checked {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat}
     (h : threadsOk m ll f e W minN = true) {O : Oracle} (R : Runtime O)
     {gl : List (GlobalSym × BitVec 64)} {a : BitVec 64} (ha : gl.lookup (startName f) = some a)
-    (T : Threads O R.Room ll gl (startName f) a)
-    (n : BitVec 64) {μ : ByteMem} (hm : WF μ) (hr : R.Room (2 * W) μ) :
+    (T : Threads O R.Room rtNames ll gl (startName f) a)
+    (n : BitVec 64) {μ : ByteMem} (hm : Heap μ) (hr : R.Room ((2 + T.cost) * W) μ) :
     ∃ μ', μ'.allocs = μ.allocs ∧ Keeps (fun _ => True) μ μ' ∧
       Gives ll O gl w64 f [.bits .i64 n] μ (.bits .i64 (value e n)) μ' := by
   exact threads_ok h (names_of_check h) R ha T n hm hr

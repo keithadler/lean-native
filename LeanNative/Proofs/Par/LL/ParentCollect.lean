@@ -8,7 +8,6 @@ import LeanNative.Proofs.Par.LL.LoopRun
 the worker. The sum of the values is returned and all blocks of the parent are freed.
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -17,7 +16,7 @@ open LeanNative.IR.LNIR0 LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst 
 open LeanNative.Proofs.Lowering.LowerSim LeanNative.Proofs.Lowering
 
 variable {ll : LLVMModule} {f : String} {O : Oracle} {gl : List (GlobalSym × BitVec 64)} {e : BitVec 64}
-  {R : Runtime O} {T : Threads O R.Room ll gl (startName f) e} {n w : BitVec 64} {g : Nat → BitVec 64} {μ : ByteMem}
+  {R : Runtime O} {T : Threads O R.Room rtNames ll gl (startName f) e} {n w : BitVec 64} {g : Nat → BitVec 64} {μ : ByteMem}
 
 /-! ## Registers -/
 
@@ -83,20 +82,20 @@ theorem run_dec (P : Par ll f gl e n w g) {st : ExecState} {l1 l2 : List AllocBl
   have hk : k ∈ st.mem.allocs := by rw [h.allocs]; simp
   obtain ⟨m', h3, h4, h5, h6⟩ := R.dec h.wf hk ho h.room
   have hf : st.mem.allocs.filter (fun k' => k'.base != k.base) = l1 ++ l2 := by
-    rw [h.allocs]; exact filter_base (h.allocs ▸ h.wf.apart) (h.allocs ▸ h.wf.sane)
+    rw [h.allocs]; exact filter_base (h.allocs ▸ h.wf.disj) (h.allocs ▸ h.wf.sane)
   obtain ⟨c1, c2, c3⟩ := rt_call P (s := "lean_native_rt_dec") (by decide)
   refine ⟨{ st with mem := m' }, Steps.call (vs := [.ptr (BitVec.ofNat 64 k.base)]) (by rw [← h1]; rfl) (Calls.void c1 (c2 _) c3 h3),
     ⟨rfl, evalOperand_mem⟩, ?_, h5⟩
-  refine h.next (m' := m') ⟨?_, ?_⟩ (h4.trans hf) hc hl (fun k' hk' => ⟨hs k' hk', ?_⟩) h6
+  refine h.next (m' := m') (by decide) h3 ⟨?_, ?_⟩ (h4.trans hf) hc hl (fun k' hk' => ⟨hs k' hk', ?_⟩) h6
   · rw [h4]; exact fun x hx => h.wf.sane x (List.mem_filter.mp hx).1
-  · rw [h4]; exact h.wf.apart.sublist List.filter_sublist
+  · rw [h4]; exact h.wf.disj.sublist List.filter_sublist
   · have := hs k' hk'
     rw [← hf, List.mem_filter, bne_iff_ne] at this
     exact h5 k' this.1 this.2
 
 theorem Hp.heads {m : ByteMem} {x : Ch} {r lv : List Ch} {q : Nat} (h : Hp R T n w g μ m (blks (x :: r) ++ μ.allocs) (x :: r) lv q) :
-    Apart x.a x.c ∧ ∀ k ∈ blks r ++ μ.allocs, Apart x.a k ∧ Apart x.c k := by
-  have hp := h.wf.apart
+    Disj x.a x.c ∧ ∀ k ∈ blks r ++ μ.allocs, Disj x.a k ∧ Disj x.c k := by
+  have hp := h.wf.disj
   rw [h.allocs] at hp
   simp only [blks, List.append_assoc, List.cons_append, List.nil_append] at hp
   rw [List.pairwise_append, List.pairwise_cons, List.pairwise_cons] at hp
@@ -126,7 +125,7 @@ theorem run_free (P : Par ll f gl e n w g) {st : ExecState} {x : Ch} {r : List C
   have hne : x.a.base ≠ x.c.base := by
     have := (h.wf.sane _ gx.args.mem).1
     have := (h.wf.sane _ gx.cell.mem).1
-    unfold Apart at p1; omega
+    unfold Disj at p1; omega
   have oa : R.Own s1.mem x.a := R.own_keep gx.aown gx.args.mem am fun b b1 b2 =>
     k1 x.a gx.args.mem hne b ⟨b1, by have := gx.args.size; omega⟩
   obtain ⟨s2, t2, u2, h2, -⟩ := run_dec P (cs' := r) h1 oa (fun _ hx => hx) (fun _ hx => hx) (fun _ hk => hk) ((u1.same _).trans hr.a)
@@ -153,7 +152,7 @@ theorem run_join (P : Par ll f gl e n w g) {st : ExecState} {x : Ch} {r : List C
     obtain ⟨z, hz, rfl⟩ := mem_jobs hy
     have hzs := (h.good z hz).args.size
     rcases ht with ht | ht
-    · have ht : z.a.base + 8 ≤ b ∧ b < z.a.base + 32 := ht
+    · have ht : z.a.base ≤ b ∧ b < z.a.base + 32 := ht
       have hin : In b z.a := ⟨by omega, by omega⟩
       rcases List.mem_cons.mp hz with rfl | hz
       · exact p1.not_in hin (wc hb)

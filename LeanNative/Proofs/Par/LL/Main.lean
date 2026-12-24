@@ -9,7 +9,6 @@ import LeanNative.Proofs.Par.LL.WorkerFn
 `Threads` (`pthread_create` and `pthread_join`).
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -33,6 +32,8 @@ structure Accepted (ll : LLVMModule) (f : String) (e : Exp) (W minN : Nat) : Pro
   join : ll.fns.find? (fun g => g.name == joinName f) = some (joinFn f)
   create : ll.fns.find? (fun g => g.name == "pthread_create") = none
   wait : ll.fns.find? (fun g => g.name == "pthread_join") = none
+  only : onlyJoins ll = true
+  loads : ∃ g, ll.fns.find? (·.name == workerName f) = some g ∧ workerFnOk g = true
   worker : ∃ sigs g0 g xs, ll.fns.find? (·.name == workerName f) = some g ∧
     lowerDeclToFn sigs (loopWorker (workerName f) (chunkK e)) = some (g0, xs) ∧ pureWorker g0 = some g
   seq : ∃ sigs g xs, ll.fns.find? (·.name == seqName f) = some g ∧
@@ -52,7 +53,7 @@ theorem accepted {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN :
     (h : threadsOk m ll f e W minN = true) : Accepted ll f e W minN := by
   unfold threadsOk at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, h5⟩, h6⟩, h7⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, h5⟩, h6⟩, h7⟩, -⟩, h8⟩ := h
   have h2 := of_decide_eq_true h2
   simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, beq_iff_eq] at h3
   obtain ⟨s1, s2, s3⟩ := h3
@@ -62,7 +63,13 @@ theorem accepted {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN :
     simp only [parOk, Bool.and_eq_true, decide_eq_true_eq] at h1
     simp [h1]
   refine ⟨p.1, p.2.1, p.2.2.1, p.2.2.2, s1, s2, s3, extern_free h2 (ext _ (List.mem_cons_self ..)),
-    extern_free h2 (ext _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))), ?_, ?_, ?_⟩
+    extern_free h2 (ext _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))), ?_, ?_, ?_, ?_, ?_⟩
+  · rw [rtOk, Bool.and_eq_true, Bool.and_eq_true] at h8; exact h8.1.1
+  · split at h5
+    · rename_i g g0 xs e1 e2
+      rw [Bool.and_eq_true] at h5
+      exact ⟨g, e1, h5.1⟩
+    · cases h5
   · split at h5
     · rename_i g g0 xs e1 e2
       rw [Bool.and_eq_true, beq_iff_eq] at h5
@@ -79,6 +86,38 @@ theorem accepted {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN :
       rw [e1, ← h7.1]
       exact congrArg some (parent_code e2)
     · cases h7
+
+/-- The instructions that the worker may have: no call and no `alloca`. -/
+theorem worker_quiet {a : String} {is : List LLVMInstr} {ps : List String} (h : (is.foldlM (wordInstr a) ps).isSome = true) :
+    ∀ i ∈ is, ∃ ps ps', wordInstr a ps i = some ps' := by
+  induction is generalizing ps with
+  | nil => exact fun _ h => nomatch h
+  | cons i is ih =>
+    intro j hj
+    rw [List.foldlM_cons] at h
+    cases e : wordInstr a ps i with
+    | none => rw [e] at h; cases h
+    | some ps' =>
+      rw [e] at h
+      rcases List.mem_cons.mp hj with rfl | hj
+      · exact ⟨_, _, e⟩
+      · exact ih h j hj
+
+theorem Accepted.plain {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat} (h : Accepted ll f e W minN) :
+    Plain ll (startName f) := by
+  refine ⟨h.only, ?_⟩
+  obtain ⟨g, h1, h2⟩ := h.loads
+  have : shallow ll 2 (workerName f) = true := by
+    simp only [shallow, h1, List.all_eq_true]
+    intro b hb i hi
+    unfold workerFnOk at h2
+    split at h2
+    · simp only [Bool.and_eq_true, List.all_eq_true] at h2
+      obtain ⟨p, p', hp⟩ := worker_quiet (h2.2 b hb).1.1.1 i hi
+      cases i <;> first | rfl | (simp [wordInstr] at hp; done)
+    · cases h2
+  simp only [shallow, h.start]
+  simpa [startFn, shallow] using this
 
 theorem seq_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat}
     (h : threadsOk m ll f e W minN = true) (O : Oracle) (gl : List (GlobalSym × BitVec 64)) (n : BitVec 64) (μ : ByteMem) :
@@ -100,8 +139,8 @@ sequential loop, whichever starts are refused, and leaves the memory of the call
 theorem threads_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat}
     (h : threadsOk m ll f e W minN = true) (hn : Names ll f)
     {O : Oracle} (R : Runtime O) {gl : List (GlobalSym × BitVec 64)} {a : BitVec 64}
-    (ha : gl.lookup (startName f) = some a) (T : Threads O R.Room ll gl (startName f) a)
-    (n : BitVec 64) {μ : ByteMem} (hm : WF μ) (hr : R.Room (2 * W) μ) :
+    (ha : gl.lookup (startName f) = some a) (T : Threads O R.Room rtNames ll gl (startName f) a)
+    (n : BitVec 64) {μ : ByteMem} (hm : Heap μ) (hr : R.Room ((2 + T.cost) * W) μ) :
     ∃ μ', μ'.allocs = μ.allocs ∧ Keeps (fun _ => True) μ μ' ∧
       Gives ll O gl w64 f [.bits .i64 n] μ (.bits .i64 (value e n)) μ' := by
   have A := accepted h
@@ -134,11 +173,11 @@ theorem threads_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN
     show CalleeRes.returned (some (evalOperand (bindReg { s2 with mem := μ } (varReg 4 2) (.bits .i64 (value e n))) (.reg (varReg 4 2)))) μ = _
     rw [upd_bind.new]
   · have P : Par ll f gl a n (BitVec.ofNat 64 W) (chunk e n W) := by
-      refine ⟨hn.rt, A.start, A.spawn, A.join, A.create, A.wait, ha, ?_⟩
+      refine ⟨hn.rt, A.start, A.spawn, A.join, A.create, A.wait, A.plain, ha, ?_⟩
       obtain ⟨_, g0, g, xs, h1, h2, h3⟩ := A.worker
       intro O m k j hm hk h8 hs w0 w1 w2
       exact worker_gives A.own h1 h2 h3 O gl hm hk h8 hs w0 w1 w2
-    have H0 : Hp R T n (BitVec.ofNat 64 W) (chunk e n W) μ μ (blks [] ++ μ.allocs) [] [] (0 + 2 * W) :=
+    have H0 : Hp R T n (BitVec.ofNat 64 W) (chunk e n W) μ μ (blks [] ++ μ.allocs) [] [] (0 + (2 + T.cost) * W) :=
       ⟨hm, rfl, fun _ hk => hk, fun _ _ _ _ => rfl, fun _ hx => (by cases hx), fun _ hx => (by cases hx), T.none μ, by rw [Nat.zero_add]; exact hr⟩
     let s2 : ExecState := { s1 with prevBlock := some "entry" }
     obtain ⟨l, s3, t3, g3, l3, r3, h3⟩ := start_run P (r := 0) W 0 (st := s2) (l := []) rfl r1 rfl (fun _ hx => (by cases hx)) H0

@@ -8,7 +8,6 @@ import LeanNative.Proofs.Par.LL.ParentShape
 or not: a refused start is recorded in the status.
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -17,7 +16,7 @@ open LeanNative.IR.LNIR0 LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst 
 open LeanNative.Proofs.Lowering.LowerSim LeanNative.Proofs.Lowering
 
 variable {ll : LLVMModule} {f : String} {O : Oracle} {gl : List (GlobalSym × BitVec 64)} {e : BitVec 64}
-  {R : Runtime O} {T : Threads O R.Room ll gl (startName f) e} {n w : BitVec 64} {g : Nat → BitVec 64} {μ : ByteMem}
+  {R : Runtime O} {T : Threads O R.Room rtNames ll gl (startName f) e} {n w : BitVec 64} {g : Nat → BitVec 64} {μ : ByteMem}
 
 theorem of_blks {l : List Ch} {k : AllocBlock} (h : k ∈ blks l) : ∃ x ∈ l, k = x.a ∨ k = x.c := by
   induction l with
@@ -48,7 +47,7 @@ theorem rt_call (P : Par ll f gl e n w g) {s : String} (h : s ∈ rtNames) :
 theorem run_alloc (P : Par ll f gl e n w g) {st : ExecState} {l : List AllocBlock} {cs lv : List Ch} {r sz : Nat} (d : RegName)
     (h : Hp R T n w g μ st.mem l cs lv (r + 1)) (hz : sz = 16 ∨ sz = 24) :
     ∃ k st', Steps ll O st [allocI d sz] st' ∧ Upd st st' d (.ptr (BitVec.ofNat 64 k.base)) ∧
-      Hp R T n w g μ st'.mem (k :: l) cs lv r ∧ (∀ k' ∈ l, Apart k k') ∧
+      Hp R T n w g μ st'.mem (k :: l) cs lv r ∧ (∀ k' ∈ l, Disj k k') ∧
       (k.writable = true ∧ k.base % 8 = 0 ∧ 8 + sz ≤ k.size) ∧ R.Own st'.mem k ∧ Keeps (fun _ => True) st.mem st'.mem := by
   obtain ⟨k, m', h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := R.alloc (sz := BitVec.ofNat 32 sz) h.wf h.room
     (by rcases hz with rfl | rfl <;> simp)
@@ -57,17 +56,17 @@ theorem run_alloc (P : Par ll f gl e n w g) {st : ExecState} {l : List AllocBloc
   obtain ⟨c1, c2, c3⟩ := rt_call P (s := "lean_native_rt_alloc_ctor") (by decide)
   refine ⟨k, bindReg { st with mem := m' } d (.ptr (BitVec.ofNat 64 k.base)), Steps.call rfl (Calls.ext c1 (c2 _) c3 h1), upd_bind,
     ?_, h6, ⟨h3, h4, by omega⟩, h9, h8⟩
-  refine h.next (m' := m') ⟨?_, ?_⟩ h7 (fun _ hx => hx) h.lsub (fun k' hk' => ⟨List.mem_cons_of_mem _ (h.all k' hk'), ?_⟩) h10
+  refine h.next (m' := m') (by decide) h1 ⟨?_, ?_⟩ h7 (fun _ hx => hx) h.lsub (fun k' hk' => ⟨List.mem_cons_of_mem _ (h.all k' hk'), ?_⟩) h10
   · rw [h7]; intro k' hk'
     rcases List.mem_cons.mp hk' with rfl | hk'
     · exact h2
     · exact h.wf.sane k' (h.allocs ▸ hk')
-  · rw [h7, List.pairwise_cons]; exact ⟨h6, h.allocs ▸ h.wf.apart⟩
+  · rw [h7, List.pairwise_cons]; exact ⟨h6, h.allocs ▸ h.wf.disj⟩
   · exact h8 k' (h.allocs ▸ h.all k' hk') trivial
 
 theorem run_set (P : Par ll f gl e n w g) {st : ExecState} {l : List AllocBlock} {cs lv : List Ch} {r i : Nat} {d : RegName}
     {k : AllocBlock} {o : Operand} {v : BitVec 64} (h : Hp R T n w g μ st.mem l cs lv r) (hk : k ∈ l) (ho : R.Own st.mem k)
-    (hi : i = 0 ∨ i = 8 ∨ i = 16) (hs : 8 + i + 8 ≤ k.size) (hA : ∀ k' ∈ blks cs ++ μ.allocs, Apart k k')
+    (hi : i = 0 ∨ i = 8 ∨ i = 16) (hs : 8 + i + 8 ≤ k.size) (hA : ∀ k' ∈ blks cs ++ μ.allocs, Disj k k')
     (h1 : evalOperand st (.reg d) = .ptr (BitVec.ofNat 64 k.base)) (h2 : evalTypedOperand st (.int .i64) o = .bits .i64 v) :
     ∃ st', Steps ll O st [setI d i o] st' ∧ Frame st st' ∧ Hp R T n w g μ st'.mem l cs lv r ∧
       word st'.mem (k.base + (8 + i)) = .bits .i64 v ∧ SameBut (Word8 (k.base + (8 + i))) st.mem st'.mem ∧ R.Own st'.mem k := by
@@ -80,7 +79,7 @@ theorem run_set (P : Par ll f gl e n w g) {st : ExecState} {l : List AllocBlock}
     ⟨rfl, evalOperand_mem⟩, ?_, h4, h5, ?_⟩
   · simp only [List.map_cons, List.map_nil, h2]
     rw [← h1]; rfl
-  · refine h.next (m' := m') (h.wf.same h5.1) (h5.1.trans h.allocs) (fun _ hx => hx) h.lsub (fun k' hk' => ⟨h.all k' hk', fun b hb => ?_⟩) h6
+  · refine h.next (m' := m') (by decide) h3 (h.wf.same h5.1) (h5.1.trans h.allocs) (fun _ hx => hx) h.lsub (fun k' hk' => ⟨h.all k' hk', fun b hb => ?_⟩) h6
     refine h5.2 k' (h.allocs ▸ h.all k' hk') b hb fun hw => (hA k' hk').not_in (a := b) ?_ hb
     unfold Word8 at hw
     exact ⟨by omega, by omega⟩
@@ -88,23 +87,31 @@ theorem run_set (P : Par ll f gl e n w g) {st : ExecState} {l : List AllocBlock}
     unfold Word8; omega
 
 /-- The start function does the job of a chunk. -/
-theorem job_does (P : Par ll f gl e n w g) {m : ByteMem} {x : Ch} (h : Args n w m x.a x.j) (hm : WF m) :
+theorem job_does (P : Par ll f gl e n w g) {m : ByteMem} {x : Ch} (h : Args n w m x.a x.j) (hm : Heap m) :
     (job g x).Does ll gl (startName f) m := by
   intro m1 h1 h2 h3
   have hs := h.size
-  have ha : x.a ∈ m1.allocs := h2 x.a h.mem ⟨x.a.base + 8, ⟨by omega, by omega⟩, .inl ⟨by omega, by omega⟩⟩
-  have h' : Args n w m1 x.a x.j := h.keep hm ha fun b b1 b2 => h3 b ⟨b1, b2⟩
-  exact ⟨m1, ⟨rfl, fun _ hb => hb.elim, fun _ _ _ _ _ => rfl⟩,
-    fun O => start_gives P.start (P.worker O h1 ha h'.mod h'.size h'.w0 h'.w1 h'.w2)⟩
+  have hj : ∀ b, x.a.base ≤ b → b < x.a.base + 32 → (job g x).reads b := fun b b1 b2 => ⟨b1, b2⟩
+  obtain ⟨k, hk, k1, k2, k3, k4, -⟩ := h2.reads x.a h.mem x.a.base 32 (by omega) (Nat.le_refl _) (by omega) hj
+  have hb : k.base = x.a.base := Nat.le_antisymm k3 k1
+  have hw : ∀ i, 8 + i + 8 ≤ 32 → word m1 (k.base + (8 + i)) = word m (x.a.base + (8 + i)) := fun i hi => by
+    rw [hb]
+    have := (hm.sane _ h.mem).2.2
+    exact word_congr (by omega) fun b hb => h3 b (hj b (by have := hb.1; omega) (by have := hb.2; omega))
+  refine ⟨m1, ⟨rfl, fun _ hb => hb.elim, fun _ _ _ _ _ => rfl⟩, fun O => start_gives P.start ?_⟩
+  show Gives _ _ _ _ _ [.ptr (BitVec.ofNat 64 x.a.base)] _ _ _
+  rw [← hb]
+  exact P.worker O h1 hk (hb ▸ h.mod) (by omega) ((hw 0 (by omega)).trans h.w0) ((hw 8 (by omega)).trans h.w1)
+    ((hw 16 (by omega)).trans h.w2)
 
 theorem run_spawn (P : Par ll f gl e n w g) {st : ExecState} {cs : List Ch} {r i : Nat} {d dc da : RegName} {c a : AllocBlock}
-    (hg : st.globals = gl) (h : Hp R T n w g μ st.mem (a :: c :: (blks cs ++ μ.allocs)) cs cs r) (ha : Args n w st.mem a i) (hoa : R.Own st.mem a)
+    (hg : st.globals = gl) (h : Hp R T n w g μ st.mem (a :: c :: (blks cs ++ μ.allocs)) cs cs (r + T.cost)) (ha : Args n w st.mem a i) (hoa : R.Own st.mem a)
     (hc : CellAt st.mem c) (hoc : R.Own st.mem c)
     (h1 : evalOperand st (.reg dc) = .ptr (BitVec.ofNat 64 c.base)) (h2 : evalOperand st (.reg da) = .ptr (BitVec.ofNat 64 a.base)) :
     ∃ x st', x.j = i ∧ x.c = c ∧ x.a = a ∧ Steps ll O st [.call (some d) (.int .i32) (spawnName f) [(.ptr 0, .reg dc), (.ptr 0, .reg da)]] st' ∧
       Upd st st' d (.bits .i32 x.s) ∧ Hp R T n w g μ st'.mem (blks (cs ++ [x]) ++ μ.allocs) (cs ++ [x]) (cs ++ [x]) r := by
   let y : Ch := ⟨i, c, a, 0, 0⟩
-  have hp := h.wf.apart
+  have hp := h.wf.disj
   rw [h.allocs, List.pairwise_cons, List.pairwise_cons] at hp
   obtain ⟨p1, p2, -⟩ := hp
   have hcs := hc.size
@@ -112,11 +119,11 @@ theorem run_spawn (P : Par ll f gl e n w g) {st : ExecState} {cs : List Ch} {r i
   have wc : ∀ {b}, Word8 (c.base + 8) b → In b c := fun hb => by unfold Word8 at hb; exact ⟨by omega, by omega⟩
   have ja : ∀ {x : Ch} {b}, 32 ≤ x.a.size → (job g x).touches b → In b x.a := by
     rintro x b hx (hb | hb)
-    · have hb : x.a.base + 8 ≤ b ∧ b < x.a.base + 32 := hb
+    · have hb : x.a.base ≤ b ∧ b < x.a.base + 32 := hb
       exact ⟨by omega, by omega⟩
     · exact hb.elim
-  obtain ⟨s, m', h3, h4, h5, h6⟩ := spawn_ok T P.sym P.spawn P.create h.wf hc h.live (job_does P (x := y) ha h.wf)
-    ⟨fun b hb => ⟨a, ha.mem, ja (x := y) has (.inl hb)⟩, fun b hb => hb.elim⟩
+  obtain ⟨s, m', h3, h4, h5, h6⟩ := spawn_ok T P.sym P.spawn P.create P.plain h.wf hc h.live (job_does P (x := y) ha h.wf)
+    ⟨fun b hb => ⟨a, ha.mem, ja (x := y) has (.inl hb)⟩, fun b hb => hb.elim, fun _ _ => id⟩
     (fun z hz b => by
       obtain ⟨x, -, rfl⟩ := mem_jobs hz
       exact ⟨fun h => h.elim, fun h => h.elim⟩)
@@ -131,8 +138,8 @@ theorem run_spawn (P : Par ll f gl e n w g) {st : ExecState} {cs : List Ch} {r i
     · exact hh.elim
     · obtain ⟨x, -, rfl⟩ := mem_jobs hz; exact hh.elim
   have hm' := h.wf.same h4.1
-  have hn : Hp R T n w g μ m' (a :: c :: (blks cs ++ μ.allocs)) cs cs r :=
-    h.next hm' (h4.1.trans h.allocs) (fun _ hx => hx) h.lsub (fun k hk => ⟨h.all k hk, fun b hb =>
+  have hn : Hp R T n w g μ m' (a :: c :: (blks cs ++ μ.allocs)) cs [] r :=
+    h.rest hm' (h4.1.trans h.allocs) (fun _ hx => hx) (fun k hk => ⟨h.all k hk, fun b hb =>
       same k (h.allocs ▸ h.all k hk) b hb fun hw => (p2 k hk).not_in (wc hw) hb⟩) (h3 _ h.room)
   have ha' : a ∈ m'.allocs := h4.1 ▸ ha.mem
   have hc' : c ∈ m'.allocs := h4.1 ▸ hc.mem
@@ -155,11 +162,11 @@ theorem run_spawn (P : Par ll f gl e n w g) {st : ExecState} {cs : List Ch} {r i
     Steps.call (vs := [.ptr (BitVec.ofNat 64 c.base), .ptr (BitVec.ofNat 64 a.base)]) (by rw [← h1, ← h2]; rfl) (h6 st (some d) rfl hg)
   rcases h5 with ⟨hs, hL⟩ | ⟨rfl, id, hid, hL⟩
   · refine ⟨⟨i, c, a, s, 0⟩, _, rfl, rfl, rfl, run, upd_bind, fin _ rfl rfl rfl (fun h => absurd h hs) ?_⟩
-    have : jobs g (cs ++ [⟨i, c, a, s, 0⟩]) = jobs g cs := by simp [jobs, List.filter_append, List.filter_cons, hs]; exact hs
+    have : jobs g (cs ++ [⟨i, c, a, s, 0⟩]) = jobs g cs := by simp [jobs, List.filter_append, List.filter_cons]; exact hs
     rw [this]; exact hL
   · refine ⟨⟨i, c, a, 0, id⟩, _, rfl, rfl, rfl, run, upd_bind, fin _ rfl rfl rfl (fun _ => hid) ?_⟩
     have : jobs g (cs ++ [⟨i, c, a, 0, id⟩]) = jobs g cs ++ [(id, job g y)] := by
-      simp [jobs, List.filter_append, List.filter_cons]; rfl
+      simp [jobs, List.filter_append]; rfl
     rw [this]; exact hL
 
 /-- The registers of a chunk. -/
@@ -174,7 +181,7 @@ theorem as (j : Nat) : aR j ≠ sR j := fun h => V_ne (by decide) (by decide) (b
 
 theorem start_one (P : Par ll f gl e n w g) {st : ExecState} {l : List Ch} {r : Nat} (i : Nat) (hg : st.globals = gl)
     (hn : evalOperand st nReg = .bits .i64 n) (hc0 : nReg ≠ .reg (cR i)) (ha0 : nReg ≠ .reg (aR i))
-    (h : Hp R T n w g μ st.mem (blks l ++ μ.allocs) l l (r + 2)) :
+    (h : Hp R T n w g μ st.mem (blks l ++ μ.allocs) l l (r + T.cost + 2)) :
     ∃ x st', x.j = i ∧ Steps ll O st (startI (spawnName f) nReg (.constInt .i64 w) (.constInt .i64 0) i) st' ∧ st'.globals = gl ∧
       Hp R T n w g μ st'.mem (blks (l ++ [x]) ++ μ.allocs) (l ++ [x]) (l ++ [x]) r ∧ Regs st' x ∧
       ∀ d, d ≠ cR i → d ≠ aR i → d ≠ sR i → evalOperand st' (.reg d) = evalOperand st (.reg d) := by
@@ -188,8 +195,8 @@ theorem start_one (P : Par ll f gl e n w g) {st : ExecState} {l : List Ch} {r : 
   obtain ⟨a, s4, t4, u4, h4, ap4, ⟨-, am, az⟩, oa4, k4⟩ := run_alloc (sz := 24) P (aR i) h3 (.inr rfl)
   have ma : a ∈ a :: c :: (blks l ++ μ.allocs) := List.mem_cons_self ..
   have mc : c ∈ a :: c :: (blks l ++ μ.allocs) := List.mem_cons_of_mem _ (List.mem_cons_self ..)
-  have apc : Apart a c := ap4 c (List.mem_cons_self ..)
-  have ap4' : ∀ k' ∈ blks l ++ μ.allocs, Apart a k' := fun k' hk' => ap4 k' (List.mem_cons_of_mem _ hk')
+  have apc : Disj a c := ap4 c (List.mem_cons_self ..)
+  have ap4' : ∀ k' ∈ blks l ++ μ.allocs, Disj a k' := fun k' hk' => ap4 k' (List.mem_cons_of_mem _ hk')
   have c3 : c ∈ s3.mem.allocs := h3.allocs ▸ List.mem_cons_self ..
   have oc4 : R.Own s4.mem c := R.own_keep oc3 c3 (h4.allocs ▸ mc) fun b b1 b2 => k4 c c3 trivial b ⟨b1, by omega⟩
   have r4 := (u4.other _ (ca i)).trans r3
@@ -238,7 +245,7 @@ theorem zero_ne {i a s t : Nat} (_ : a < 10) : varReg 0 s ≠ varReg (V i a) t :
 
 theorem start_run (P : Par ll f gl e n w g) {r : Nat} : ∀ (N i : Nat) {st : ExecState} {l : List Ch}, st.globals = gl →
     evalOperand st nReg = .bits .i64 n → l.map (·.j) = List.range' 0 i → (∀ x ∈ l, Regs st x) →
-    Hp R T n w g μ st.mem (blks l ++ μ.allocs) l l (r + 2 * N) →
+    Hp R T n w g μ st.mem (blks l ++ μ.allocs) l l (r + (2 + T.cost) * N) →
     ∃ l' st', Steps ll O st (startC (spawnName f) nReg (.constInt .i64 w) (.constInt .i64 0) N i) st' ∧ st'.globals = gl ∧
       l'.map (·.j) = List.range' 0 (i + N) ∧ (∀ x ∈ l', Regs st' x) ∧ Hp R T n w g μ st'.mem (blks l' ++ μ.allocs) l' l' r := by
   intro N
@@ -246,7 +253,8 @@ theorem start_run (P : Par ll f gl e n w g) {r : Nat} : ∀ (N i : Nat) {st : Ex
   | zero => intro i st l hg _ hl hr h; exact ⟨l, st, .nil _, hg, hl, hr, h⟩
   | succ N ih =>
     intro i st l hg hn hl hr h
-    obtain ⟨x, s1, rfl, t1, g1, h1, r1, o1⟩ := start_one P (r := r + 2 * N) i hg hn
+    rw [show r + (2 + T.cost) * (N + 1) = r + (2 + T.cost) * N + T.cost + 2 by rw [Nat.mul_succ]; omega] at h
+    obtain ⟨x, s1, rfl, t1, g1, h1, r1, o1⟩ := start_one P (r := r + (2 + T.cost) * N) i hg hn
       (fun h => zero_ne (by decide) (Operand.reg.inj h)) (fun h => zero_ne (by decide) (Operand.reg.inj h)) h
     obtain ⟨l', s2, t2, g2, l2, r2, h2⟩ := ih (x.j + 1) (l := l ++ [x]) g1
       ((o1 _ (zero_ne (by decide)) (zero_ne (by decide)) (zero_ne (by decide))).trans hn)

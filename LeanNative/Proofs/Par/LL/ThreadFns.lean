@@ -56,21 +56,21 @@ theorem CellAt.cell {k : AllocBlock} (h : CellAt m k) {n : Nat} (hn : n = 8 ∨ 
     Cell m (k.base + n) :=
   ⟨by have := h.mod; omega, k, h.mem, h.wr, by omega, by have := h.size; omega⟩
 
-variable {O : Oracle} {Room : Nat → ByteMem → Prop} {e : BitVec 64}
+variable {O : Oracle} {Room : Nat → ByteMem → Prop} {H : List GlobalSym} {e : BitVec 64}
 
-theorem spawn_ok (T : Threads O Room M gl (startName f) e) (he : gl.lookup (startName f) = some e)
+theorem spawn_ok (T : Threads O Room H M gl (startName f) e) (he : gl.lookup (startName f) = some e)
     (hs : M.fns.find? (fun g => g.name == spawnName f) = some (spawnFn f))
-    (hx : M.fns.find? (fun g => g.name == "pthread_create") = none)
-    {L : List (BitVec 64 × Job)} {J : Job} {k : AllocBlock} (hm : WF m) (hc : CellAt m k)
+    (hx : M.fns.find? (fun g => g.name == "pthread_create") = none) (hp : Plain M (startName f))
+    {L : List (BitVec 64 × Job)} {J : Job} {k : AllocBlock} (hm : Heap m) (hc : CellAt m k)
     (hL : T.Live m L) (hJ : J.Does M gl (startName f) m) (hI : J.Inside m)
     (hA : ∀ x ∈ L, J.Apart x.2)
     (hw : ∀ a, Word8 (k.base + 8) a → ¬ J.touches a ∧ ∀ x ∈ L, ¬ x.2.touches a) :
-    ∃ (s : BitVec 32) (m' : ByteMem), (∀ r, Room r m → Room r m') ∧
+    ∃ (s : BitVec 32) (m' : ByteMem), (∀ r, Room (r + T.cost) m → Room r m') ∧
       SameBut (fun a => Word8 (k.base + 8) a ∨ J.own a ∨ ∃ x ∈ L, x.2.own a) m m' ∧
       ((s ≠ 0 ∧ T.Live m' L) ∨ (s = 0 ∧ ∃ id : BitVec 64,
         word m' (k.base + 8) = .bits .i64 id ∧ T.Live m' (L ++ [(id, J)]))) ∧
       Gives M O gl w32 (spawnName f) [.ptr (BitVec.ofNat 64 k.base), .ptr J.arg] m (.bits .i32 s) m' := by
-  obtain ⟨s, m', h1, h2, h3, h4⟩ := T.create hm hL hJ hI hA (hc.cell (.inl rfl)) hw
+  obtain ⟨s, m', h1, h2, h3, h4⟩ := T.create hp hm hL hJ hI hA (hc.cell (.inl rfl)) hw
   refine ⟨s, m', h2, h3, h4, fun st dst e1 e2 => ?_⟩
   subst e1; subst e2
   let s1 := bindReg (bindReg { mem := st.mem, globals := st.globals } "c" (.ptr (BitVec.ofNat 64 k.base)))
@@ -79,7 +79,7 @@ theorem spawn_ok (T : Threads O Room M gl (startName f) e) (he : gl.lookup (star
   refine Calls.fn (fn := spawnFn f) (s := s1) (spawn_ni f) hs rfl rfl rfl ?_
   have := hc.size
   refine Ends.ret (st' := back s2 (some "s") (.int .i32) (some (.bits .i32 s)) m') rfl
-    (Steps.cons (t := s2) (fun rc => step_at rc rfl hm hc.mem (Nat.le_refl _) (by omega) (by omega))
+    (Steps.cons (t := s2) (fun rc => step_at rc rfl (by decide))
       (Steps.call (vs := [.ptr (BitVec.ofNat 64 (k.base + 8)), .ptr 0, .ptr e, .ptr J.arg]) ?_ ?_)) fun _ _ => rfl
   · have : evalTypedOperand s2 ptrTy (.global (startName f)) = .ptr e := by
       show (match st.globals.lookup (startName f) with | some p => LLVMVal.ptr p | none => .poison) = _
@@ -88,10 +88,10 @@ theorem spawn_ok (T : Threads O Room M gl (startName f) e) (he : gl.lookup (star
     rfl
   · exact Calls.ext (by decide) (by unfold intrinsicResult; rfl) hx h1
 
-theorem join_ok (T : Threads O Room M gl (startName f) e)
+theorem join_ok (T : Threads O Room H M gl (startName f) e)
     (hs : M.fns.find? (fun g => g.name == joinName f) = some (joinFn f))
     (hx : M.fns.find? (fun g => g.name == "pthread_join") = none)
-    {L : List (BitVec 64 × Job)} {J : Job} {k : AllocBlock} {id : BitVec 64} (hm : WF m)
+    {L : List (BitVec 64 × Job)} {J : Job} {k : AllocBlock} {id : BitVec 64} (hm : Heap m)
     (hc : CellAt m k) (hid : word m (k.base + 8) = .bits .i64 id) (hL : T.Live m ((id, J) :: L))
     (hw : ∀ a, Word8 (k.base + 16) a → ∀ x ∈ (id, J) :: L, ¬ x.2.touches a) :
     ∃ m' : ByteMem, (∀ r, Room r m → Room r m') ∧ T.Live m' L ∧
@@ -111,9 +111,9 @@ theorem join_ok (T : Threads O Room M gl (startName f) e)
   have := hc.size
   have := hc.mod
   refine Ends.cond (st' := s6) (x := 1#1) rfl
-    (Steps.cons (t := s2) (fun rc => step_at rc rfl hm hc.mem (Nat.le_refl _) (by omega) (by omega))
+    (Steps.cons (t := s2) (fun rc => step_at rc rfl (by decide))
       (Steps.cons (t := s3) (fun rc => ?_)
-        (Steps.cons (t := s4) (fun rc => step_at rc rfl hm hc.mem (Nat.le_refl _) (by omega) (by omega))
+        (Steps.cons (t := s4) (fun rc => step_at rc rfl (by decide))
           (Steps.append (t := s5) (a := [_])
             (Steps.call (vs := [.bits .i64 id, .ptr (BitVec.ofNat 64 (k.base + 16))]) rfl ?_)
             (Steps.one fun rc => rfl))))) rfl rfl
