@@ -4,8 +4,9 @@ LLVM chooses the frames, so no check of the LLVM module can bound them. This rea
 function and the worker. It accepts few forms and refuses the rest; a refusal means a sequential build.
 
 Why the sum is a bound: an instruction that lowers `rsp` runs at most once per call if no jump from it or from
-below it goes back to it or above it. So one call uses at most the sum of all of them. The worker calls
-nothing, and the start function calls only the worker. Assumed: `objdump` shows what the processor runs, and the
+below it goes back to it or above it. So one call uses at most the sum of all of them. The functions stand in a
+list, and each one may call or jump to later ones only: start function, worker, and for a kernel the code of the
+chunk, which calls nothing. Assumed: `objdump` shows what the processor runs, and the
 code writes no lower than the red zone allows. Signal handlers that run on the thread are not counted. -/
 namespace LeanNative.Driver.Par
 
@@ -75,21 +76,20 @@ def goalOf (args : String) : Goal :=
 /-- The red zone: a function may write this far below `rsp` without lowering it. -/
 def redZone : Nat := 128
 
-/-- Bytes one call of this code uses, its own return address and the red zone left out. `callee`: the entry
-    of the only function it may call or jump to; the flag says whether it does. -/
-def ownStack (code : List Asm) (callee : Option Nat) : Option (Nat × Bool) := do
+/-- Bytes one call of this code uses, its own return address and the red zone left out, and the functions it calls
+    or jumps to. `below`: entries of the functions it may go to, each with a bound for a call of it. -/
+def ownStack (code : List Asm) (below : List (Nat × Nat)) : Option (Nat × List Nat) := do
   let last ← (code.filter fun i => !i.op.startsWith "nop" && i.op != "int3" && i.op != "xchg").getLast?
   guard (["ret", "jmp", "ud2"].contains last.op)
   let mut sum := 0
-  let mut goes := false
+  let mut goes : List Nat := []
   let mut back : List (Nat × Nat) := []
   for i in code do
     if i.op == "call" || i.op.startsWith "j" || i.op.startsWith "loop" then
       let .addr a := goalOf i.args | none
       if i.op != "call" && code.any (·.addr == a) then
         if a ≤ i.addr then back := (a, i.addr) :: back
-      else if some a == callee then goes := true
-      else none
+      else goes := (← below.lookup a) :: goes
   for i in code do
     if i.op == "call" then continue
     let n ← lowers i
@@ -97,23 +97,35 @@ def ownStack (code : List Asm) (callee : Option Nat) : Option (Nat × Bool) := d
     sum := sum + n
   return (sum, goes)
 
-/-- A bound for the start function with the worker under it: two return addresses, both frames, one red zone. -/
-def threadStack? (start worker : List Asm) : Option Nat := do
-  let entry := (← worker.head?).addr
-  let (s, goes) ← ownStack start (some entry)
-  let (w, _) ← ownStack worker none
-  return 8 + s + (if goes then 8 + w else 0) + redZone
+/-- For each function its entry and a bound for one call: return address, frame, and the deepest function below. -/
+def depths : List (List Asm) → Option (List (Nat × Nat))
+  | [] => some []
+  | code :: rest => do
+    let below ← depths rest
+    let entry := (← code.head?).addr
+    let (s, goes) ← ownStack code below
+    return (entry, 8 + s + goes.foldl max 0) :: below
+
+/-- A bound for a call of the first function, with one red zone. -/
+def threadStack? (chain : List (List Asm)) : Option Nat := do
+  let (_, n) :: _ ← depths chain | none
+  return n + redZone
 
 /-- The limit. glibc refuses to make a thread with less than 2048 bytes beyond guard and thread data, and has
     itself used more than this limit below the start function before it calls it (measured with 2.39: 1896). -/
 def maxThreadStack : Nat := 1024
 
-def threadStackOk (dump start worker : String) : Bool :=
-  match asmOf dump start, asmOf dump worker with
-  | some s, some w => match threadStack? s w with
+def threadStackOk (dump : String) (chain : List String) : Bool :=
+  match chain.mapM (asmOf dump) with
+  | some c => match threadStack? c with
     | some n => n ≤ maxThreadStack
     | none => false
-  | _, _ => false
+  | none => false
+
+/-- Clang writes a loop that clears a buffer as a call of `memset` from -O1 up. In a program that binds lazily the
+    first such call runs the loader on the stack of the thread, about 3200 bytes. With this flag the loop stays a
+    loop. Nothing relies on the flag: a call that is still there is refused by `stackOk`. -/
+def noMemset : Array String := #["-mllvm", "-disable-loop-idiom-memset"]
 
 /-- The disassembly of these functions; `none` if `objdump` cannot be run or refuses the file. -/
 def disassembly (exe : String) (fns : List String) : IO (Option String) := do
@@ -127,9 +139,9 @@ def disassembly (exe : String) (fns : List String) : IO (Option String) := do
     return some all
   catch _ => return none
 
-/-- The check of the driver. -/
-def stackOk (exe start worker : String) : IO Bool := do
-  let some dump ← disassembly exe [start, worker] | return false
-  return threadStackOk dump start worker
+/-- The check of the driver. `chain`: the start function, then what runs below it. -/
+def stackOk (exe : String) (chain : List String) : IO Bool := do
+  let some dump ← disassembly exe chain | return false
+  return threadStackOk dump chain
 
 end LeanNative.Driver.Par

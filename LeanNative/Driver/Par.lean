@@ -220,7 +220,7 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
       IO.eprintln s!"{ex}"
       return .error "link"
     if !(← parLinkOk staged (← inputs.get) f) then return .error "link"
-    if !(← stackOk staged (ThreadRules.startName f) (ThreadRules.workerName f)) then return .error "stack"
+    if !(← stackOk staged [ThreadRules.startName f, ThreadRules.workerName f]) then return .error "stack"
     IO.FS.rename (stage / (name ++ ".lnir.ll")) (outBin ++ ".lnir.ll")
     IO.FS.rename staged outBin
     for (p, t) in ← pending.get do ArtifactCache.writeCacheEntry p t
