@@ -360,6 +360,8 @@ def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `
   let opts : Lean.Options := {}
   let some env ← Lean.Elab.runFrontend src opts filePath modName
     | throw <| IO.userError s!"[lean-native] elaboration failed for {filePath}"
+  -- a build without rules may follow a failed one with rules
+  RuleEngine.engineCode.set {}
   let env ← if useRules then RuleEngine.run env filePath src.toFileMap sysroot else pure env
   let ctx : Lean.Core.Context := { fileName := filePath, fileMap := src.toFileMap, options := opts }
   Prod.fst <$> act.toIO ctx { env := env }

@@ -1427,12 +1427,17 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
     let all := Compiler.LCNF.impureExt.getState (← getEnv)
     let mut todo := vector
     let mut own : NameSet := {}
+    let mut seen : NameSet := {}
+    let exported (n : Name) := (getExportNameFor? env n).isSome || (n matches .str _ "_boxed" && (getExportNameFor? env n.getPrefix).isSome)
     while true do
       let n :: rest := todo | break
       todo := rest
-      if own.contains n || (stock.contains n && !done.contains n) then continue
+      if seen.contains n || (stock.contains n && !done.contains n) then continue
       let some d := all.find? n | continue
-      own := own.insert n
+      -- LNIR code calls a function by its mangled name. The C text of an exported function has another name, so it cannot
+      -- be left to stock Lean: LNIR gets it. It is short, the loops are in the functions it calls.
+      unless exported n do own := own.insert n
+      seen := seen.insert n
       let (calls, paps) ← callees d
       todo := calls ++ paps ++ (paps.map (· ++ `_boxed)) ++ todo
     engineCode.set own
