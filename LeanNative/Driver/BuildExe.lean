@@ -18,6 +18,8 @@ import LeanNative.Driver.BackendMode
 import LeanNative.Driver.ArtifactCache
 import LeanNative.Dataflow.Extract
 import LeanNative.Dataflow.Lower
+import LeanNative.Driver.Algorithm
+import LeanNative.Driver.LoopABI
 
 /-!
 # Native & Hybrid Object-Linking Executable Builder (`LeanNative.Driver.BuildExe`)
@@ -540,7 +542,8 @@ before backend classification and are not `proved` / `compiled`. -/
 def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     (initFallbacks : List (String × String)) (mode : BackendMode)
     (arch : TargetArch := .x86_64) (ltoMode : String := "off")
-    (enableDataflow : Bool := false) (dataflowCands : List (String × Lean.Expr) := []) :
+    (enableDataflow : Bool := false) (dataflowCands : List (String × Lean.Expr) := [])
+    (protectedSyms : List String := []) :
     IO (LNIR0.Module × BackendReceipt) := do
   let (rawMod, dfStats) :=
     if enableDataflow && mode != .lakeLlvm then wireCheckedDataflowModule rawMod dataflowCands
@@ -590,7 +593,9 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     let recp := { recp0 with enableDataflow := enableDataflow, dataflowRewritten := dfStats.rewritten, dataflowFallback := dfStats.fallback }
     return (pureMod, recp)
   | .hybrid =>
-    let optMod := optimizeModuleCore rawMod
+    let (keep,rest) := rawMod.decls.partition fun d => protectedSyms.contains d.name
+    let opt := optimizeModuleCore { rawMod with decls := rest }
+    let optMod := { opt with decls := keep ++ opt.decls }
     let (closedDecls, allFallbacks) :=
       closeNativeCone arch optMod.externSigs (fun m => (lowerModuleChecked m arch).isSome)
         (optMod.decls.length + 1) optMod.decls initFallbacks
@@ -684,7 +689,8 @@ def withIngestInput {α : Type} (filePath : String) (fromOlean? : Option Lean.Na
     every rejection throw (the CLI default). -/
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
     (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false)
-    (mutate : LNIR0.Module → LNIR0.Module := id) (enableDataflow : Bool := false) :
+    (mutate : LNIR0.Module → LNIR0.Module := id) (enableDataflow : Bool := false)
+    (onPlan : List Algorithm.Plan → IO Unit := fun _ => pure ()) :
     IO (LNIR0.Module × BackendReceipt × String) :=
   withIngestInput filePath fromOlean?
     (fun validationStarted label targetMod => do
@@ -695,7 +701,9 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
       let (closedMod, recp) ← classifyFromIngested label rawMod initFallbacks mode arch ltoMode
         enableDataflow cands
       return (closedMod, recp, cOut))
-    fun effectiveSrcPath =>
+    fun effectiveSrcPath => do
+      let base ← if mode == .hybrid && (← IO.getEnv "LEAN_NATIVE_E2") == some "1" then
+        some <$> Algorithm.patternBase (← resolveLeanSysroot) else pure none
       withElaboratedFile effectiveSrcPath `Main do
         if mode == .lnir then
           let env ← Lean.getEnv
@@ -706,9 +714,60 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
         let env ← Lean.getEnv
         let cands := if enableDataflow then dataflowCandidates env "" else []
+        let plans ← match base with
+          | some init => Algorithm.plans init env
+          | none => pure []
+        let syms := plans.map (·.1)
         let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
-          enableDataflow cands
+          enableDataflow cands syms
+        if !plans.isEmpty then
+          onPlan plans
+          return (closedMod, { recp with provedDecls := recp.provedDecls.filter (!syms.contains ·), fullyProvedClosure := false }, cOut)
         return (closedMod, recp, cOut)
+
+private def unusedSym (used : List String) (base : String) : String := Id.run do
+  if !used.contains base then return base
+  for i in [0:used.length+1] do
+    let s := s!"{base}_{i}"
+    if !used.contains s then return s
+  return base
+
+def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan) (stockC : String) : Option String := do
+  let ll ← lowerModuleChecked m arch
+  let stockNames := (stockC.splitOn "\n").filterMap extractExportedDefSym?
+  let mut used := stockNames ++ ll.fns.map (·.name) ++ ll.externs.map (·.name) ++ ll.globals.map (·.name)
+  let mut programs := []
+  let mut wrappers := []
+  let mut fns := ll.fns
+  for (sym,k) in plans do
+    let d ← m.decls.find? (·.name == sym)
+    let fn ← ll.fns.find? (·.name == sym)
+    let owned := fn.params.getLast!.ty == .ptr 0 && !d.params.getLast!.borrow
+    if k.abi == .stream then guard ((d.params.take 2).all (·.borrow))
+    let old := unusedSym used ("e2_fallback_" ++ sym)
+    -- walsh_machine specifies the exact function name as well as its body.
+    let fixed := k.abi == .slots
+    let shared := fixed && programs.any (fun p : Loop.K => Loop.lower p == Loop.lower k.kernel)
+    -- A user export can own the theorem's symbol. Keep this root unchanged.
+    if fixed && !shared && used.contains k.kernel.name then continue
+    let kernel := if fixed then k.kernel else { k.kernel with name := unusedSym used k.kernel.name }
+    let checkInput := k.checkInput.map fun p => { p with name := unusedSym used p.name }
+    let next := if shared then [] else kernel :: checkInput.toList
+    used := old :: (next.map (·.name) ++ used)
+    let fast ← LoopABI.wrap { k with kernel, checkInput } fn old owned
+    programs := next ++ programs
+    wrappers := fast :: wrappers
+    fns := fns.map fun f => if f.name == sym then { f with name := old } else f
+  guard (programs.all (·.check))
+  let kernels := programs.map Loop.lower
+  let added := LoopABI.deps.filter fun e => !ll.externs.any (·.name == e.name) && (wrappers ++ kernels).any fun f => f.blocks.any fun b =>
+    b.body.any fun ins => match ins with | .call _ _ name .. => name == e.name | _ => false
+  let out ← Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
+    externs := ll.externs ++ added
+    fns := kernels ++ wrappers ++ fns }
+  guard (kernels.all fun f => out.fns.find? (·.name == f.name) == some f)
+  guard (!out.fns.any fun f => f.name == "calloc" || f.name == "free")
+  return Backend.LLVMAst.PP.ppModule out
 
 /-- The `ingest-check` CLI gate: ingest `filePath` (or `--from-olean <modName>`, choosing the input
     through `withIngestInput` exactly as `classifyAndEmitSource` does) and run
@@ -923,6 +982,7 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
       linkInputs := if stockHasMain then #[stockObj] else #[mainObj, stockObj]
 
     let ltoFlags : Array String := if ltoMode == "thin" then #["-flto=thin"] else #[]
+    let ltoFlags := if (← IO.getEnv "LEAN_NATIVE_E2") == some "1" then ltoFlags.push "-march=native" else ltoFlags
 
     if !nativeMod.decls.isEmpty then
       let llText ← match preEmittedLLVM? with

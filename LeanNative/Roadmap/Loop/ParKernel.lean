@@ -25,7 +25,7 @@ theorem while_used {c : St → Bool} {f : St → St} (hf : ∀ s, (f s).used = s
     · exact (ih _).trans (hf _)
     · rfl
 
-theorem exec_used (inp : Nat → ByteArray) (c : Stmt) (h : c.allocs = false) (s : St) :
+theorem par_exec_used (inp : Nat → ByteArray) (c : Stmt) (h : c.allocs = false) (s : St) :
     (c.exec inp s).used = s.used := by
   induction c generalizing s with
   | seq a b iha ihb =>
@@ -53,8 +53,8 @@ theorem used_zero {k : K} (h : k.allocs = false) (xs : List Arg) : k.used xs = 0
   simp only [K.allocs, Bool.or_eq_false_iff] at h
   cases out with
   | buf => simp at h
-  | word w e => exact exec_used _ _ h.1 _
-  | into e => exact exec_used _ _ h.1 _
+  | word w e => exact par_exec_used _ _ h.1 _
+  | into e => exact par_exec_used _ _ h.1 _
 
 /-- The allocator that serves no request. -/
 def idle : Allocator where

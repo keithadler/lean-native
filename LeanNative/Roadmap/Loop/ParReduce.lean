@@ -103,14 +103,14 @@ theorem varsFrom_eval (env : Env) (a r : Nat) : (varsFrom a r).map (·.eval env)
 
 /-! ## Words in bytes -/
 
-theorem readLE_writeLE {n : Nat} : ∀ {b : ByteArray} {o v : Nat}, o + n ≤ b.size →
+theorem par_readLE_writeLE {n : Nat} : ∀ {b : ByteArray} {o v : Nat}, o + n ≤ b.size →
     readLE (writeLE b o n v) o n = v % 256 ^ n := by
   induction n with
   | zero => intro b o v _; simp [readLE, Nat.mod_one]
   | succ n ih =>
     intro b o v h
     simp only [readLE, writeLE]
-    rw [ih (by rw [size_setB]; omega), getB_writeLE_out (by rw [size_setB]; omega) (by omega),
+    rw [ih (by rw [size_setB]; omega), par_getB_writeLE_out (by rw [size_setB]; omega) (by omega),
       getB_setB _ _ _ _ (by omega), ite_eq_left rfl]
     have : (UInt8.ofNat (v % 256)).toNat = v % 256 := by
       simp only [UInt8.toNat_ofNat']; omega
@@ -161,7 +161,7 @@ theorem readWords_writeWords : ∀ {ws : List (BitVec 64)} {b : ByteArray} {o : 
       getB_writeWords_out (by rw [size_writeLE, List.length_map]; omega) (by omega)
     have := this.readLE (n := 8) (e := 0) (by omega)
     simp only [Nat.add_zero] at this
-    rw [this, readLE_writeLE (by omega), Nat.mod_eq_of_lt (show w.toNat < 256 ^ 8 from w.isLt)]
+    rw [this, par_readLE_writeLE (by omega), Nat.mod_eq_of_lt (show w.toNat < 256 ^ 8 from w.isLt)]
     exact BitVec.eq_of_toNat_eq (Nat.mod_eq_of_lt w.isLt)
 
 theorem readWords_enc (ws : List (BitVec 64)) : readWords (enc ws) 0 ws.length = ws :=
@@ -336,7 +336,7 @@ theorem reduce_step {u : List (BitVec 64)} {one join : List (Exp .i64)} {D : Lis
     · rintro ⟨h1, h2⟩
       exact ⟨⟨h1, fun j h4 h5 => h2 j h4 (by omega)⟩, h2 i hl (by omega)⟩
 
-theorem loop_inv {f : Nat → St → St} {I : Nat → St → Prop} {l h : Nat}
+theorem par_loop_inv {f : Nat → St → St} {I : Nat → St → Prop} {l h : Nat}
     (hf : ∀ i t, l ≤ i → i < h → I i t → I (i + 1) (f i t)) :
     ∀ (m i : Nat) (t : St), l ≤ i → i + m = h → I i t → I h (loop f 1 m i t) := by
   intro m
@@ -380,10 +380,10 @@ theorem redS_run (inp : Nat → ByteArray) {u : List (BitVec 64)} {round : Stmt}
       s0.vars.get v = t.vars.get v := fun v hv => a3 v (.of_lt (hacc v hv))
   have e1 : ((lit64 1).eval s0.vars).toNat = 1 := rfl
   have hn : s0.need (decide (1 ≠ 0 ∧ h + 1 ≤ 2 ^ 64)) = s0 := by
-    rw [decide_eq_true ⟨by omega, by omega⟩]; exact need_true s0
+    rw [decide_eq_true ⟨by omega, by omega⟩]; exact par_need_true s0
   let I : Nat → St → Prop := fun i s => Q s ∧ words s.vars P.acc P.width = F i ∧
     s.bufs.get 0 = zeros (8 * P.width) ∧ (s.ok = true ↔ O i)
-  have R := loop_inv (f := fun i t => round.exec inp (t.setVar (.i64, P.idx) (BitVec.ofNat 64 i)))
+  have R := par_loop_inv (f := fun i t => round.exec inp (t.setVar (.i64, P.idx) (BitVec.ofNat 64 i)))
     (I := I) (l := l) (h := h) (fun i s h3 h4 h5 => step i s h3 h4 h5.1 h5.2.1 h5.2.2.1 h5.2.2.2)
     (h - l) l s0 (Nat.le_refl _) (by omega)
     ⟨hQ s0 fun v hv => a3 v (.of_lt hv), by
@@ -403,7 +403,7 @@ theorem redS_run (inp : Nat → ByteArray) {u : List (BitVec 64)} {round : Stmt}
       (s1.setVar (.i64, P.idx) (s0.vars.get (.i64, P.idx))) := by
     show Stmt.exec _ _ _ = _
     simp only [redS, Stmt.exec, hs, lo.within_eval e0 h1', hi.within_eval e0 h2', h1, h2, e1,
-      trip_one, hn, hL]
+      par_trip_one, hn, hL]
   rw [hr]
   refine ⟨?_, by rw [c2]; exact r3⟩
   rw [c3, hw1, enc]

@@ -102,7 +102,7 @@ theorem loadAll_exec (inp : Nat → ByteArray) {D : List Var} {base : Exp .i64}
       rw [this, Nat.add_mod_mod]; exact Nat.mod_eq_of_lt (by omega)
     have e8 : IntWidth.i64.byteSize = 8 := rfl
     simp only [loadAll, Stmt.exec, eo, e8, Src.get]
-    rw [decide_eq_true (by omega), need_true]
+    rw [decide_eq_true (by omega), par_need_true]
     generalize hv : (BitVec.ofNat IntWidth.i64.bits
       (readLE (inp 0) ((base.eval s.vars).toNat + off) 8)) = v
     have eb : base.eval (s.setVar (.i64, a) v).vars = base.eval s.vars :=

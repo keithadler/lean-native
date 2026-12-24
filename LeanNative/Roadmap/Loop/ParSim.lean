@@ -239,7 +239,7 @@ theorem Agree.writeWords {A B : ByteArray} {p q s : Nat} (h : Agree A B p q s)
     exact ih (h.writeLE hA hB v (by omega)) (by rw [size_writeLE]; exact hA)
       (by rw [size_writeLE]; exact hB) (by omega)
 
-theorem getB_writeLE_out {A : ByteArray} {n : Nat} : ∀ {o v j : Nat}, o + n ≤ A.size →
+theorem par_getB_writeLE_out {A : ByteArray} {n : Nat} : ∀ {o v j : Nat}, o + n ≤ A.size →
     (j < o ∨ o + n ≤ j) → getB (writeLE A o n v) j = getB A j := by
   induction n generalizing A with
   | zero => intro o v j _ _; rfl
@@ -258,7 +258,7 @@ theorem getB_writeWords_out {A : ByteArray} {n : Nat} : ∀ {vs : List Nat} {o j
     intro o j hA hj
     rw [List.length_cons, Nat.succ_mul] at hA hj
     rw [writeWords, ih (by rw [size_writeLE]; omega) (by omega),
-      getB_writeLE_out (by omega) (by omega)]
+      par_getB_writeLE_out (by omega) (by omega)]
 
 /-! ## Two states -/
 
@@ -484,7 +484,7 @@ theorem After.setVar (h : Sim c o g a b) (hk : KOk c g) {v : Var} {D : List Var}
     (Stay.need _ _ _ a p).trans (.setVar (a.need p) u hv),
     (Stay.need _ _ _ b p).trans (.setVar (b.need p) u hv)⟩
 
-theorem need_true (s : St) : s.need true = s := by simp [St.need]
+theorem par_need_true (s : St) : s.need true = s := by simp [St.need]
 
 /-! ## Statements -/
 
@@ -651,7 +651,7 @@ theorem flow_sim (hc : c.OK) (inp : Nat → ByteArray) : ∀ (t : Stmt) {g : Kno
     split at h
     · rename_i he
       have := After.setVar hs hk h true (e.eval a.vars)
-      rw [need_true, need_true] at this
+      rw [par_need_true, par_need_true] at this
       simp only [Stmt.shift, Stmt.exec, ← e.within_eval hs.vars he]
       exact this
     · cases h
@@ -661,7 +661,7 @@ theorem flow_sim (hc : c.OK) (inp : Nat → ByteArray) : ∀ (t : Stmt) {g : Kno
     split at h
     · rename_i he
       have := After.setVar hs hk h true (e.eval a.vars)
-      rw [need_true, need_true] at this
+      rw [par_need_true, par_need_true] at this
       simp only [Stmt.shift, Stmt.exec, ← e.within_eval hs.vars he]
       exact this
     · cases h
@@ -671,7 +671,7 @@ theorem flow_sim (hc : c.OK) (inp : Nat → ByteArray) : ∀ (t : Stmt) {g : Kno
     split at h
     · rename_i he
       have := After.setVar hs hk h true ((e.eval a.vars).toArray.getD i 0)
-      rw [need_true, need_true] at this
+      rw [par_need_true, par_need_true] at this
       simp only [Stmt.shift, Stmt.exec, ← e.within_eval hs.vars he]
       exact this
     · cases h

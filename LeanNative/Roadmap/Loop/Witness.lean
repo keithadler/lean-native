@@ -51,8 +51,8 @@ theorem readByte_zero (n : Nat) : ∀ (m : ByteMem) (p i : Nat), i < n →
       rw [show p + (i + 1) = p + 1 + i from by omega]
       exact ih _ _ _ (by omega)
 
-theorem bump_calloc (m : ByteMem) (n : BitVec 64) (r : Nat) (_hw : WF m) (_hn : n.toNat < 2 ^ 63)
-    (hr : BumpRoom (r + allocCost n.toNat) m) : ∃ k m',
+/-- For every size, not only below `2^63`. -/
+theorem bump_calloc_any (m : ByteMem) (n : BitVec 64) (r : Nat) (hr : BumpRoom (r + allocCost n.toNat) m) : ∃ k m',
       bumpOracle "calloc" [.bits .i64 n, .bits .i64 1#64] m =
         some ⟨some (.ptr (BitVec.ofNat 64 k.base)), m'⟩ ∧
       True ∧ Sane k ∧ k.writable = true ∧ n.toNat ≤ k.size ∧ (∀ k' ∈ m.allocs, Apart k k') ∧
@@ -99,6 +99,14 @@ theorem bump_calloc (m : ByteMem) (n : BitVec 64) (r : Nat) (_hw : WF m) (_hn : 
     · exact Nat.le_refl _
     · have := hb k' hk'; omega
   · show max (p + z) 4096 + r < _; omega
+
+theorem bump_calloc (m : ByteMem) (n : BitVec 64) (r : Nat) (_hw : WF m) (_hn : n.toNat < 2 ^ 63)
+    (hr : BumpRoom (r + allocCost n.toNat) m) : ∃ k m',
+      bumpOracle "calloc" [.bits .i64 n, .bits .i64 1#64] m =
+        some ⟨some (.ptr (BitVec.ofNat 64 k.base)), m'⟩ ∧
+      True ∧ Sane k ∧ k.writable = true ∧ n.toNat ≤ k.size ∧ (∀ k' ∈ m.allocs, Apart k k') ∧
+      m'.allocs = k :: m.allocs ∧ (∀ i, i < n.toNat → m'.readByte (k.base + i) = .init 0#8) ∧
+      Keeps (fun _ => True) m m' ∧ BumpRoom r m' := bump_calloc_any m n r hr
 
 /-- The bump allocator. `free` forgets the block and never reuses its addresses. -/
 def bump : Allocator where

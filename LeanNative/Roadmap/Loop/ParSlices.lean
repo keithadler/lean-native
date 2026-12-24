@@ -93,7 +93,7 @@ theorem slices_loop {s l h : Nat} {xs : List Arg} {L : BitVec 64} {o : Bool}
     intro i t hl hi hI
     exact ih (i + 1) _ (by omega) (by omega) (slices_step hD hf hh hs hl (by omega) hI)
 
-theorem trip_one (l h : Nat) : trip l h 1 = h - l := by simp [trip]
+theorem par_trip_one (l h : Nat) : trip l h 1 = h - l := by simp [trip]
 
 /-- What a run over `[l, h)` leaves: its slice of the sequential buffer, and the same `ok`. -/
 theorem slices_run {s l h : Nat} {xs : List Arg} {L : BitVec 64}
@@ -112,14 +112,14 @@ theorem slices_run {s l h : Nat} {xs : List Arg} {L : BitVec 64}
     refine ⟨hV, hL, by rw [hb, size_zeros], fun j _ _ => by omega, fun p _ => by rw [hb, getB_zeros],
       ⟨fun h => ⟨h, fun j _ _ => by omega⟩, fun h => h.1⟩⟩
   have hn : t.need (decide (1 ≠ 0 ∧ h + 1 ≤ 2 ^ 64)) = t := by
-    rw [decide_eq_true ⟨by omega, by omega⟩]; exact need_true t
+    rw [decide_eq_true ⟨by omega, by omega⟩]; exact par_need_true t
   have R := slices_loop hD hf hh hs (h - l) l t (Nat.le_refl _) (by omega) I0
   intro r
   have hr : r = St.setVar (loop (fun i t => (P.elem.shift f).exec (inputBuf xs)
         (t.setVar (.i64, P.idx) (BitVec.ofNat 64 i))) 1 (h - l) l t) (.i64, P.idx)
         (t.vars.get (.i64, P.idx)) := by
     show Stmt.exec _ _ _ = _
-    simp only [Stmt.exec, h1, h2, e1, trip_one, hn]
+    simp only [Stmt.exec, h1, h2, e1, par_trip_one, hn]
   rw [hr]
   exact ⟨R.size, R.done, R.ok⟩
 
