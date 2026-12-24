@@ -357,6 +357,10 @@ def passes : List Name := [`e2ExplicitBorrow, `e2OwnStream]
 
 def plans (base env : Environment) : IO (List Plan) := do
   Wrapped.requireLibrary
+  -- Such a program can give a function other code than its definition, and the theorems are about the definition.
+  if env.constants.map₂.toList.any (·.2.type.isConstOf ``Lean.Compiler.LCNF.PassInstaller) then
+    IO.eprintln "[E2] not used for programs that change the compiler"
+    return []
   let lanes := (← IO.getEnv "LEAN_NATIVE_E2_WALSH_LANES") == some "1"
   let mut hits := []
   for (n,_) in (Compiler.LCNF.impureExt.getState env).toList do
