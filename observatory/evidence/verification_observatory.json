@@ -133,6 +133,11 @@
       "GPU.overflowLaunch_agrees": 1,
       "GPU.spirvSubMutant_disagrees": 1,
       "GPU.vecAdd_crossBackend_agrees": 1,
+      "LL.names_of_check": 1,
+      "LL.seq_ok": 1,
+      "LL.threads_ok": 1,
+      "LL.threads_ok_checked": 1,
+      "LL.threads_ok_orc": 1,
       "Proofs.Continuity": 254,
       "Proofs.Equivalence": 6,
       "Proofs.Ingest": 169,
@@ -890,12 +895,24 @@
       "Semantics.Wave1Specs": 96,
       "Semantics.Wave2Specs": 43,
       "Tests.RV32Anf": 13,
-      "Transform.optimizeModuleCore_eq": 1
+      "Transform.optimizeModuleCore_eq": 1,
+      "chunks_ok": 1,
+      "cuts_ok": 1,
+      "installPar_observes": 1,
+      "installPar_ok": 1,
+      "installPar_refines": 1,
+      "markPar_sound": 1,
+      "namesOk_iff": 1,
+      "parallel_ok": 1,
+      "seq_computes": 1,
+      "sitesOk_iff": 1,
+      "sumSquares_eq": 1,
+      "sumSquares_parallel": 1
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2432,
-    "pure_kernel_theorem_unique": 2432,
+    "pure_kernel_theorem_entries": 2449,
+    "pure_kernel_theorem_unique": 2449,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -915,7 +932,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "4a3e89f7986746c7645d641a8b3704ec5f69bc50f41032bde541bb74e6926f51",
+  "continuity_tree_sha256": "9c8b402d44bec7eab654b373b75d352717d9b66ac0fa1b225f32a84454e1477c",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1883,7 +1900,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "af68cd87569b5b62a2d673f0a6acafc7c923983bec89f11769e7da9afe575202",
+  "evidence_tree_sha256": "a267bebd52fcedc92ac5be9d8dfa47169547addf781d1f0f63bfee3a4fe55129",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2048,6 +2065,11 @@
         "path": "verification/lnsym-bridge/"
       },
       {
+        "curated": false,
+        "kind": "discovered_package",
+        "path": "verification/par-threads/"
+      },
+      {
         "curated": true,
         "kind": "sail_model_refinement",
         "path": "verification/rv32-sail/"
@@ -2064,7 +2086,7 @@
       }
     ]
   },
-  "git_revision": "4261f033370b5ffbfcbee09be6f1d621365542c0",
+  "git_revision": "6dcd8aea0c08fb282f939d58cfe30cf9cfdcd56d",
   "hardware_targets": {
     "auto_bumped_cells": [
       "amdgpu.compiles",
@@ -3035,7 +3057,7 @@
         "path": "runtime/lean_native_rt.c"
       },
       {
-        "lines": 492,
+        "lines": 497,
         "path": "LeanNative/Driver/Main.lean"
       },
       {
@@ -3043,7 +3065,7 @@
         "path": "LeanNative/IR/LCNFIngest.lean"
       },
       {
-        "lines": 1090,
+        "lines": 1095,
         "path": "LeanNative/Driver/BuildExe.lean"
       },
       {
