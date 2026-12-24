@@ -2,6 +2,7 @@ import LeanNative.Driver.RuleEngine
 import LeanNative.Roadmap.Loop.WrapViewDesc
 import LeanNative.Roadmap.Loop.OwnDesc
 import LeanNative.Roadmap.Loop.CheckDesc
+import LeanNative.Roadmap.Loop.Consume
 import LeanNative.Roadmap.Loop.MatmulDesc
 import LeanNative.Backend.ExtAttrs
 import LeanNative.Roadmap.Loop.SSA
@@ -33,6 +34,8 @@ inductive Shape where
   | inPlace (v : Owned) (k : K)
   /-- `v.front`, which calls the kernel `c` to read the input and then `wrap v.inner` -/
   | checked (v : Checked) (c : K)
+  /-- As `checked`, but `v.midFn` calls the kernel `k` in place if the caller's reference to the array is the only one -/
+  | consuming (v : Loop.CheckedOwn) (k c : K)
   /-- `matmulFns`: `name` takes the `Nat` apart, `word` is the wrapper, `back` makes the `Nat` again for `old` -/
   | product (name word back old : String)
 
@@ -42,6 +45,7 @@ def Shape.fns : Shape → List LLVMFn
   | .record v => [Loop.wrap v.inner, Loop.wrapView v]
   | .inPlace v _ => [Loop.wrap v.inner, Loop.wrapOwn v]
   | .checked v _ => v.fns
+  | .consuming v _ _ => v.fns
   | .product name word back old => Loop.E3.matmulFns name word back old
 
 def Shape.fresh : Shape → LLVMModule → Bool
@@ -49,6 +53,7 @@ def Shape.fresh : Shape → LLVMModule → Bool
   | .record v => v.fresh
   | .inPlace v _ => v.fresh
   | .checked v _ => v.fresh
+  | .consuming v _ _ => v.fresh
   | .product name word back old => fun M => (Loop.E3.matmulDesc word back).fresh M && !Loop.wrapTaken.contains name &&
       !Loop.reserved.contains old && [name, word, back, old].Nodup && M.fns.all fun f => ![name, old].contains f.name
 
@@ -58,6 +63,7 @@ def Shape.placed : Shape → K → LLVMModule → Bool
   | .record v => v.placed
   | .inPlace v k => (v.placed · k)
   | .checked v c => (v.placed · c)
+  | .consuming v k c => (v.placed · k c)
   | .product name word back old => fun _ => Loop.E3.matmulPlaced name word back old
 
 /-- `wrap v.inner` names this function in a branch that is never taken. -/
@@ -118,10 +124,12 @@ def table : List Proved := [
   { kernel := Loop.Hist.hist, shape := fun name old owned _ _ => .ok (.plain (histDesc name old owned))
     lib := `LeanNative.Loop.user_histogram, statement := `LeanNative.Loop.ComputesBytes },
   { kernel := KRules.grid 8 3 2
-    more := [KRules.binary]
-    shape := fun name old owned new _ => .ok (.checked (gridChecked name old (innerName new name) owned) KRules.binary)
-    lib := `LeanNative.Loop.user_grid
-    statement := `LeanNative.Loop.ComputesGrid
+    more := [KRules.binary, Loop.gridOwn]
+    shape := fun name old owned new ext => .ok <|
+      if owned then .consuming (Loop.gridCheckedOwn name old (innerName new name) (new ("k2_mid_" ++ name)) ext) Loop.gridOwn KRules.binary
+      else .checked (gridChecked name old (innerName new name) owned) KRules.binary
+    lib := `LeanNative.Loop.user_grid_both
+    statement := `LeanNative.Loop.ComputesGridBoth
     -- `Grid.life_reads`
     silent := [``ByteArray.get!]
     text := `LeanNative.Loop.Grid.life },

@@ -43,12 +43,8 @@ def mixS : Stmt := seqs (quarterS 0 4 8 12 ++ (quarterS 1 5 9 13 ++ (quarterS 2 
   (quarterS 3 7 11 15 ++ (quarterS 0 5 10 15 ++ (quarterS 1 6 11 12 ++ (quarterS 2 7 8 13 ++
   quarterS 3 4 9 14)))))))
 
-/-- Stage `t` of the transposition exchanges bit `t` of the row with bit `t` of the column. -/
-def swaps : List Shuf := (List.range 4).flatMap fun t => (List.range 16).map fun i =>
-  let bit := 2^t
-  let first := i - i % (2*bit) + i % bit
-  (16*(t+1)+i, (List.range 16).map (fun j => j - (j &&& bit) + (i &&& bit) + 16*((j/bit)%2)),
-    16*t+first, 16*t+first+bit)
+/-- The transposition. -/
+def swaps : List Shuf := transposition
 
 def initS : Stmt := seqs ((List.range 16).map fun i => vs i (initE i))
 def feedS : List Stmt := (List.range 16).map fun i => vs i (.bin .add (.var i) (initE i))
