@@ -86,10 +86,10 @@ def entry : LLVMBlock := ⟨"entry", [], [], .br "loop"⟩
 
 def copyEntry : LLVMBlock := ⟨"entry", [], leafTest 1 0, .condBr (reg 3) "leaf" "node"⟩
 /-- The first register after the data of a leaf. -/
-def q : Nat := (w.code 4).n
+def q : Nat := (w.code 16).n
 def copyLeaf : LLVMBlock :=
-  ⟨"leaf", [], get 4 0 8 (.int .i32) ++ ((w.code 4).is ++ (make w.q ++ (put (w.q + 2) (w.q + 1) 6 (.int .i8) (.constInt .i8 0) ++
-    (put (w.q + 3) (w.q + 1) 7 (.int .i8) (.constInt .i8 0) ++ put (w.q + 4) (w.q + 1) 8 (.int .i32) (w.code 4).op)))),
+  ⟨"leaf", [], get 16 0 8 (.int .i32) ++ ((w.code 16).is ++ (make w.q ++ (put (w.q + 2) (w.q + 1) 6 (.int .i8) (.constInt .i8 0) ++
+    (put (w.q + 3) (w.q + 1) 7 (.int .i8) (.constInt .i8 0) ++ put (w.q + 4) (w.q + 1) 8 (.int .i32) (w.code 16).op)))),
     .ret (some (ptrTy, reg (w.q + 1)))⟩
 def copyNode : LLVMBlock :=
   ⟨"node", [], get 4 0 8 ptrTy ++ ([.call (some (rn 6)) ptrTy w.copy [(ptrTy, reg 5)]] ++ (get 7 0 16 ptrTy ++

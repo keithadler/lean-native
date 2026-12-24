@@ -23,6 +23,9 @@ open LeanNative.IR
 open LeanNative.Loop (BinOp Exp ssaCheck)
 open LeanNative.Loop.Tree.Two.Checked (Walk)
 
+/-- The function of the runtime that the copying walk calls. -/
+def alloc : List LLVMExtern := [⟨Loop.mkBytes, .ptr 0, [.ptr 0], none, []⟩]
+
 /-- The expressions that can stand for the data of a leaf. -/
 inductive Data where
   | var
@@ -325,8 +328,10 @@ def place (m : LNIR0.Module) (plans : List Plan) (used : List String) (M : LLVMM
       let some fn := M.fns.find? (·.name == p.sym) | throw "it is not compiled here"
       let check := new used ("tree_check_" ++ p.sym)
       let own := new (check :: used) ("tree_walk_" ++ p.sym)
-      let old := new (check :: own :: used) ("e2_fallback_" ++ p.sym)
-      let w : Walk := { top := p.sym, check, own, old, data := p.data.map Data.exp }
+      let copy := new (check :: own :: used) ("tree_copy_" ++ p.sym)
+      let share := new (check :: own :: copy :: used) ("tree_share_" ++ p.sym)
+      let old := new (check :: own :: copy :: share :: used) ("e2_fallback_" ++ p.sym)
+      let w : Walk := { top := p.sym, check, own, copy, share, old, data := p.data.map Data.exp }
       unless d.params.map (·.borrow) == [false] do throw "borrowed parameter"
       let t := w.topFn
       unless t.params == fn.params.map ({ · with name := Loop.rn 0 }) && t.retTy == fn.retTy && t.cc == fn.cc && t.retExtAttr == fn.retExtAttr do
@@ -334,12 +339,13 @@ def place (m : LNIR0.Module) (plans : List Plan) (used : List String) (M : LLVMM
       let others := { M with fns := M.fns.filter (·.name != p.sym) }
       unless w.fresh others do throw "Walk.fresh"
       unless w.fns.all ssaCheck do throw "ssaCheck"
-      return (w, { M with fns := w.fns ++ [ownCalls p.sym old fn] ++ others.fns })
+      return (w, { M with fns := w.fns ++ [ownCalls p.sym old fn] ++ others.fns,
+                            externs := M.externs ++ alloc.filter (fun e => !M.externs.any (·.name == e.name)) })
     match r with
     | .error why => notes := s!"{p.name}: original function kept, {why}" :: notes
     | .ok (w, M') =>
       M := M'
-      used := [w.check, w.own, w.old] ++ used
+      used := [w.check, w.own, w.copy, w.share, w.old] ++ used
       walks := w :: walks
       notes := s!"{p.name}: tree walk {w.own}, original {w.old}; passed Walk.fresh, ssaCheck, Walk.placed" :: notes
   return (M, walks, notes)

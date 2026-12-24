@@ -98,6 +98,8 @@ def view : TY → UInt64 × List TY
 w("walk_names","symbols of the program meet the names of the walk",step()+FOLD+"""@[export tree_walk_l_run] def other (x : UInt32) : UInt32 := x + 1
 @[export tree_check_l_run] def other2 (x : UInt32) : UInt32 := x + 2
 @[export e2_fallback_l_run] def other3 (x : UInt32) : UInt32 := x + 3
+@[export tree_copy_l_run] def other4 (x : UInt32) : UInt32 := x + 4
+@[export tree_share_l_run] def other5 (x : UInt32) : UInt32 := x + 5
 """)
 w("walk_two","two functions become walks",step()+"def first (t : Term) : Term := Nat.fold 4 (fun _ _ t => step t) t\ndef second (t : Term) : Term := Nat.fold 2 (fun _ _ t => step t) t\n@[noinline] def both (t : Term) : Term := first (second t)\ndef run (t : Term) : Term := both t\n")
 w("keep_csimp","an equation for the compiler that has a proof",step(a=S)+step(a=S,name="fast")+"@[csimp] theorem eq : @step = @fast := by funext t; induction t <;> simp_all [step, fast]\n"+ONE)

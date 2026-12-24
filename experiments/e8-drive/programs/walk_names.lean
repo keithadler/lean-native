@@ -17,6 +17,8 @@ def run (t : Term) : Term := Nat.fold 6 (fun _ _ t => step t) t
 @[export tree_walk_l_run] def other (x : UInt32) : UInt32 := x + 1
 @[export tree_check_l_run] def other2 (x : UInt32) : UInt32 := x + 2
 @[export e2_fallback_l_run] def other3 (x : UInt32) : UInt32 := x + 3
+@[export tree_copy_l_run] def other4 (x : UInt32) : UInt32 := x + 4
+@[export tree_share_l_run] def other5 (x : UInt32) : UInt32 := x + 5
 
 def rng (x : UInt64) : UInt64 :=
   let x := x ^^^ (x <<< 13); let x := x ^^^ (x >>> 7); x ^^^ (x <<< 17)

@@ -60,8 +60,8 @@ theorem copy_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) (t : Tree) : Co
     let t1 : ExecState := { s1 with prevBlock := some "entry" }
     have m1 : t1.mem = st.mem := f1.mem
     have a1 : evalOperand t1 (reg 0) = .ptr p := frame_reg (s' := s1) f1.frame (by omega) a0
-    obtain ⟨s2, f2, _, a2⟩ := field_ok (n := 4) (s := t1) (m1 ▸ hh.wf) a1 (m1 ▸ hc) (f := (8, .int .i32, .bits .i32 v)) (by simp) (show 8 < 2 ^ 63 by decide)
-    have er := chain_ok w.data (n := 6) (.reg _ (by omega)) a2
+    obtain ⟨s2, f2, _, a2⟩ := field_ok (n := 16) (s := t1) (m1 ▸ hh.wf) a1 (m1 ▸ hc) (f := (8, .int .i32, .bits .i32 v)) (by simp) (show 8 < 2 ^ 63 by decide)
+    have er := chain_ok w.data (n := 18) (.reg _ (by omega)) a2
     obtain ⟨s3, f3, b3⟩ := er.fresh
     have g3 := f2.append f3 (by omega)
     have m3 : s3.mem = st.mem := g3.mem.trans m1
@@ -75,7 +75,7 @@ theorem copy_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) (t : Tree) : Co
       (fun _ _ => rfl) (.int .i8 _) (by decide) (by decide) (by decide) (gs := [(0, .int .i32, .bits .i32 1#32), (6, .int .i8, .bits .i8 0#8), (7, .int .i8, .bits .i8 0#8)])
       (by simp [LLVMType.byteSize, IntWidth.byteSize])
     have w56 := w5.append w6 (by omega)
-    obtain ⟨s7, w7, o7⟩ := put_ok (M := M) (O := A.oracle) (n := w.q + 4) (i := 8) (t := .int .i32) (o := (w.code 4).op) (v := .bits .i32 (w.g v)) (w56.wf wf4)
+    obtain ⟨s7, w7, o7⟩ := put_ok (M := M) (O := A.oracle) (n := w.q + 4) (i := 8) (t := .int .i32) (o := (w.code 16).op) (v := .bits .i32 (w.g v)) (w56.wf wf4)
       (frame_reg w56.frame (by omega) a4) o6
       (fun s' f' => (er.op.typed s' .i32).trans ((er.op.eval ((fr4.trans w56.frame (by omega)).trans f' (show w.q ≤ w.q + 4 by omega))).trans b3))
       (.int .i32 _) (by decide) (by decide) (by decide) (gs := [(0, .int .i32, .bits .i32 1#32), (6, .int .i8, .bits .i8 0#8), (7, .int .i8, .bits .i8 0#8), (8, .int .i32, .bits .i32 (w.g v))])
