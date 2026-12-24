@@ -56,7 +56,7 @@ theorem VExp.within_eval {D : List Var} {a b : Env} (h : ∀ v ∈ D, a.get v = 
   induction e with
   | splat e => intro hi; simp only [VExp.eval, e.within_eval h hi]
   | var i => intro hi; exact h _ (List.contains_iff_mem.mp hi)
-  | bin op x y ihx ihy | shuffle m x y ihx ihy =>
+  | bin op x y ihx ihy | shuffle m x y ihx ihy | clmul m x y ihx ihy =>
     intro hi
     simp only [VExp.within, Bool.and_eq_true] at hi
     simp only [VExp.eval, ihx hi.1, ihy hi.2]
