@@ -99,6 +99,17 @@ def callOfOk (f : String) : LLVMInstr → Bool
   | i@(.call _ ty g args _ _ _) => g != f || (plainCall i && ty == w64 && args.map (·.1) == [w64])
   | _ => true
 
+/-- The runtime functions that the parent calls, with the types of the C code. -/
+def rtExterns : List LLVMExtern :=
+  [{ name := "lean_native_rt_alloc_ctor", retTy := ptrTy, paramTys := [w32, w32, w32] },
+   { name := "lean_native_rt_ctor_set_uint64", retTy := .void, paramTys := [ptrTy, w32, w64] },
+   { name := "lean_native_rt_ctor_get_uint64", retTy := w64, paramTys := [ptrTy, w32] },
+   { name := "lean_native_rt_dec", retTy := .void, paramTys := [ptrTy] }]
+
+/-- They are declared, not defined, and `f` is not named like an LLVM intrinsic. -/
+def rtOk (ll : LLVMModule) (f : String) : Bool :=
+  rtExterns.all (fun x => ll.externs.contains x) && !"llvm.".toList.isPrefixOf f.toList
+
 /-- `m` is the last LNIR0 module, `ll` the module that is printed. -/
 def threadsOk (m : Module) (ll : LLVMModule) (f : String) (e : LeanNative.Replace.Exp) (W minN : Nat) : Bool :=
   let sigs := m.decls.map fun d => (d.name, d.params.map (·.ty), d.retTy)
@@ -142,6 +153,6 @@ def threadsOk (m : Module) (ll : LLVMModule) (f : String) (e : LeanNative.Replac
         [seqName f, workerName f, spawnName f, joinName f, "lean_native_rt_alloc_ctor", "lean_native_rt_ctor_set_uint64",
          "lean_native_rt_ctor_get_uint64", "lean_native_rt_dec"].contains c
     | _, _ => false) &&
-  [f, seqName f, workerName f].all fun n => (get n).any fun g => g.blocks.all (divsOk ·.body)
+  ([f, seqName f, workerName f].all fun n => (get n).any fun g => g.blocks.all (divsOk ·.body)) && rtOk ll f
 
 end ThreadRules
