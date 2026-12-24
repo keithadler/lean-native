@@ -1106,7 +1106,15 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         "}\n"
       )
       stockHasMain := (effectiveStockC.splitOn "\nint main(").length > 1 || effectiveStockC.startsWith "int main("
-      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", stockObj])
+      if cpuFlags.contains "-disable-cgp-select2branch" then
+        -- Rules on. clang joins four byte loads to a word load before it has merged equal addresses, and then never again:
+        -- packed arrays would be read as vectors of bytes. The first half of the pipeline (`-flto=thin`), written out and
+        -- followed by the whole one, joins them.
+        let half := (workDir / "stock.bc").toString
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-flto=thin", "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", half])
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag] ++ cpuFlags ++ #["-x", "ir", half, "-o", stockObj])
+      else
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", stockObj])
       if !stockHasMain then
         let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[mainWrapperPath, "-o", mainObj])
       linkInputs := if stockHasMain then #[stockObj] else #[mainObj, stockObj]

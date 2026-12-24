@@ -17,11 +17,12 @@ open LeanNative.Loop.Compact (Pred)
 /-- The inverse of an odd number modulo `2 ^ 32`. -/
 def inverse (d : UInt32) : UInt32 := (List.range 5).foldl (fun i _ => i * (2 - d * i)) d
 
-partial def test? (x : Expr) (e : Expr) (fuel : Nat := 32) : MetaM (Option Pred) := do
+partial def test? (x : Expr) (e : Expr) (fuel : Nat := 32) : MetaM (Option Pred) := withDefault do
   let fuel + 1 := fuel | return none
   let e := (← instantiateMVars e).consumeMData.headBeta
   let num (e : Expr) : MetaM (Option UInt32) := do
     if e.hasFVar then return none
+    if let some v ← getUInt32Value? e then return some v
     let e ← withReducibleAndInstances (whnf e)
     if let some v ← getUInt32Value? e then return some v
     -- a constant of the program
