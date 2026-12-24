@@ -323,7 +323,8 @@ def certify (build sysroot : System.FilePath) (q : Proved) (f : Name) (sym : Str
   let env ← getEnv
   let info ← getConstInfo f
   unless info.levelParams.isEmpty do throwError "universe parameters"
-  if let some why ← RuleEngine.checkCone (← RuleEngine.Program.ofEnv env sysroot) [mkConst f] q.silent then
+  let program ← RuleEngine.Program.ofEnv env sysroot
+  if let some why ← RuleEngine.checkCone program [mkConst f] q.silent then
     throwError "{why}"
   let thm := f ++ `_native
   if env.contains thm then throwError "{thm} exists"
@@ -332,6 +333,8 @@ def certify (build sysroot : System.FilePath) (q : Proved) (f : Name) (sym : Str
   let (head, proof) ← if q.projections then
       let (es, p) ← ofExcept (projections env info.type)
       ofExcept (faithful env)
+      -- the same question for the modules the program imports
+      if let some why ← RuleEngine.distrust program then throwError "{why}"
       pure (es, #[p])
     else pure (q.args, q.proofs)
   let c : ConstantInfo := .thmInfo {

@@ -1,4 +1,5 @@
 import LeanNative.Driver.TreeReuse
+import LeanNative.Driver.CompilerPasses
 import Lean
 import LeanNative.Rewrite.Rules
 import LeanNative.Driver.FilterKernel
@@ -1437,8 +1438,8 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
   if env.header.isModule then
     say "not used for files with a `module` header"
     return env
-  if env.constants.map₂.toList.any (·.2.type.isConstOf ``Compiler.LCNF.PassInstaller) then
-    say "not used for programs that change the compiler"
+  if let some why := CompilerPasses.changed? env then
+    say s!"not used for programs that change the compiler: {why}"
     return env
   let t0 ← IO.monoMsNow
   let ctx : Core.Context := { fileName, fileMap, options := {}, maxHeartbeats := 400000000 }
