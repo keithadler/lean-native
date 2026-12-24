@@ -270,16 +270,55 @@ private def cell (src dst above row below x : Q) (a b : Nat) (single : Bool) : S
 -- 8*i + 7*(7-i) = 49+i. For expansion separate the two endpoint
 -- bits from the middle six to prevent a carry from positions 7 and 49.
 private def transpose : Q := lit 0x0002040810204081
+private def offsets : V :=
+  let pair := fun i => (VExp.shuffle [0,1] (.splat (n := 1) (lit i)) (.splat (lit (i+8))) : VExp 2 .i64)
+  let half := fun i => (VExp.shuffle (List.range 4) (pair i) (pair (i+16)) : VExp 4 .i64)
+  .shuffle (List.range 8) (half 0) (half 32)
+
 private def pack (index pos : Q) : Stmt :=
-  let terms := (List.range 8).map fun j => ((((q (21+j)*transpose) >>> 49) &&& 255) <<< (lit (8*j) : Q))
-  let loads := (List.range 8).map fun j => Stmt.load .i64 (21+j) (.inp 1) (64*index+lit (8*j))
-  block (loads ++ [.store .i64 1 (8*pos) (terms.foldl (· ||| ·) 0)])
+  let swapped := fun j => VExp.shuffle ((List.range 8).map (· ^^^ j)) (v 81) (v 81) (n := 8)
+  let bytes := VExp.bin .lshr (.bin .mul (v 80) (.splat transpose)) (spl 49)
+  block [.vload 8 .i64 80 (.inp 1) (64*index), put 81 (.bin .shl (.bin .and_ bytes (spl 255)) offsets),
+    put 81 (.bin .or_ (v 81) (swapped 4)), put 81 (.bin .or_ (v 81) (swapped 2)),
+    .lane 8 .i64 21 (.bin .or_ (v 81) (swapped 1)) 0, .store .i64 1 (8*pos) (q 21)]
 private def unpack (src pos index : Q) : Stmt :=
-  let stores := (List.range 8).map fun j =>
-    let chunk := (q 21 >>> (lit (8*j) : Q)) &&& 255
-    let middle : Q := ((chunk &&& 126) * transpose) &&& (lit 0x0001010101010100 : Q)
-    Stmt.store .i64 0 (64*index+lit (8*j)) (middle ||| (chunk &&& (1 : Q)) ||| ((chunk &&& (128 : Q)) <<< (49 : Q)))
-  block (.load .i64 21 (.priv 1) (src+8*pos) :: stores)
+  let middle := VExp.bin .and_ (.bin .mul (.bin .and_ (v 82) (spl 126)) (.splat transpose)) (spl 0x1010101010100)
+  let ends := VExp.bin .or_ (.bin .and_ (v 82) (spl 1)) (.bin .shl (.bin .and_ (v 82) (spl 128)) (spl 49))
+  block [.load .i64 21 (.priv 1) (src+8*pos),put 82 (.bin .lshr (.splat (q 21)) offsets),
+    .vstore 8 .i64 0 (64*index) (.bin .or_ middle ends)]
+
+private def vectorCell (src dst above row below x : Q) (a b : Nat) (single : Bool) : Stmt := Id.run do
+  let mut code := []
+  let mut col := []
+  for (y,j) in [above,row,below].zipIdx do
+    let pos := y+x
+    let get := fun i z => Stmt.vload 8 .i64 (3*j+i) (.priv 1) (src+8*z)
+    code := code ++ (if single then [get 0 pos] else [get 0 pos,get 1 (pos-1),get 2 (pos+1)])
+    let c := v (3*j)
+    let l := if single then c else v (3*j+1)
+    let r := if single then c else v (3*j+2)
+    let left := VExp.bin .or_ (.bin .shl c (spl 1)) (.bin .lshr l (spl 63))
+    let right := VExp.bin .or_ (.bin .lshr c (spl 1)) (.bin .shl r (spl 63))
+    col := col ++ (if j == 1 then [left,right] else [left,c,right])
+  let mut id := 10
+  let mut birth := spl (2^64-1)
+  let mut keep := v 3
+  for j in [0:4] do
+    let mut next := []
+    for _ in [0:8] do
+      let x::y::rest := col | break
+      let z := rest.headD (spl 0)
+      let xy := VExp.bin .xor x y
+      code := code ++ [put id (.bin .xor xy z),put (id+1) (.bin .or_ (.bin .and_ x y) (.bin .and_ xy z))]
+      col := rest.drop 1 ++ [v id]
+      next := next ++ [v (id+1)]
+      id := id+2
+    let t := col.headD (spl 0)
+    let inv := VExp.bin .xor t (spl (2^64-1))
+    birth := .bin .and_ birth (if a.testBit j then t else inv)
+    keep := .bin .and_ keep (if b.testBit j then t else inv)
+    col := next
+  return block (code ++ [.vstore 8 .i64 1 (dst+8*(row+x)) (.bin .or_ birth keep)])
 
 def grid (steps a b : Nat) : K :=
   let size := q 0
@@ -299,13 +338,14 @@ def grid (steps a b : Nat) : K :=
     .load .i64 8 (.priv 1) (p+8*r), .store .i64 1 (p+8*(r+len)) (q 8)]
   let swap := block [.set .i64 6 src, .set .i64 2 dst, .set .i64 3 (q 6)]
   let small := block [.for_ 4 0 size 1 (pack x (x+1)), halo 0 1 size,
-    .for_ 7 0 (lit steps) 1 (block [.for_ 4 0 size 1 (cell src dst 0 1 2 x a b true), halo dst 1 size, swap]),
+    .for_ 7 0 (lit steps) 1 (block [.for_ 4 0 size 8 (vectorCell src dst 0 1 2 x a b true), halo dst 1 size, swap]),
     .for_ 4 0 size 1 (unpack src (x+1) x)]
   let large := block [.for_ 5 0 size 1 (block [.for_ 4 0 w 1 (pack (y*w+x) (row+x)), halo 0 row w]),
     .for_ 7 0 (lit steps) 1 (block [.for_ 5 0 size 1 (block [
-      .for_ 4 0 w 1 (cell src dst above row below x a b false), halo dst row w]), swap]),
+      .for_ 4 0 ((w >>> 3)*8) 8 (vectorCell src dst above row below x a b false),
+      .for_ 4 ((w >>> 3)*8) w 1 (cell src dst above row below x a b false), halo dst row w]), swap]),
     .for_ 5 0 size 1 (.for_ 4 0 w 1 (unpack src (row+x) (y*w+x)))]
-  { name := "e2_loop", params := [.word .i64,.bytes], out := .buf (q 1)
+  { name := "e2_loop", params := [.word .i64,.bytes], out := .into (q 1)
     body := .alloc 1 (bytes*2) (.seq (.set .i64 3 bytes) (.ite one small large)) }
 
 end LeanNative.KRules
