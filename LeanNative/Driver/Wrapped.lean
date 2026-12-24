@@ -97,7 +97,7 @@ def Proved.kernels (q : Proved) : List K := q.kernel :: q.more
 def innerName (new : String → String) (name : String) : String := new ("k1_inner_" ++ name)
 
 def table : List Proved := [
-  { kernel := CrcFold.tailKernel, shape := fun name old owned _ _ => .ok (.plain (Loop.crcDesc name old owned))
+  { kernel := CrcFold.longKernel, shape := fun name old owned _ _ => .ok (.plain (Loop.crcDesc name old owned))
     lib := `LeanNative.Loop.user_crc, statement := `LeanNative.Loop.ComputesCRC },
   { kernel := walshKernel, shape := fun name old owned _ _ => .ok (.plain (walshDesc name old owned))
     lib := `LeanNative.Loop.user_walsh, statement := `LeanNative.Loop.ComputesWords },

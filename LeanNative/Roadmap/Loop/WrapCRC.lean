@@ -1,14 +1,14 @@
 import LeanNative.Roadmap.Loop.WrapWalsh
-import LeanNative.Driver.CrcTail
+import LeanNative.Driver.CrcLong
 
 namespace LeanNative.Loop
 open Backend.TargetIR Backend.LLVMAst
 open LoopABI (Ptr Object)
-open CrcFold (tailKernel crcSource)
+open CrcFold (longKernel crcSource)
 
 def crcGuard (b : ByteArray) := b.size < 2^63 ∧ 256 ≤ b.size
 
-theorem crc_wraps (name old : String) (o : Bool) : (crcDesc name old o).Wraps tailKernel :=
+theorem crc_wraps (name old : String) (o : Bool) : (crcDesc name old o).Wraps longKernel :=
   ⟨rfl,rfl,by decide +kernel,_,rfl⟩
 
 theorem crc_hit (name old : String) (o : Bool) {b : ByteArray} (h : b.size < 2^64) :
@@ -27,7 +27,7 @@ theorem crc_hit (name old : String) (o : Bool) {b : ByteArray} (h : b.size < 2^6
 
 def ComputesCRC (f : ByteArray → UInt32) (name : String) : Prop :=
   ∀ {A : Allocator} (R : Runtime A) (old : String) (owned : Bool) (M : LLVMModule),
-    (crcDesc name old owned).placed tailKernel M = true →
+    (crcDesc name old owned).placed longKernel M = true →
   ∀ (st : ExecState), WF st.mem → ∀ (p : Ptr) (b : ByteArray), Object st.mem p 1 b.size b →
   ∀ (rest : List Ptr), R.refs.Refs st.mem ((if owned then [p] else []) ++ rest) → A.Room 0 st.mem →
     (crcGuard b → ∃ m', Kept st.mem m' (if owned then [p] else []) rest ∧ R.refs.Refs m' rest ∧ WF m' ∧
@@ -43,7 +43,7 @@ theorem user_crc {f : ByteArray → UInt32} (h : f = crcSource) (name : String) 
   have hit := crc_hit name old owned (rep.lt hm b (List.mem_singleton.mpr rfl))
   have own : ownedPtrs (crcDesc name old owned).params [.ptr p] = if owned then [p] else [] := by cases owned <;> rfl
   subst f
-  have ok (g : crcGuard b) := CrcFold.crcTail_correct b g.2 g.1
+  have ok (g : crcGuard b) := CrcFold.crcLong_correct b g.2 g.1
   obtain ⟨hl,hk⟩ := Desc.placed_links hf
   obtain ⟨fast,slow⟩ := wrap_correct R hl (crc_wraps name old owned) hk st hm rep (need := 0)
     (fun e => ⟨(ok (hit.mp e)).2.1,Nat.le_of_eq (ok (hit.mp e)).2.2,trivial⟩) (rest := rest)
@@ -51,7 +51,7 @@ theorem user_crc {f : ByteArray → UInt32} (h : f = crcSource) (name : String) 
   constructor
   · intro g
     obtain ⟨v,m',gv,post⟩ := fast (hit.mpr g)
-    obtain ⟨x,eq,rfl⟩ : ∃ x, tailKernel.denote [.bytes b] = .word .i32 x ∧ v = .bits .i32 x := gv
+    obtain ⟨x,eq,rfl⟩ : ∃ x, longKernel.denote [.bytes b] = .word .i32 x ∧ v = .bits .i32 x := gv
     obtain rfl : (crcSource b).toBitVec = x := by have := (ok g).1.symm.trans eq; injection this
     rw [own] at post; exact ⟨m',post⟩
   · intro g; exact slow (Bool.eq_false_iff.mpr (mt hit.mp g))
