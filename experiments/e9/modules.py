@@ -3,7 +3,7 @@ not its definition, must stop both routes; other modules must not. Every case is
 K alone, R alone and both, and the outputs are compared. The driver links one module only, so the others are handed to clang
 as objects through CCC_OVERRIDE_OPTIONS."""
 import os,re,subprocess as sp,sys,pathlib,tempfile
-ln=pathlib.Path(__file__).resolve().parents[2]; tc=os.environ["TC"]
+ln=pathlib.Path(os.environ.get("DRIVER_TREE") or pathlib.Path(__file__).resolve().parents[2]); tc=os.environ["TC"]
 PASS='''import Lean
 open Lean Compiler LCNF
 %s def changes : PassInstaller :=
