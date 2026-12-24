@@ -337,6 +337,7 @@ theorem chunkP_exec {s : St} {a : Array Int32} {i : Nat} (hN : a.size ≤ 2 ^ 32
     (h1.congr (exec_vars inp freshP (by decide +kernel) s)) u2 hp
   obtain ⟨he, he', he2⟩ := endOf_le hp
   generalize endOf a.size p = e at *
+  have sl := seg_le (n := e - p) (by omega)
   let s4 := lanesOnly.exec inp s0
   let c : Stmt := .ite (.cmp .ult (v32 0) (.lit (BitVec.ofNat 32 (2 ^ 18)))) joinsP .skip
   let s5 := c.exec inp s4

@@ -367,13 +367,14 @@ theorem laneStep_exec (s : St) {x l : Nat} (hx : 5 ≤ x) (hl : l < 16) :
 def Lanes (a : Array Int32) (p m i : Nat) (s : St) : Prop :=
   ∀ l, l < 16 → LaneOk (fun k => el a (p + segOf l * m + k)) i (lnOf s l) (lv s 4 l)
 
-theorem round_exec {s : St} {a : Array Int32} {p i m : Nat} (hin : inp 0 = slots32 a)
+theorem roundOf_exec {s : St} {a : Array Int32} {p i m n : Nat} (hin : inp 0 = slots32 a) (hn : n ≤ 8)
     (h11 : Num s 31 p) (h7 : Num s 27 i) (h6 : Num s 26 m) (hi : i + 8 ≤ 8128)
-    (hb : p + i + 8 + 15 * m ≤ a.size) (hN : a.size ≤ 2 ^ 32) (H : Lanes a p m i s) :
-    (round.exec inp s).ok = s.ok ∧ Lanes a p m (i + 8) (round.exec inp s) := by
+    (hb : p + i + 8 + 15 * m ≤ a.size) (hN : a.size ≤ 2 ^ 32) (H : Lanes a p m (i + (8 - n)) s) :
+    ((roundOf n).exec inp s).ok = s.ok ∧ Lanes a p m (i + 8) ((roundOf n).exec inp s) := by
   let s1 := (block ((List.range 8).map pair)).exec inp s
   let s2 := transpose.exec inp s1
-  have e : round.exec inp s = (block ((List.range 8).map fun t => laneStep (60 + t))).exec inp s2 := rfl
+  have e : (roundOf n).exec inp s =
+    (block ((List.range n).map fun t => laneStep (60 + (8 - n + t)))).exec inp s2 := rfl
   obtain ⟨k1, r1⟩ := pairs_exec (inp := inp) hin h11 h7 h6 hb hN
   obtain ⟨k2, r2⟩ := shuffles_exec (inp := inp) crossing s1
   have keep : ∀ x, x < 5 → ∀ l, l < 16 → lv s2 x l = lv s x l := fun x hx l hl => by
@@ -390,23 +391,23 @@ theorem round_exec {s : St} {a : Array Int32} {p i m : Nat} (hin : inp 0 = slots
     · dsimp only; rw [c, Nat.add_zero, q1]; exact congrArg (wd a) (by rw [segOf, c, Nat.mul_zero, Nat.add_zero]; omega)
     · dsimp only; rw [c, q2]; exact congrArg (wd a) (by rw [segOf, c, Nat.mul_one]; omega)
   rw [e]
-  have key := block_range (inp := inp) (fun t => laneStep (60 + t)) (fun K t => t.ok = s2.ok ∧
-      (∀ k, k < 8 → ∀ l, lv t (60 + k) l = lv s2 (60 + k) l) ∧ Lanes a p m (i + K) t) (s := s2)
+  have key := block_range (inp := inp) (fun t => laneStep (60 + (8 - n + t))) (fun K t => t.ok = s2.ok ∧
+      (∀ k, k < 8 → ∀ l, lv t (60 + k) l = lv s2 (60 + k) l) ∧ Lanes a p m (i + (8 - n) + K) t) (s := s2)
     ⟨rfl, fun _ _ _ => rfl, fun l hl => by
       have : lnOf s2 l = lnOf s l := by
         unfold lnOf; rw [keep 0 (by omega) l hl, keep 1 (by omega) l hl, keep 2 (by omega) l hl,
           keep 3 (by omega) l hl]
-      rw [this, keep 4 (by omega) l hl]; exact H l hl⟩ 8 fun K t hK ⟨P1, P2, P3⟩ => by
+      rw [this, keep 4 (by omega) l hl]; exact H l hl⟩ n fun K t hK ⟨P1, P2, P3⟩ => by
       refine ⟨P1, fun k hk l => ?_, fun l hl => ?_⟩
-      · have hf : V16 (60 + k) ∉ (laneStep (60 + K)).assigned := by
+      · have hf : V16 (60 + k) ∉ (laneStep (60 + (8 - n + K))).assigned := by
           simp only [laneStep, block, vs, Stmt.assigned, List.mem_append, List.mem_singleton,
             Prod.mk.injEq, true_and]
           omega
         rw [lv_frame _ hf, P2 k hk]
-      · obtain ⟨u1, u2⟩ := laneStep_exec (inp := inp) t (x := 60 + K) (by omega) hl
+      · obtain ⟨u1, u2⟩ := laneStep_exec (inp := inp) t (x := 60 + (8 - n + K)) (by omega) hl
         rw [u1, u2]
         refine (P3 l hl).step (by omega) ?_
-        rw [P2 K hK, el60 K hK l hl]; rfl
-  exact ⟨key.1.trans (k2.trans k1), key.2.2⟩
+        rw [P2 _ (by omega), el60 _ (by omega) l hl, ← Nat.add_assoc i]; rfl
+  exact ⟨key.1.trans (k2.trans k1), by have h := key.2.2; rwa [Nat.add_assoc, Nat.sub_add_cancel hn] at h⟩
 
 end LeanNative.Loop.MaxSub

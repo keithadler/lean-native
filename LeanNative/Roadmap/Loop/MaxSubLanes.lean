@@ -76,9 +76,10 @@ def laneStep (x : Nat) : Stmt :=
     vs 0 (.bin .add (w32 0) (w32 x)), vs 1 (vmax (w32 1) (w32 0)),
     vs 2 (relu (.bin .add (w32 2) (w32 x))), vs 3 (vmax (w32 3) (w32 2))]
 
-def round : Stmt :=
+/-- The last `k` of the eight positions from the one in variable 27 on. -/
+def roundOf (k : Nat) : Stmt :=
   .seq (block ((List.range 8).map pair)) (.seq transpose
-    (block ((List.range 8).map fun t => laneStep (60 + t))))
+    (block ((List.range k).map fun t => laneStep (60 + (8 - k + t)))))
 
 def clear : Stmt := block ((List.range 5).map fun x => vs x (lit16 0))
 
@@ -101,13 +102,25 @@ def join (g : Nat) : Stmt :=
 def joins : Stmt :=
   .seq (block ((List.range 16).map join)) (set 28 (v64 31 + .bin .shl (v64 26) (c64 4)))
 
-def lanes : Stmt := .for_ 27 (c64 0) (v64 26) (c64 8) round
+/-- The length of a segment, rounded down to a multiple of `2 ^ j`. -/
+def down (j : Nat) : Exp .i64 := .bin .shl (.bin .lshr (v64 26) (c64 j)) (c64 j)
 
-/-- The end of the chunk and the length of its segments, a multiple of 8. The segments are a little shorter than
+/-- `2 ^ j` more positions, if that bit of the length is set. The loads start before them, at positions that are
+done, so that they end with the segment. -/
+def more (j : Nat) : Stmt :=
+  .ite (.cmp .ult (down (j + 1)) (down j)) (.seq (set 27 (down j - c64 8)) (roundOf (2 ^ j))) .skip
+
+def lanes : Stmt := .seq (.for_ 27 (c64 0) (down 3) (c64 8) (roundOf 8)) (.seq (more 2) (.seq (more 1) (more 0)))
+
+/-- The length of a segment, from the length of the chunk: 0 or at least 8. The segments are a little shorter than
 possible: at a distance of 2 ^ k elements all 16 would use the same lines of the first cache. -/
+def segLen (n : Exp .i64) : Exp .i64 :=
+  .sel (.cmp .ult n (c64 128)) (c64 0) (.bin .lshr n (c64 4) - .bin .shl (.bin .lshr n (c64 14)) (c64 3))
+
+/-- The end of the chunk and the length of its segments. -/
 def bounds : Stmt :=
   block [set 30 (.sel (.cmp .ult (v64 1) (v64 31 + c64 130048)) (v64 1) (v64 31 + c64 130048)),
-    set 26 (.bin .shl (.bin .lshr (v64 30 - v64 31) (c64 7) - .bin .lshr (v64 30 - v64 31) (c64 14)) (c64 3)),
+    set 26 (segLen (v64 30 - v64 31)),
     set 28 (v64 31)]
 
 def chunk : Stmt :=
