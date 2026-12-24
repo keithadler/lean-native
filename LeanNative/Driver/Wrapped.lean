@@ -1,5 +1,6 @@
 import LeanNative.Driver.RuleEngine
 import LeanNative.Roadmap.Loop.WrapViewDesc
+import LeanNative.Roadmap.Loop.SieveK
 import LeanNative.Roadmap.Loop.OwnDesc
 import LeanNative.Roadmap.Loop.CheckDesc
 import LeanNative.Roadmap.Loop.Consume
@@ -158,8 +159,8 @@ def table : List Proved := [
       stage := Loop.MaxSub.maxsubS
       pays := fun W => s!"elements >= {Loop.MaxSub.payFrom W}"
       lib := `LeanNative.Loop.user_ints_par, statement := `LeanNative.Loop.ComputesIntsPar } },
-  { kernel := Loop.Divisor.divisorK, shape := fun name old _ _ _ => .ok (.plain (sumDesc name old))
-    lib := `LeanNative.Loop.user_sum, statement := `LeanNative.Loop.ComputesWord
+  { kernel := Loop.Divisor.sieveK, shape := fun name old _ _ _ => .ok (.plain (sumDesc name old))
+    lib := `LeanNative.Loop.user_sieve, statement := `LeanNative.Loop.ComputesSieved
     parallel := some {
       stage := Loop.Divisor.divisorS
       pays := fun W => s!"root of the odd part >= {Loop.Divisor.payFrom W}"

@@ -100,7 +100,7 @@ private def divisors (n : Name) (body : Expr) : Option Rule := do
   n.toNat.fold (fun i _ acc =>
     let d := i.toUInt64 + 1
     if n % d == 0 then acc + d else acc) 0\n"
-  return ⟨"divisor-sum", pat, [(`ETwoRoot,n)], { abi := .board, kernel := Loop.Divisor.divisorK }, []⟩
+  return ⟨"divisor-sum", pat, [(`ETwoRoot,n)], { abi := .board, kernel := Loop.Divisor.sieveK }, []⟩
 
 /-- A table of counts. As for `divisors`, the kernel of Lean decides. -/
 private def counts (n : Name) (body : Expr) : Option Rule := do

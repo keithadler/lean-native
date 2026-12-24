@@ -77,9 +77,9 @@ if __name__=="__main__":
                 l=run(tc+"/bin/leanc","-O3","-o","stock","Main.c",*objs); want=run("./stock").stdout; line=[]; ok=l.returncode==0 and len(want)>0
                 means=want.startswith("0 0\n1 1\n12 28\n")
                 for k,r in(("1","0"),("0","1"),("1","1")):
-                    e=dict(env,LEAN_NATIVE_E2=k,LEAN_NATIVE_RULES=r,LEAN_NATIVE_MARCH="znver5",LEAN_PATH=f"{t}:{ln}/.lake/build/lib/lean",CCC_OVERRIDE_OPTIONS="#"+"".join(" +-Wl,"+o for o in objs))
+                    e=dict(env,LEAN_NATIVE_E2=k,LEAN_NATIVE_RULES=r,LEAN_NATIVE_MARCH=os.environ.get("MARCH","znver5"),LEAN_PATH=f"{t}:{ln}/.lake/build/lib/lean",CCC_OVERRIDE_OPTIONS="#"+"".join(" +-Wl,"+o for o in objs))
                     b=run(ln/".lake/build/bin/lean-native","build-exe","Main.lean","--backend=hybrid","--lto=thin","-o","ours",env=e); log=b.stderr+b.stdout
-                    hit=bool(re.search(rf"theorem {fn}\._native.*accepted by the kernel|\] (rules: )?{fn}: replaced by",log)); same=b.returncode==0 and run("./ours").stdout==want
+                    hit=bool(re.search(rf"theorem {fn}\._native.*accepted by the kernel|\] (rules: )?{fn}: replaced by",log)); o=run("./ours") if b.returncode==0 else None; same=o is not None and o.stdout==want; print("   exit",o and o.returncode)
                     why=re.findall(r"change the compiler: (.*)",log); ok=ok and same and (may is None or hit==may)
                     line.append(f"{'K' if k=='1' else ''}{'R' if r=='1' else ''}: replaced={hit} equal={same}"+(f" build failed {log[-600:]}" if b.returncode else "")); pathlib.Path(t,"ours").unlink(missing_ok=True)
                 bad+=not ok; print(f"{'ok  ' if ok else 'FAIL'} {name}: stock prints the definition's values={means}; "+"; ".join(line)+(f"; {why[0]}" if why else ""),flush=True)
