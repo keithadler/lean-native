@@ -1,13 +1,14 @@
 import LeanNative.Roadmap.Loop.DivisorStage
 import LeanNative.Roadmap.Loop.MaxSubStage
 import LeanNative.Roadmap.Loop.HistogramStage
+import LeanNative.Roadmap.Loop.WrapPipe
 import LeanNative.Roadmap.Loop.WrapWords
 import LeanNative.Roadmap.Loop.WrapHistogram
 
 /-!
 # The function in the user's file, on several threads
 
-As `WrapUser.lean`, for modules whose kernel is a `Stage` or a `FillStage`. The wrapper calls the stage, the stage starts the
+As `WrapUser.lean`, for modules whose kernel is a `Stage`, a `FillStage` or a `PipeStage`. The wrapper calls the stage, the stage starts the
 threads. The premises are those of the parallel fold (`Threads`, the address of its start function and the
 alignment of the heap); there is no new one. If `pthread_create` fails, `Threads` has this case, and the
 answer is the same.
@@ -19,35 +20,44 @@ open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 open LeanNative.LoopABI (Ptr Object)
 open ThreadRules (startName)
 
-/-- A stage of either sort. -/
+/-- A stage of any sort. -/
 inductive Threaded where
   | word (s : Stage)
   | fill (s : FillStage)
+  | pipe (s : PipeStage)
 
 namespace Threaded
 
 instance : Coe Stage Threaded := ⟨.word⟩
 instance : Coe FillStage Threaded := ⟨.fill⟩
+instance : Coe PipeStage Threaded := ⟨.pipe⟩
 
 def name : Threaded → String
   | .word s => s.name
   | .fill s => s.name
+  | .pipe s => s.name
 /-- The sequential kernel. -/
 def whole : Threaded → K
   | .word s => s.whole
   | .fill s => s.whole
-def par : Threaded → Par
-  | .word s => s.par
-  | .fill s => s.par
+  | .pipe s => s.whole
+/-- The loops that run on threads. -/
+def pars : Threaded → List Par
+  | .word s => [s.par]
+  | .fill s => [s.par]
+  | .pipe s => s.pars
 def fns : Threaded → Nat → List LLVMFn
   | .word s => s.fns
   | .fill s => s.fns
+  | .pipe s => s.fns
 def module : Threaded → Nat → LLVMModule
   | .word s => s.module
   | .fill s => s.module
+  | .pipe s => s.module
 def placed : Threaded → Nat → LLVMModule → Bool
   | .word s => s.placed
   | .fill s => s.placed
+  | .pipe s => s.placed
 
 end Threaded
 

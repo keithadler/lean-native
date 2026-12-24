@@ -9,6 +9,8 @@ import LeanNative.Backend.ExtAttrs
 import LeanNative.Backend.ParLLVMCheck
 import LeanNative.Roadmap.Loop.SSA
 import LeanNative.Roadmap.Loop.WrapUserPar
+import LeanNative.Roadmap.Loop.MatmulParDesc
+import LeanNative.Roadmap.Loop.WalshPar
 
 /-!
 # Kernels whose wrapper is proved
@@ -43,6 +45,8 @@ inductive Shape where
   | product (name word back old : String)
   /-- `wrap d` around the stage `s`, which runs its rounds on `W` threads or calls the kernel -/
   | staged (d : Desc) (s : Threaded) (W : Nat)
+  /-- As `product`, with the stage `matmulS` on `W` threads in the place of the kernel -/
+  | productPar (name word back old : String) (W : Nat)
 
 /-- The new functions. The last one has the name that Lean code calls. -/
 def Shape.fns : Shape → List LLVMFn
@@ -53,17 +57,33 @@ def Shape.fns : Shape → List LLVMFn
   | .consuming v _ _ => v.fns
   | .product name word back old => Loop.E3.matmulFns name word back old
   | .staged d s W => (s.fns W).filter (·.name != s.whole.name) ++ [Loop.wrap (d.staged s)]
+  | .productPar name word back old W => Loop.E3.matmulFnsPar name word back old W
 
+/-- The stage and the number of threads. -/
+def Shape.threads? : Shape → Option (Threaded × Nat)
+  | .staged _ s W => some (s, W)
+  | .productPar _ _ _ _ W => some (Loop.E3.matmulS, W)
+  | _ => none
+
+/-- The names of the wrapper are not those of a stage, and the module has none of the stage's functions. -/
+def stageFresh (s : Threaded) (W : Nat) (mine : List String) (M : LLVMModule) : Bool :=
+  !(s.fns W).any fun f => mine.contains f.name || (f.name != s.whole.name && (Loop.fnOf M f.name).isSome)
+
+def productFresh (name word back old : String) (M : LLVMModule) : Bool :=
+  (Loop.E3.matmulDesc word back).fresh M && !Loop.wrapTaken.contains name && !Loop.reserved.contains old &&
+  [name, word, back, old].Nodup && M.fns.all fun f => ![name, old].contains f.name
+
+/-- The names are free. -/
 def Shape.fresh : Shape → LLVMModule → Bool
   | .plain d => d.fresh
   | .record v => v.fresh
   | .inPlace v _ => v.fresh
   | .checked v _ => v.fresh
   | .consuming v _ _ => v.fresh
-  | .product name word back old => fun M => (Loop.E3.matmulDesc word back).fresh M && !Loop.wrapTaken.contains name &&
-      !Loop.reserved.contains old && [name, word, back, old].Nodup && M.fns.all fun f => ![name, old].contains f.name
-  | .staged d s W => fun M => (d.staged s).fresh M && !(s.fns W).any fun f => f.name == d.name || f.name == d.old ||
-      (f.name != s.whole.name && (Loop.fnOf M f.name).isSome)
+  | .product name word back old => productFresh name word back old
+  | .staged d s W => fun M => (d.staged s).fresh M && stageFresh s W [d.name, d.old] M
+  | .productPar name word back old W => fun M => productFresh name word back old M &&
+      stageFresh Loop.E3.matmulS W [name, word, back, old] M
 
 /-- The check of the finished module, which is a premise of the theorems. -/
 def Shape.placed : Shape → K → LLVMModule → Bool
@@ -74,6 +94,8 @@ def Shape.placed : Shape → K → LLVMModule → Bool
   | .consuming v k c => (v.placed · k c)
   | .product name word back old => fun _ => Loop.E3.matmulPlaced name word back old
   | .staged d s W => fun k M => Loop.lower k == Loop.lower s.whole && d.stagePlaced s W M
+  | .productPar name word back old W => fun k M => Loop.lower k == Loop.lower Loop.E3.matmulK &&
+      Loop.E3.matmulPlacedPar name word back old W M
 
 /-- `wrap v.inner` names this function in a branch that is never taken. -/
 def externs : List LLVMExtern := [⟨"abort", .ptr 0, [.ptr 0, .ptr 0], none, []⟩]
@@ -122,7 +144,12 @@ def table : List Proved := [
   { kernel := CrcFold.longKernel, shape := fun name old owned _ _ => .ok (.plain (Loop.crcDesc name old owned))
     lib := `LeanNative.Loop.user_crc, statement := `LeanNative.Loop.ComputesCRC },
   { kernel := walshKernel, shape := fun name old owned _ _ => .ok (.plain (walshDesc name old owned))
-    lib := `LeanNative.Loop.user_walsh, statement := `LeanNative.Loop.ComputesWords },
+    lib := `LeanNative.Loop.user_walsh, statement := `LeanNative.Loop.ComputesWords
+    parallel := some {
+      stage := Loop.WalshP.walshS
+      pays := fun W => s!"{Loop.WalshP.walshPays W / 8} <= elements <= 2^24"
+      library := `LeanNative.Roadmap.Loop.WrapUserWalshPar
+      lib := `LeanNative.Loop.user_walsh_par, statement := `LeanNative.Loop.ComputesWordsPar } },
   { kernel := KRules.placements 1 1, shape := fun name old _ _ _ => .ok (.plain (queensDesc name old))
     lib := `LeanNative.Loop.user_queens, statement := `LeanNative.Loop.ComputesCount },
   { kernel := Loop.MaxSub.maxlanesK, shape := fun name old owned _ _ => .ok (.plain (intsDesc name old owned))
@@ -178,7 +205,12 @@ def table : List Proved := [
     statement := `LeanNative.Loop.E3.ComputesProduct
     -- `matmul_quiet`
     silent := [``GetElem?.getElem!]
-    text := `LeanNative.Loop.E3.matmul }]
+    text := `LeanNative.Loop.E3.matmul
+    parallel := some {
+      stage := Loop.E3.matmulS
+      pays := fun W => s!"n > {Loop.E3.matmulPays W}, n % 128 = 0"
+      library := `LeanNative.Roadmap.Loop.WrapUserMatmulPar
+      lib := `LeanNative.Loop.E3.user_matmul_par, statement := `LeanNative.Loop.E3.ComputesProductPar } }]
 
 /-- A filter of packed numbers with the test `p`. The two proofs are evaluations: the constants in the test are good, and
 the kernel passes its check. -/
@@ -215,6 +247,7 @@ def wrapper? (q : Proved) (fn : LLVMFn) (old : String) (owned : Bool) (bs : List
   let d ← q.shape fn.name old owned new (if Backend.ExtAttrs.extendsNarrowArgs arch then some .zeroext else none)
   let d := match d, q.parallel with
     | .plain d, some p => if workers > 1 then .staged d p.stage workers else .plain d
+    | .product name word back old, some _ => if workers > 1 then .productPar name word back old workers else d
     | _, _ => d
   let w := d.fns.getLast!
   unless w.params.map (·.ty) == fn.params.map (·.ty) && w.retTy == fn.retTy && w.cc == fn.cc &&
