@@ -14,8 +14,9 @@ blocks take the exact 64-bit steps of `divisorK`.
 
 Other candidates pass with a probability of about `l / 2 ^ 32`. If `l` is large most blocks have one, and the sieve
 would only add to the exact steps. So a block is sieved only if `m / 2 ^ sieveShift < d₀`, which gives
-`l < 2 ^ sieveShift`. For `m ≥ 2 ^ (2 * sieveShift)` this is no block at all, and the loop runs without blocks, as in
-`divisorK`. The proof needs `sieveShift ≤ 32`; the value is a matter of speed (`experiments/sieve`).
+`l < 2 ^ sieveShift`. For `m ≥ 2 ^ 52` this is no block at all, and a little below it are too few to pay for the blocks.
+So from `2 ^ blockLimit` on the loop runs without blocks, as in `divisorK`. The proof needs `sieveShift ≤ 32` and
+`blockLimit < 64`; the values are a matter of speed (`experiments/sieve`).
 
 The name of the program is that of `divisorK`: the two never stand in one module.
 
@@ -45,6 +46,7 @@ def sieveStep : Stmt :=
     [set32 25 (.bin .or_ (v32 25) (.sel (.cmp .ule (v32 23 * v32 21) (v32 24)) (c32 1) (c32 0)))]))
 
 def sieveShift : Nat := 26
+def blockLimit : Nat := 48
 
 /-- The first candidate of the block. -/
 def first : Exp .i64 := v64 13 + v64 13 + c64 1
@@ -71,7 +73,7 @@ def blocks : Stmt := .for_ 13 (c64 0) (v64 12) (c64 64) blockStep
 
 /-- All candidates. -/
 def candidates : Stmt :=
-  .ite (.cmp .ult (v64 1) (c64 (2 ^ (2 * sieveShift)))) blocks (.for_ 11 (c64 0) (v64 12) (c64 1) pairStep)
+  .ite (.cmp .ult (v64 1) (c64 (2 ^ blockLimit))) blocks (.for_ 11 (c64 0) (v64 12) (c64 1) pairStep)
 
 def sieveK : K where
   name := "k1_divisor_sum"

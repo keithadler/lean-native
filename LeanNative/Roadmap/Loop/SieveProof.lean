@@ -251,11 +251,11 @@ theorem candidates_ok {inp : Nat → ByteArray} {s : St} {M r : Nat} (ok : s.ok 
     (hr : r < 2 ^ 32) (hlo : r * r ≤ M) (hhi : M < (r + 1) * (r + 1)) :
     (candidates.exec inp s).ok = true ∧
       (candidates.exec inp s).vars.get (.i64, 5) = BitVec.ofNat 64 (sigma M) := by
-  have hc : truth ((Exp.cmp .ult (v64 1) (c64 (2 ^ (2 * sieveShift)))).eval s.vars) =
-      decide (M < 2 ^ (2 * sieveShift)) := EvN.ult (.var hm) (.lit _ (by decide))
+  have hc : truth ((Exp.cmp .ult (v64 1) (c64 (2 ^ blockLimit))).eval s.vars) =
+      decide (M < 2 ^ blockLimit) := EvN.ult (.var hm) (.lit _ (by decide))
   unfold candidates
   rw [exec_ite hc]
-  by_cases h : M < 2 ^ (2 * sieveShift)
+  by_cases h : M < 2 ^ blockLimit
   · rw [ite_eq_left h]
     exact blocks_ok ok hm hodd h12 h23 h5 hr hlo hhi
   · rw [ite_eq_right h]
