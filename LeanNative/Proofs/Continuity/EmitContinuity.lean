@@ -1624,6 +1624,7 @@ def checkWellFormedInstr : LLVMInstr → Bool
     checkValidIdent dst && checkWellFormedOp ty aggOp
   | .vbin dst _ _ _ aOp bOp =>
     checkValidIdent dst && checkVecOp aOp && checkVecOp bOp
+  | .prefetch .. => false
 
 def checkWellFormedTerm : Terminator → Bool
   | .br lbl => checkValidIdent lbl
@@ -1770,6 +1771,7 @@ private theorem wfInstr_of_check {ins : LLVMInstr}
     exact ⟨validIdent_of_check h.1, wfRawOp_of_check h.2⟩
   case vbin =>
     exact ⟨validIdent_of_check h.1.1, wfVecOp_of_check h.1.2, wfVecOp_of_check h.2⟩
+  case prefetch => exact absurd h Bool.false_ne_true
   all_goals exact ⟨validIdent_of_check h.1.1, wfRawOp_of_check h.1.2, wfRawOp_of_check h.2⟩
 
 private theorem wfTerm_of_check {t : Terminator}

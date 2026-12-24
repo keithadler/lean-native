@@ -147,6 +147,7 @@ def WellFormedInstr : LLVMInstr → Prop
     ValidIdent dst ∧ WellFormedOp ty aggOp
   | .vbin dst _ n w aOp bOp =>
     ValidIdent dst ∧ VecOperandWellFormed n w aOp ∧ VecOperandWellFormed n w bOp
+  | .prefetch .. => False -- outside the round-trip theorems; `verifyModuleRoundtrip` checks each module that has one
 
 /-- Well-formedness of a `Terminator` for exact `ppTerm`/`parseTerm` roundtrip. -/
 def WellFormedTerm : Terminator → Prop
@@ -761,6 +762,15 @@ def parseDstInstrRhs (dst : RegName) (cs : List Char) : Option (LLVMInstr × Lis
     some (.extractvalue dst ty aggOp idxs, r2)
   | _ => none
 
+/-- The one form in which `PP.ppInstr` writes a prefetch. -/
+def asPrefetch : LLVMInstr → Option LLVMInstr
+  | .call none .void "llvm.prefetch.p0" [(.ptr 0, p), (.int .i32, .constInt .i32 rw), (.int .i32, .constInt .i32 loc),
+      (.int .i32, .constInt .i32 cache)] .ccc none [] =>
+    if h : loc.toNat < 4 then
+      if rw.toNat < 2 && cache.toNat == 1 then some (.prefetch p (rw.toNat == 1) ⟨loc.toNat, h⟩) else none
+    else none
+  | _ => none
+
 def parseInstr (cs : List Char) : Option (LLVMInstr × List Char) :=
   match cs with
   | 's' :: 't' :: 'o' :: 'r' :: 'e' :: rest => do
@@ -774,6 +784,11 @@ def parseInstr (cs : List Char) : Option (LLVMInstr × List Char) :=
     let (al, r8) := parseAlign r7
     some (.store vol ty valOp ptrOp al as_, r8)
   | 'c' :: 'a' :: 'l' :: 'l' :: ' ' :: rest => parseCallRest none rest
+  | 'n' :: rest => do
+    let r1 ← parseLit "otail call ".toList rest
+    let (call, r2) ← parseCallRest none r1
+    let ins ← asPrefetch call
+    some (ins, r2)
   | '%' :: rest => do
     let (dst, r1) ← parseIdent rest
     let r2 ← parseLit [' ', '=', ' '] r1

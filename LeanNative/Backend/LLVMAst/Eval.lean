@@ -940,6 +940,16 @@ def stepInstrBy
     match vbinValue n op w st aOp bOp with
     | some v => .inr (bindReg st dst v)
     | none => .inl (.ub "vbin non-vector operand")
+  | .prefetch ptrOp _write _locality =>
+    -- LLVM: "does not modify the behavior of the program". The reference does not say what a poison, null or
+    -- unallocated address does, so the address must be that of a readable byte.
+    match evalOperand st ptrOp with
+    | .poison => .inl (.ub "prefetch of poison pointer")
+    | .ptr addr =>
+      match accessCheck st.mem addr 1 1 false with
+      | some _ => .inl (.ub "prefetch out of bounds")
+      | none => .inr st
+    | _ => .inl (.ub "prefetch of non-pointer")
 where
   getAt : LLVMVal → List Nat → Option LLVMVal
     | v, [] => some v

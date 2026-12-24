@@ -382,6 +382,10 @@ def ppInstr : LLVMInstr → String
   | .vbin dst op n w aOp bOp =>
     "%" ++ dst ++ " = " ++ ppVBinOp op ++ " " ++ ppType (.vec n (.int w)) ++ " " ++
       ppBareVal (.vec n (.int w)) aOp ++ ", " ++ ppBareVal (.vec n (.int w)) bOp
+  | .prefetch ptrOp write locality =>
+    -- `notail` asks for nothing; it keeps the text apart from that of a general `call`
+    "notail call void @llvm.prefetch.p0(ptr " ++ ppVal ptrOp ++ ", i32 " ++ (if write then "1" else "0") ++
+      ", i32 " ++ ppInt locality.val ++ ", i32 1)"
 
 def ppTerm : Terminator → String
   | .br lbl => "br label %" ++ lbl

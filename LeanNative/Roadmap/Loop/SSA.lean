@@ -22,7 +22,7 @@ def opRegs : Operand → List RegName
   | _ => []
 
 def insDst : LLVMInstr → List RegName
-  | .store .. => []
+  | .store .. | .prefetch .. => []
   | .call d _ _ _ _ _ _ => d.toList
   | .alloca d _ _ | .load d _ _ _ _ _ | .add d _ _ _ _ | .sub d _ _ _ _ | .mul d _ _ _ _
   | .udiv d _ _ _ _ | .sdiv d _ _ _ _ | .urem d _ _ _ | .srem d _ _ _ | .and_ d _ _ _
@@ -37,7 +37,7 @@ def insDst : LLVMInstr → List RegName
 def insOps : LLVMInstr → List Operand
   | .alloca .. => []
   | .load _ _ _ a _ _ | .zext _ _ a _ | .sext _ _ a _ | .trunc _ _ a _ | .bitcast _ _ a _
-  | .inttoptr _ _ a _ | .ptrtoint _ _ a _ | .extractvalue _ _ a _ => [a]
+  | .inttoptr _ _ a _ | .ptrtoint _ _ a _ | .extractvalue _ _ a _ | .prefetch a _ _ => [a]
   | .store _ _ a b _ _ | .add _ _ _ a b | .sub _ _ _ a b | .mul _ _ _ a b
   | .udiv _ _ _ a b | .sdiv _ _ _ a b | .urem _ _ a b | .srem _ _ a b | .and_ _ _ a b
   | .or_ _ _ a b | .xor _ _ a b | .shl _ _ _ a b | .lshr _ _ _ a b | .ashr _ _ _ a b

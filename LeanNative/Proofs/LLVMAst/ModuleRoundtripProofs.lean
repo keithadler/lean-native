@@ -2330,6 +2330,7 @@ private theorem parseInstr_append (ins : LLVMInstr) (rest : List Char)
       exact parseInstr_vbin_append .ashr dst n w aOp bOp rest hdst
         (parseDst_vbin_tail .ashr dst ['a', 's', 'h', 'r'] (Parse.parseExactBinInt (.ashr dst)) n w aOp bOp ('\n' :: rest) rfl
           (fun cs => parseDst_vbin_ashr dst cs) (parseExactBinInt_none_vec (.ashr dst) n w aOp bOp ('\n' :: rest)) ha hb hniNL hndNL)
+  | prefetch => exact hwf.elim
 
 private theorem parsePhiArmsAux_append (ty : LLVMType) (arms : List (Operand × BlockLabel))
     (rest : List Char) (fuel : Nat) (hf : arms.length ≤ fuel)
@@ -2775,6 +2776,7 @@ private theorem parsePhi_on_instr_none (ins : LLVMInstr) (rest : List Char)
     | ashr =>
       simp only [PP.ppInstr, PP.ppVBinOp, String.append_assoc]
       exact hdst_ne_phi_r dst "ashr " _ 'a' _ hwf.1 rfl (by decide)
+  | prefetch => exact hwf.elim
 
 private theorem parsePhi_on_term_none (t : Terminator) (rest : List Char) :
     Parse.parsePhi ((PP.ppTerm t).toList ++ rest) = none := by
