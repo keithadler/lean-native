@@ -1,5 +1,6 @@
 import Lean
 import LeanNative.Driver.InPlace
+import LeanNative.Driver.CrcFold
 
 namespace LeanNative.Algorithm
 open Lean
@@ -105,6 +106,15 @@ def ETwoRoot (a : Array UInt32) : Array UInt32 :=
   let word ← reify sign.appArg!.appArg!
   return ⟨"parity-fold", pat, [(`ETwoRoot,n), (`ETwoParity,parity)],
     { abi := .slots, kernel := make (word (.var 0)) (KRules.lit bias) }, []⟩
+
+private def crcRule (n : Name) (body : Expr) : Option Rule := do
+  guard (body.isAppOf ``Complement.complement && body.appArg!.isAppOfArity ``Nat.fold 4)
+  let .lam _ _ (.lam _ _ (.lam _ _ step _) _) _ := body.appArg!.getAppArgs[2]! | none
+  let byte ← step.getAppFn.constName?
+  let pat := "def EByte (c : UInt32) (b : UInt8) : UInt32 :=
+  Nat.fold 8 (fun _ _ c => if c &&& 1 == 1 then (c >>> 1) ^^^ 0x82f63b78 else c >>> 1) (c ^^^ b.toUInt32)
+def ERoot (a : ByteArray) : UInt32 := ~~~(a.size.fold (fun i h c => EByte c a[i]) 0xffffffff)\n"
+  return ⟨"carryless-fold",pat,[(`EByte,byte),(`ERoot,n)],{abi := .crc, kernel := CrcFold.kernel},[]⟩
 
 private def workers (p n : Name) := [(p,n),(p ++ `_f,n ++ `_f)]
 
@@ -300,7 +310,7 @@ def plans (base env : Environment) : IO (List Plan) := do
     let some e := value env n | continue
     let .lam _ _ body _ := clean e | continue
     let some r := scan env n body <|> walsh lanes n body <|> queens env n body <|>
-      stencil env n body <|> streamRule env n body | continue
+      stencil env n body <|> streamRule env n body <|> crcRule n body | continue
     unless (declRangeExt.find? env n).isSome do continue
     -- Only decimal literals and the closed element grammar above vary in the text.
     let (pat,msgs) ← Elab.process r.pattern base {}
