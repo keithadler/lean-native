@@ -1,11 +1,11 @@
-import LeanNative.Roadmap.Par.ParCheck
+import LeanNative.Transform.ParCheck
 import LeanNative.Backend.LLVMLower
 /-! # P1: LLVM code for the two thread operations
 
 The parent is lowered by the existing code generator, with the two operations as external calls. Then
 those calls are redirected to three small functions, which are fixed text except for their names. Only
 here do `pthread_create`, `pthread_join` and `abort` occur. `LLVMLower` is not changed.
-Campaign file, not product code yet. -/
+-/
 namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0
 open LeanNative.Backend.LLVMAst LeanNative.Backend.LLVMLower

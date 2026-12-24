@@ -1,5 +1,6 @@
 import LeanNative
 import LeanNative.Driver.Telemetry
+import LeanNative.Driver.Par
 
 namespace LeanNative.Driver
 
@@ -445,6 +446,24 @@ def runMain (args : List String) : IO UInt32 := do
       let arch := TargetArch.hostDefault
       let enableDataflow := rest.contains "--enable-dataflow"
       let start ← IO.monoMsNow
+      let workers ← IO.ofExcept (Par.workersOf rest (← IO.getEnv "LEAN_NATIVE_DATAFLOW_WORKERS")
+        mode enableDataflow fromOlean?.isSome)
+      let mut parRefused : Option String := none
+      if let some (W, fromEnv) := workers then
+        let built ← Par.buildParallel srcPath mode arch (if fromEnv then "off" else ltoMode) optFlag outBin W
+          (← ingestMutantFromEnv)
+        match built with
+        | .ok (recp, cacheStats, json) =>
+          let targetDigest ← computeTargetDigest srcPath fromOlean?
+          let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag enableDataflow
+          let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp cacheStats stage4Out
+          if !recPath.isEmpty then IO.FS.writeFile recPath (json ++ "\n")
+          IO.println json
+          Telemetry.emit recp ((← IO.monoMsNow) - start)
+          return 0
+        | .error reason =>
+          IO.eprintln s!"[lean-native] --dataflow-workers: built sequentially ({reason})"
+          parRefused := some reason
       let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
         (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow)
       let (preLL?, cacheStats) ←
@@ -458,9 +477,12 @@ def runMain (args : List String) : IO UInt32 := do
       let targetDigest ← computeTargetDigest srcPath fromOlean?
       let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag enableDataflow
       let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp cacheStats stage4Out
+      let json ← match parRefused with
+        | some reason => Par.withFields recp.toJson outBin none (some reason)
+        | none => pure recp.toJson
       if !recPath.isEmpty then
-        IO.FS.writeFile recPath (recp.toJson ++ "\n")
-      IO.println recp.toJson
+        IO.FS.writeFile recPath (json ++ "\n")
+      IO.println json
       Telemetry.emit recp ((← IO.monoMsNow) - start)
       return 0
     | "optimize" :: rest =>

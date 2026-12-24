@@ -1,4 +1,5 @@
 import LeanNative.Roadmap.Par.Refine
+import LeanNative.Driver.ParRecognise
 import LeanNative.Proofs.Dataflow.ExtractProofs
 import LeanNative.Proofs.Dataflow.ParamSoundness
 import LeanNative.Proofs.Dataflow.ZetaSoundness
@@ -10,23 +11,8 @@ namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Semantics LeanNative.Dataflow LeanNative.Dataflow.Extract
 open LeanNative.Replace (Exp K lower)
 
-/-- One `u64` parameter and a `u64` result. -/
-def wordFn (d : Decl) : Bool :=
-  match d.params, d.retTy with
-  | [p], .scalar .i64 => p.ty == .scalar .i64
-  | _, _ => false
 
-/-- The loop term of a source definition, if the recogniser knows it. -/
-def parTerm? (d : Decl) (src : Lean.Expr) : Option Exp :=
-  if wordFn d then
-    match extractNormalized src 0 with
-    | some (.fusedMapReduce _ z .square .u64Add) => if z = 0 then some sqE else none
-    | _ => none
-  else none
 
-/-- What production writes in place of the ingested declaration. -/
-def markPar (d : Decl) (src : Lean.Expr) : Option (Exp × Decl) :=
-  (parTerm? d src).map fun e => (e, { lower d.name (seqK e) with recursive := true })
 
 private theorem specializeSquare {k : Kernel} {f : UInt64 → DataflowPlan} {probe z : UInt64}
     (h : Extract.extract k = some f) (shape : f 0 = .fusedMapReduce probe z .square .u64Add) :

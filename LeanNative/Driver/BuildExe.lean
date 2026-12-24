@@ -540,8 +540,8 @@ before backend classification and are not `proved` / `compiled`. -/
 def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     (initFallbacks : List (String × String)) (mode : BackendMode)
     (arch : TargetArch := .x86_64) (ltoMode : String := "off")
-    (enableDataflow : Bool := false) (dataflowCands : List (String × Lean.Expr) := []) :
-    IO (LNIR0.Module × BackendReceipt) := do
+    (enableDataflow : Bool := false) (dataflowCands : List (String × Lean.Expr) := [])
+    (unmark : LNIR0.Module → LNIR0.Module := id) : IO (LNIR0.Module × BackendReceipt) := do
   let (rawMod, dfStats) :=
     if enableDataflow && mode != .lakeLlvm then wireCheckedDataflowModule rawMod dataflowCands
     else (rawMod, { rewritten := 0, fallback := 0 : DataflowWireStats })
@@ -590,7 +590,7 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     let recp := { recp0 with enableDataflow := enableDataflow, dataflowRewritten := dfStats.rewritten, dataflowFallback := dfStats.fallback }
     return (pureMod, recp)
   | .hybrid =>
-    let optMod := optimizeModuleCore rawMod
+    let optMod := unmark (optimizeModuleCore rawMod)
     let (closedDecls, allFallbacks) :=
       closeNativeCone arch optMod.externSigs (fun m => (lowerModuleChecked m arch).isSome)
         (optMod.decls.length + 1) optMod.decls initFallbacks
@@ -838,7 +838,7 @@ def extractModuleInitSym (stockC : String) : String :=
 def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendReceipt)
     (stockC outBin : String) (arch : TargetArch := TargetArch.hostDefault)
     (optFlag : String := "-O3") (ltoMode : String := "off")
-    (preEmittedLLVM? : Option String := none) :
+    (preEmittedLLVM? : Option String := none) (extraLinkArgs : Array String := #[]) :
     IO (LNIR0.Module × String × BackendReceipt) := do
   if ltoMode != "off" && ltoMode != "thin" then
     throw <| IO.userError s!"[lean-native] invalid --lto value '{ltoMode}' (expected 'off' or 'thin')"
@@ -992,7 +992,7 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
 
     let linkArgs : Array String :=
       #[optFlag] ++ ltoFlags ++ linkInputs ++
-      #[s!"-L{libLeanDir}", s!"-Wl,-rpath,{libLeanDir}", "-lleanshared", "-lm", "-lpthread", "-ldl", "-o", outBin]
+      #[s!"-L{libLeanDir}", s!"-Wl,-rpath,{libLeanDir}", "-lleanshared", "-lm", "-lpthread", "-ldl", "-o", outBin] ++ extraLinkArgs
     let _ ← runCheckedCmd clangBin linkArgs
     return (nativeMod, llOutPath, receipt)
   finally

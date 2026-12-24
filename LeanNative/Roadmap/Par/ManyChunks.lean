@@ -199,29 +199,9 @@ theorem look_other {env : VarEnv} {x y v} (h : x ≠ y) : (env.bind x v).lookup?
   have : (x == y) = false := by simpa using h
   simp only [this]; congr 2; funext z; by_cases hz : z.1 = y <;> simp [hz, Ne.symm h]
 
-/-- Variable `i` of chunk `k`. Variables 0, 1 and 2 hold n, w and zero. -/
-def V (k i : Nat) : Nat := 10 * (k + 1) + i
 
-/-- Allocate and start every chunk in `ks`, then `r`. -/
-def startAll (d : Decl) : List Nat → Code → Code
-  | [], r => r
-  | k :: ks, r =>
-    .letLit (V k 0) i64 (.word .i64 (BitVec.ofNat 64 k)) <|
-    .alloc (V k 1) 0 [] [(2, .i64), (2, .i64)] <| .alloc (V k 2) 0 [] [(0, .i64), (1, .i64), (V k 0, .i64)] <|
-    .call (V k 3) i32 (startOf d) [V k 1, V k 2] <| startAll d ks r
 
-/-- In order: join the chunk, or run it here if it was refused; free both objects; add. -/
-def collectAll (d : Decl) : List Nat → VarId → Code
-  | [], s => .ret s
-  | k :: ks, s =>
-    .jp k [{ id := V k 4, ty := i64 }]
-      (.rcDec (V k 1) 1 <| .rcDec (V k 2) 1 <| .letOp (V k 5) i64 (.add .i64) [s, V k 4] <| collectAll d ks (V k 5)) <|
-    .cases (V k 3) [.litAlt (.word .i32 0)
-        (.call (V k 6) i32 "thread_join" [V k 1] <| .letOp (V k 7) i64 (.projScalar 8 .i64) [V k 1] <| .jmp k [V k 7])]
-      (some (.call (V k 8) i64 d.name [V k 2] <| .jmp k [V k 8]))
 
-def chunks (d : Decl) (W : Nat) : Code :=
-  .letLit 2 i64 (.word .i64 0) <| startAll d (List.range W) <| collectAll d (List.range W) 2
 
 /-- The words a worker gets: n, w and its number. -/
 def words (n w : BitVec 64) (k : Nat) : List (ScalarTy × BitVec 64) := [(.i64, n), (.i64, w), (.i64, BitVec.ofNat 64 k)]

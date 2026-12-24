@@ -1,5 +1,6 @@
 import LeanNative.Semantics.Equiv
 import LeanNative.Roadmap.Replace.Kernel
+import LeanNative.Transform.ParCheck
 
 /-!
 # Step 2a: what `lower` and `install` must satisfy for word parameters
@@ -61,13 +62,6 @@ def wordCode (vars : List (VarId × ScalarTy)) (jps : List (JoinPointId × Nat))
   | .ret x => vars.lookup x == some .i64
   | _ => false
 
-/-- Variables and join points bound in word-only code. -/
-def binders : Code → List VarId × List JoinPointId
-  | .letLit x _ _ k | .letOp x _ _ _ k => (x :: (binders k).1, (binders k).2)
-  | .jp j ps body k => (ps.map (·.id) ++ (binders body).1 ++ (binders k).1,
-      j :: (binders body).2 ++ (binders k).2)
-  | .guard _ a b => ((binders a).1 ++ (binders b).1, (binders a).2 ++ (binders b).2)
-  | _ => ([], [])
 
 /-- The interface and the form of the lowered declaration. -/
 structure Shape (name : String) (k : K) (d : Decl) : Prop where

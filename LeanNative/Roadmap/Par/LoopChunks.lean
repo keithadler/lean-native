@@ -8,15 +8,7 @@ open LeanNative.Replace (K Exp Ty)
 
 /-! ## A worker with a loop -/
 
-/-- Loads n, w and k into the variables 0, 1, 2 and then runs the loop. `args` gets the first number
-    that the loop does not use. -/
-def loopWorker (name : String) (k : K) : Decl :=
-  let a := 3 + (LeanNative.Replace.binders k.body).1.length
-  { name, params := [{ id := a, ty := .obj, borrow := true }], retTy := i64,
-    body := .letOp 0 i64 (.projScalar 0 .i64) [a] <| .letOp 1 i64 (.projScalar 8 .i64) [a] <|
-      .letOp 2 i64 (.projScalar 16 .i64) [a] k.body }
 
-def three : List Ty := [.u64, .u64, .u64]
 
 /-- Word-only code without a load is accepted as it stands. -/
 theorem workerCode_of_word {args w vars c} (h : LeanNative.Replace.wordCode vars [] c = true) :
@@ -81,27 +73,10 @@ theorem loopWorker_yields (name : String) {k : K} (hw : k.wf = true) (hp : k.par
 
 /-! ## Cuts -/
 
-/-- The loop `for i < n: acc += e(n, i)`. -/
-def seqK (e : Exp) : K :=
-  { params := [.u64], count := .param 0, init := .lit 0, step := .bin .add .acc e, result := .acc }
 
-/-- First index of chunk k: `k * (n / w)`. -/
-def loE : Exp := .bin .mul (.param 2) (.bin .div (.param 0) (.param 1))
 
-/-- `e` with the index moved to the chunk. -/
-def shift : Exp → Exp
-  | .idx => .bin .add loE .idx
-  | .bin op a b => .bin op (shift a) (shift b)
-  | .ite c a b t e => .ite c (shift a) (shift b) (shift t) (shift e)
-  | e => e
 
-/-- Chunk k: `n / w` turns from `k * (n / w)` on; the last chunk goes up to n. -/
-def chunkK (e : Exp) : K :=
-  { params := three, init := .lit 0, step := .bin .add .acc (shift e), result := .acc,
-    count := .ite .eq (.bin .add (.param 2) (.lit 1)) (.param 1) (.bin .sub (.param 0) loE) (.bin .div (.param 0) (.param 1)) }
 
-/-- What `e` may use: n and the index. -/
-def ownE (e : Exp) : Bool := e.wf [.u64] true false
 
 theorem shift_wf (e : Exp) (h : ownE e = true) : (shift e).wf three true true = true := by
   unfold ownE at h
@@ -255,8 +230,6 @@ theorem parallel_ok {m : Module} {name : String} {e : Exp} (h : ownE e = true) (
   rw [← cuts_ok e h n W h0 hW]
   exact chunks_ok hm hd (fun k a => loopWorker_yields name (chunkK_wf e h) rfl n (UInt64.ofNat W) k a) W he hn hw
 
-/-- Sum of squares. -/
-def sqE : Exp := .bin .mul .idx .idx
 
 /-- A last chunk that forgets the remainder: the chunks no longer add up to the loop. -/
 def shortK (e : Exp) : K := { chunkK e with count := .bin .div (.param 0) (.param 1) }

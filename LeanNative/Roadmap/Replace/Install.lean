@@ -6,12 +6,6 @@ namespace LeanNative.Replace
 
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Semantics
 
-/-- The list around the first declaration of that name. -/
-def splitAtName (name : String) : List Decl → Option (List Decl × Decl × List Decl)
-  | [] => none
-  | d :: ds =>
-      if d.name = name then some ([], d, ds)
-      else (splitAtName name ds).map fun (pre, e, post) => (d :: pre, e, post)
 
 /-- Replaces the declaration `name` by `lower name k`. `none` if there is no such declaration or more
 than one, if its interface is not that of `k`, if it has no parameters, or if the name is also

@@ -302,7 +302,6 @@ def joinRule (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
     -- the thread id word has any value afterwards, so no result can depend on it
     ∀ t, Q (.word .i32 0#64) (joined h p c a sc t r)
 
-def startOf (d : Decl) : String := "thread_start:" ++ d.name
 
 def ext (ds : List Decl) (fn : String) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
   (fn = "thread_join" ∧ joinRule args h Q) ∨
@@ -832,8 +831,6 @@ theorem must_join {ds ds' env jps h c Q} (hi : Inv h) (hr : ¬ NoRec h)
   rw [hq v h' q] at this; cases this
 /-! ## One chunk, whole parent: both start outcomes give the same value -/
 
-abbrev i64 : LNIRType := .scalar .i64
-abbrev i32 : LNIRType := .scalar .i32
 
 /-- Worker: reads its word and squares it. -/
 def sqBody : Code :=
