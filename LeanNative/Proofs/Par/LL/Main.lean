@@ -141,7 +141,7 @@ theorem threads_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN
     (h : threadsOk m ll f e W minN = true) (hn : Names ll f)
     {O : Oracle} (R : Runtime O) {gl : List (GlobalSym × BitVec 64)} {a : BitVec 64}
     (ha : gl.lookup (startName f) = some a) (T : Threads O R.Room rtNames ll gl (startName f) a)
-    (n : BitVec 64) {μ : ByteMem} (hm : WF μ) (hr : R.Room ((2 + T.cost) * W) μ) :
+    (n : BitVec 64) {μ : ByteMem} (hm : Heap μ) (hr : R.Room ((2 + T.cost) * W) μ) :
     ∃ μ', μ'.allocs = μ.allocs ∧ Keeps (fun _ => True) μ μ' ∧
       Gives ll O gl w64 f [.bits .i64 n] μ (.bits .i64 (value e n)) μ' := by
   have A := accepted h
@@ -176,8 +176,8 @@ theorem threads_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN
   · have P : Par ll f gl a n (BitVec.ofNat 64 W) (chunk e n W) := by
       refine ⟨hn.rt, A.start, A.spawn, A.join, A.create, A.wait, A.plain, ha, ?_⟩
       obtain ⟨_, g0, g, xs, h1, h2, h3⟩ := A.worker
-      intro O m k j hm hk hl h8 hs w0 w1 w2
-      exact worker_gives A.own h1 h2 h3 O gl hm hk hl h8 hs w0 w1 w2
+      intro O m k j hm hk h8 hs w0 w1 w2
+      exact worker_gives A.own h1 h2 h3 O gl hm hk h8 hs w0 w1 w2
     have H0 : Hp R T n (BitVec.ofNat 64 W) (chunk e n W) μ μ (blks [] ++ μ.allocs) [] [] (0 + (2 + T.cost) * W) :=
       ⟨hm, rfl, fun _ hk => hk, fun _ _ _ _ => rfl, fun _ hx => (by cases hx), fun _ hx => (by cases hx), T.none μ, by rw [Nat.zero_add]; exact hr⟩
     let s2 : ExecState := { s1 with prevBlock := some "entry" }

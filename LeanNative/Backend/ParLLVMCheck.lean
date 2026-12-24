@@ -44,7 +44,7 @@ def fnSyms (fn : LLVMFn) : List String := fn.blocks.flatMap fun b =>
 /-- Word code only: arithmetic without flags, comparisons, choices, and aligned loads of the three
     argument words. `ps` are the addresses made so far, each `args + 8`, `+ 16` or `+ 24`. -/
 def wordInstr (arg : String) (ps : List String) : LLVMInstr → Option (List String)
-  | .getelementptr r true (.int .i8) (.reg a) [(.i64, .constInt .i64 n)] 0 =>
+  | .getelementptr r false (.int .i8) (.reg a) [(.i64, .constInt .i64 n)] 0 =>
     if a = arg ∧ n.toNat ∈ [8, 16, 24] then some (r :: ps) else none
   | .load _ false (.int .i64) (.reg p) 8 0 => if p ∈ ps then some ps else none
   | .add _ fl .i64 _ _ | .sub _ fl .i64 _ _ | .mul _ fl .i64 _ _ => if fl == .none then some ps else none

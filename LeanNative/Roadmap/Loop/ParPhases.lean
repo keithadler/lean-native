@@ -43,10 +43,10 @@ theorem WF.same {m m' : ByteMem} (h : WF m) (e : m'.allocs = m.allocs) : WF m' :
   ⟨fun k hk => h.sane k (e ▸ hk), e ▸ h.apart⟩
 
 theorem _root_.ThreadRules.LL.Job.Works.move {M : LLVMModule} {gl : List (GlobalSym × BitVec 64)}
-    {g : GlobalSym} {J : Job} {m m' : ByteMem} (h : J.Works M gl g m) (hm : WF m)
+    {g : GlobalSym} {J : Job} {m m' : ByteMem} (h : J.Works M gl g m)
     (e : m'.allocs = m.allocs) (hr : ∀ a, J.reads a → m'.readByte a = m.readByte a) :
     J.Works M gl g m' :=
-  fun m1 h1 h2 h3 => h m1 h1 ((ThreadRules.LL.Job.Stays.same e).trans h2 fun k hk => (hm.sane k hk).1)
+  fun m1 h1 h2 h3 => h m1 h1 ((ThreadRules.LL.Job.Stays.same e).trans h2)
     fun a ha => (h3 a ha).trans (hr a ha)
 
 /-- The jobs `J 0, ..., J (W - 1)`, prepared in memory `m`, with the cells at `c`. -/
@@ -156,7 +156,7 @@ theorem _root_.LeanNative.Loop.Plan.cell (h : Plan M gl P W c J m) {m' : ByteMem
   obtain ⟨kc, rest, h1, h4, h2, h3⟩ := h.head
   have := ctl_cells P hk
   have hm := h.mod
-  exact ⟨h.wf.same e, by omega, kc, rest, e.trans h1, h4, by omega, by omega⟩
+  exact ⟨h.wf.same e, by omega, kc, by rw [e, h1]; exact List.mem_cons_self .., h4, by omega, by omega⟩
 
 /-- What a job reads is not changed by the threads. -/
 theorem _root_.LeanNative.Loop.Plan.reads (h : Plan M gl P W c J m) {m' : ByteMem}
@@ -204,7 +204,7 @@ theorem spawn_step (T : Threads A M gl (startName P.name) e) (he : gl.lookup (st
   have hL : ∀ x ∈ running J S 0 j, ∃ k, k < j ∧ x.2 = J k := fun x hx => by
     obtain ⟨k, _, h2, _, h4⟩ := mem_running hx; exact ⟨k, by omega, h4⟩
   have hdoes : (J j).Does M gl (startName P.name) st.mem :=
-    start_does (hF.names _ (.inl rfl)) hF.start (h.ret j hj) ((h.works j hj).move h.wf hI.same.1 fun a ha => h.reads hI.same hj ha)
+    start_does (hF.names _ (.inl rfl)) hF.start (h.ret j hj) ((h.works j hj).move hI.same.1 fun a ha => h.reads hI.same hj ha)
   have hin : (J j).Inside st.mem := (h.inside j hj).keep (.same hI.same.1)
   obtain ⟨u, m', h1, h2, h3, h4⟩ := spawn_ok T he (hF.names _ (.inr (.inl rfl))) hF.spawn hF.create_ext hF.plain
     (h.cell hI.same.1 hj) hI.live hdoes hin
@@ -362,7 +362,7 @@ theorem finish_step (T : Threads A M gl (startName P.name) e) (hF : Threaded M P
       fun s dst e1 e2 => g2 _ s dst e1 (e2.trans hI.gl)), next m' (J j).own ⟨g1.allocs, g1.other⟩
       (fun a ha => .inr (.inl ha)) (fun r hr => A.room_cells hr g1.allocs g0) ?_ g1.own⟩
     exact T.work (J := J j) (h.wf.same hI.same.1).heap hlive
-      (((h.works j hj).move h.wf hI.same.1 fun a ha => h.reads hI.same hj ha).runs) ((h.inside j hj).keep (.same hI.same.1))
+      (((h.works j hj).move hI.same.1 fun a ha => h.reads hI.same hj ha).runs) ((h.inside j hj).keep (.same hI.same.1))
       (fun x hx => by obtain ⟨k, g3, g4, g5⟩ := hL x hx; rw [g5]; exact h.apart j k hj g4 (by omega)) g1 g2
 
 /-- **All chunks run**, in threads or in the parent, and all are done. -/

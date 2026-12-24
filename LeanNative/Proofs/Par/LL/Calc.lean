@@ -212,44 +212,7 @@ theorem readByte_writeBytes_outside (m : ByteMem) (a : Nat) (bs : List MemByte) 
   unfold ByteMem.readByte
   rw [ByteMem.readAt_writeBytesAt_outside m a bs q h]
 
-theorem Apart.symm {k k' : AllocBlock} (h : Apart k k') : Apart k' k := Or.symm h
-
-theorem Apart.disj {k k' : AllocBlock} (h : Apart k k') : Disj k k' := by
-  unfold Apart Disj at *; omega
-
-theorem Apart.not_in {k k' : AllocBlock} (h : Apart k k') {a : Nat} (ha : In a k) : ¬ In a k' :=
-  h.disj.not_in ha
-
-theorem WF.heap {m : ByteMem} (h : WF m) : Heap m := ⟨h.sane, h.apart.imp Apart.disj⟩
-
-theorem WF.eq_of_in {m : ByteMem} (h : WF m) {k k' : AllocBlock} (hk : k ∈ m.allocs)
-    (hk' : k' ∈ m.allocs) {a : Nat} (ha : In a k) (ha' : In a k') : k = k' :=
-  h.heap.eq_of_in hk hk' ha ha'
-
-/-- No block ends where `k` starts. -/
-def Lone (m : ByteMem) (k : AllocBlock) : Prop := ∀ k' ∈ m.allocs, k'.base + k'.size ≠ k.base
-
-theorem WF.lone {m : ByteMem} (h : WF m) {k : AllocBlock} (hk : k ∈ m.allocs) : Lone m k := by
-  intro k' hk' e
-  have s := h.sane k hk
-  have hp := h.apart
-  generalize m.allocs = l at *
-  induction l with
-  | nil => cases hk
-  | cons x xs ih =>
-    rw [List.pairwise_cons] at hp
-    rcases List.mem_cons.mp hk with e1 | hk <;> rcases List.mem_cons.mp hk' with e' | hk'
-    · subst e1; subst e'; have := s.1; omega
-    · have := hp.1 _ hk'; subst e1; unfold Apart at this; omega
-    · have := hp.1 _ hk; subst e'; unfold Apart at this; omega
-    · exact ih hk hk' hp.2
-
-theorem WF.eq_of_base {m : ByteMem} (h : WF m) {k k' : AllocBlock} (hk : k ∈ m.allocs)
-    (hk' : k' ∈ m.allocs) (e : k.base = k'.base) : k = k' :=
-  have s := h.sane k hk
-  have s' := h.sane k' hk'
-  h.eq_of_in hk hk' (a := k.base) ⟨Nat.le_refl _, by have := s.1; omega⟩
-    ⟨by omega, by have := s'.1; omega⟩
+theorem Disj.symm {k k' : AllocBlock} (h : Disj k k') : Disj k' k := Or.symm h
 
 theorem base_toNat {k : AllocBlock} (h : Sane k) : (BitVec.ofNat 64 k.base).toNat = k.base := by
   have h1 := h.1; have h2 := h.2.2
@@ -285,18 +248,17 @@ theorem toInt_small {v : BitVec 64} (h : v.toNat < 2 ^ 63) : v.toInt = (v.toNat 
   rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
 
 theorem step_gepi (rc : RunCall) (st : ExecState) (d : RegName) {p o : Operand} {a v : BitVec 64}
-    (hp : evalOperand st p = .ptr a) (ho : evalOperand st o = .bits .i64 v) (hv : v.toNat < 2 ^ 63)
-    (hin : st.mem.inboundsInAlloc a.toNat ((a.toNat + v.toNat : Nat) : Int) = true) :
-    stepInstrBy rc st (.getelementptr d true (.int .i8) p [(.i64, o)]) =
+    (hp : evalOperand st p = .ptr a) (ho : evalOperand st o = .bits .i64 v) (hv : v.toNat < 2 ^ 63) :
+    stepInstrBy rc st (.getelementptr d false (.int .i8) p [(.i64, o)]) =
       .inr (bindReg st d (.ptr (BitVec.ofNat 64 (a.toNat + v.toNat)))) := by
   have hi : bvSigned .i64 v = (v.toNat : Int) := (bvSigned_eq .i64 v).trans (toInt_small hv)
   simp only [stepInstrBy, hp, gepResult, List.any_cons, List.any_nil, ho, isPoison,
     Bool.or_false, Bool.false_eq_true, ite_false, List.mapM_cons, List.mapM_nil, ↓reduceDIte,
     Option.pure_def, Option.bind_eq_bind, Option.bind_some, gepOffset, gepIndexSigned, hi,
-    LLVMType.byteSize, IntWidth.byteSize]
+    LLVMType.byteSize, IntWidth.byteSize, Bool.false_and]
   have e : (Int.ofNat a.toNat + Int.ofNat 1 * (v.toNat : Int)) = ((a.toNat + v.toNat : Nat) : Int) := by
     simp
-  rw [e, hin, ite_eq_right (by simp), ite_eq_right (by omega)]
+  rw [e, ite_eq_right (by omega)]
   rfl
 
 theorem ofNat_toNat {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
@@ -307,36 +269,15 @@ theorem Heap.lt {m : ByteMem} (h : Heap m) {p : Nat} (hp : Cell m p) : p + 8 ≤
   have := (h.sane k hk).2.2
   omega
 
-/-- An address inside the block of the base pointer: no poison. -/
-theorem step_at (rc : RunCall) {st : ExecState} {r obj : String} {c n : Nat} {k : AllocBlock}
-    (h : evalOperand st (.reg obj) = .ptr (BitVec.ofNat 64 c)) (hm : Heap st.mem)
-    (hk : k ∈ st.mem.allocs) (hl : Lone st.mem k) (h1 : k.base ≤ c) (h2 : c + n < k.base + k.size) (hn : n < 2 ^ 63) :
+/-- `at_` is plain address arithmetic: no premise about the memory. -/
+theorem step_at (rc : RunCall) {st : ExecState} {r obj : String} {c n : Nat}
+    (h : evalOperand st (.reg obj) = .ptr (BitVec.ofNat 64 c)) (hn : n < 2 ^ 63) :
     stepInstrBy rc st (at_ r obj n) = .inr (bindReg st r (.ptr (BitVec.ofNat 64 (c + n)))) := by
-  have h3 := (hm.sane k hk).2.2
   have hv : (BitVec.ofNat 64 n).toNat = n := ofNat_toNat (by omega)
-  have hin : st.mem.inboundsInAlloc c ((c + n : Nat) : Int) = true := by
-    unfold ByteMem.inboundsInAlloc
-    rw [ite_eq_right (by omega)]
-    cases e : st.mem.allocs.find? (fun b => b.base ≤ c && c ≤ b.base + b.size) with
-    | none =>
-      have := List.find?_eq_none.mp e k hk
-      simp at this; omega
-    | some k' =>
-      have hp := List.find?_some e
-      have hp : k'.base ≤ c ∧ c ≤ k'.base + k'.size := by simpa using hp
-      have hk' := List.mem_of_find?_eq_some e
-      have h0 := hl k' hk'
-      have : k' = k := by
-        by_cases hc : c < k'.base + k'.size
-        · exact hm.eq_of_in hk' hk (a := c) ⟨hp.1, hc⟩ ⟨h1, by omega⟩
-        · have := (hm.sane k' hk').1
-          exact hm.eq_of_in hk' hk (a := c - 1) ⟨by omega, by omega⟩ ⟨by omega, by omega⟩
-      subst this
-      simp; omega
   have := step_gepi rc st r h (o := .constInt .i64 (BitVec.ofNat 64 n)) (v := BitVec.ofNat 64 n) rfl
-    (by rw [hv]; exact hn) (by rw [hv, ofNat_toNat (by omega)]; exact hin)
-  rw [hv, ofNat_toNat (by omega)] at this
-  exact this
+    (by rw [hv]; exact hn)
+  refine this.trans ?_
+  rw [hv, BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.setWidth_eq, ← BitVec.ofNat_add]
 
 theorem load8 (rc : RunCall) {st : ExecState} (d : RegName) {o : Operand} {p : Nat}
     (hm : Heap st.mem) (hp : evalOperand st o = .ptr (BitVec.ofNat 64 p)) (h : p % 8 = 0)

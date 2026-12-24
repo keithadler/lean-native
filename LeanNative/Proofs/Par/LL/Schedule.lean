@@ -193,7 +193,7 @@ theorem Live.keep {m m' : ByteMem} {L : List (BitVec 64 × Job)} (h : Live M gl 
     Live M gl g m' L := by
   refine ⟨h.1, fun x hx => ?_⟩
   obtain ⟨h0, h1, h2, h3⟩ := h.2 x hx
-  exact ⟨hm', h1, h2.keep (hs x hx), h3.move h0 (hs x hx) fun a ha => hr x hx a (.inl ha)⟩
+  exact ⟨hm', h1, h2.keep (hs x hx), h3.move (hs x hx) fun a ha => hr x hx a (.inl ha)⟩
 
 /-- A step that writes nothing a running job touches. -/
 theorem Live.step {m m' : ByteMem} {L : List (BitVec 64 × Job)} {X : Nat → Prop} (h : Live M gl g m L)
@@ -242,7 +242,7 @@ noncomputable def threads (hR : ∀ {r : Nat} {m m' : ByteMem}, Room r m → m'.
       · rcases List.mem_append.mp hx with hx | hx
         · exact keepL.2 x hx
         · obtain rfl := List.mem_singleton.mp hx
-          refine ⟨hm.same h3.1, rfl, hi.keep (.same h3.1), hd.move hm (.same h3.1) fun a ha => ?_⟩
+          refine ⟨hm.same h3.1, rfl, hi.keep (.same h3.1), hd.move (.same h3.1) fun a ha => ?_⟩
           obtain ⟨k, hk, hin⟩ := hi.reads a ha
           exact h3.2 k hk a hin fun h => h4 a h ha
   join := by

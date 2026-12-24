@@ -120,6 +120,7 @@ def firstIn (n : String) (i : LLVMInstr) := onFn n fun x => { x with blocks := m
     try_ sqE (onFn "f__par_worker" fun x => { x with params := x.params.map fun p => { p with ty := w64 } }),
     try_ sqE (onFn "f__par_join" fun x => { x with blocks := x.blocks.take 2 }),
     try_ sqE (onBody "f__par_worker" (·.map fun | .mul r _ w a b => .mul r .nuw w a b | i => i)),
+    try_ sqE (onBody "f__par_worker" (·.map fun | .getelementptr r _ t a is k => .getelementptr r true t a is k | i => i)),
     try_ modE (onBody "f__par_worker" (·.map fun | .urem r w a _ => .urem r w a (.constInt .i64 0) | i => i)),
     try_ modE (onBody "f__seq" (·.map fun | .select r c t _ b => .select r c t (.constInt .i64 0) b | i => i)),
     try_ sqE (fun l => { l with externs := l.externs.map fun x => if x.name = "pthread_join" then { x with retTy := w64 } else x }),

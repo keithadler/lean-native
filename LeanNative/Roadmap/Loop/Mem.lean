@@ -181,13 +181,12 @@ theorem access_ok {m : ByteMem} (h : WF m) {k : AllocBlock} (hk : k ∈ m.allocs
 theorem toInt_small {v : BitVec 64} (h : v.toNat < 2 ^ 63) : v.toInt = (v.toNat : Int) := by
   rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
 
-theorem step_gep (rc : RunCall) (st : ExecState) (d : Nat) {p o : Operand} {a v : BitVec 64}
-    (hp : evalOperand st p = .ptr a) (ho : evalOperand st o = .bits .i64 v)
-    (hv : v.toNat < 2 ^ 63) :
-    stepInstrBy rc st (gep d p o) =
-      .inr (bindReg st (rn d) (.ptr (BitVec.ofNat 64 (a.toNat + v.toNat)))) := by
+theorem step_gepi (rc : RunCall) (st : ExecState) (d : RegName) {p o : Operand} {a v : BitVec 64}
+    (hp : evalOperand st p = .ptr a) (ho : evalOperand st o = .bits .i64 v) (hv : v.toNat < 2 ^ 63) :
+    stepInstrBy rc st (.getelementptr d false (.int .i8) p [(.i64, o)]) =
+      .inr (bindReg st d (.ptr (BitVec.ofNat 64 (a.toNat + v.toNat)))) := by
   have hi : bvSigned .i64 v = (v.toNat : Int) := (bvSigned_eq .i64 v).trans (toInt_small hv)
-  simp only [stepInstrBy, gep, hp, gepResult, List.any_cons, List.any_nil, ho, isPoison,
+  simp only [stepInstrBy, hp, gepResult, List.any_cons, List.any_nil, ho, isPoison,
     Bool.or_false, Bool.false_eq_true, ite_false, List.mapM_cons, List.mapM_nil, ↓reduceDIte,
     Option.pure_def, Option.bind_eq_bind, Option.bind_some, gepOffset, gepIndexSigned, hi,
     LLVMType.byteSize, IntWidth.byteSize, Bool.false_and]
@@ -195,6 +194,12 @@ theorem step_gep (rc : RunCall) (st : ExecState) (d : Nat) {p o : Operand} {a v 
     simp
   rw [e, ite_eq_right (by omega)]
   rfl
+
+theorem step_gep (rc : RunCall) (st : ExecState) (d : Nat) {p o : Operand} {a v : BitVec 64}
+    (hp : evalOperand st p = .ptr a) (ho : evalOperand st o = .bits .i64 v)
+    (hv : v.toNat < 2 ^ 63) :
+    stepInstrBy rc st (gep d p o) =
+      .inr (bindReg st (rn d) (.ptr (BitVec.ofNat 64 (a.toNat + v.toNat)))) := step_gepi rc st (rn d) hp ho hv
 
 theorem step_load (rc : RunCall) (st : ExecState) (d : Nat) (w : IntWidth) {p : Operand}
     {a : BitVec 64} (hp : evalOperand st p = .ptr a)

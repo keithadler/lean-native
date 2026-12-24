@@ -38,8 +38,11 @@ theorem top_filter (p : AllocBlock → Bool) (l : List AllocBlock) : top (l.filt
       omega
     · omega
 
-/-- The first aligned address that is not adjacent to a block. -/
-def newBase (m : ByteMem) : Nat := (top m.allocs / 8 + 2) * 8
+/-- The first aligned address above all blocks; not 0. The new block may touch the one below it. -/
+def newBase (m : ByteMem) : Nat := max 8 ((top m.allocs + 7) / 8 * 8)
+
+-- the new block starts where the older one ends
+#guard newBase { allocs := [⟨8, 24, 8, true⟩] } == 8 + 24
 
 /-! ## The oracle -/
 
@@ -78,14 +81,14 @@ noncomputable def runtime : Runtime (orc M gl g e refuse mix) where
     intro m r sz hm hr hz
     have hsz : sz.toNat = 16 ∨ sz.toNat = 24 := by rcases hz with rfl | rfl <;> simp
     let k : AllocBlock := { base := newBase m, size := 8 + sz.toNat, align := 8, writable := true }
-    have hb : top m.allocs + 8 < newBase m ∧ newBase m ≤ top m.allocs + 16 := by unfold newBase; omega
+    have hb : top m.allocs ≤ newBase m ∧ 0 < newBase m ∧ newBase m ≤ top m.allocs + 8 := by unfold newBase; omega
     have hs : k.size = 8 + sz.toNat := rfl
     have hkb : k.base = newBase m := rfl
     refine ⟨k, { m with allocs := k :: m.allocs }, ?_, ⟨by omega, by omega, by omega⟩, rfl, by rw [hkb]; unfold newBase; omega, by omega,
       fun k' hk' => ?_, rfl, fun _ _ _ _ _ => rfl, trivial, ?_⟩
     · simp only [orc, Schedule.sched, rt, String.reduceEq, ite_false, ite_true]; rfl
     · have := le_top hk'
-      unfold Apart; omega
+      unfold Disj; omega
     · show max (k.base + k.size) (top m.allocs) + 48 * r ≤ 2 ^ 64
       omega
   set := by
@@ -117,7 +120,7 @@ and however the others interleave, from every memory with `96 * W` bytes left ab
 theorem threads_ok_orc {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat}
     (h : threadsOk m ll f e W minN = true) (hn : Names ll f) (refuse : BitVec 64 → ByteMem → Bool)
     (mix : BitVec 64 → ByteMem → Nat → MemByte → MemByte) {gl : List (GlobalSym × BitVec 64)} {a : BitVec 64} (ha : gl.lookup (startName f) = some a)
-    (n : BitVec 64) {μ : ByteMem} (hm : WF μ) (hr : top μ.allocs + 48 * (2 * W) ≤ 2 ^ 64) :
+    (n : BitVec 64) {μ : ByteMem} (hm : Heap μ) (hr : top μ.allocs + 48 * (2 * W) ≤ 2 ^ 64) :
     ∃ μ', μ'.allocs = μ.allocs ∧ Keeps (fun _ => True) μ μ' ∧
       Gives ll (orc ll gl (startName f) a refuse mix) gl w64 f [.bits .i64 n] μ (.bits .i64 (value e n)) μ' :=
   threads_ok h hn (runtime ll gl (startName f) a refuse mix) ha (threads ll gl (startName f) a refuse mix) n hm hr

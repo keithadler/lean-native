@@ -16,23 +16,20 @@ open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 
 /-! ## Small facts on memory -/
 
-theorem WF.same {m m' : ByteMem} (h : WF m) (e : m'.allocs = m.allocs) : WF m' :=
-  ⟨by rw [e]; exact h.sane, by rw [e]; exact h.apart⟩
-
-theorem word_same {X : Nat → Prop} {m m' : ByteMem} (h : WF m) (s : SameBut X m m') {k : AllocBlock}
+theorem word_same {X : Nat → Prop} {m m' : ByteMem} (h : Heap m) (s : SameBut X m m') {k : AllocBlock}
     (hk : k ∈ m.allocs) {p : Nat} (h1 : k.base ≤ p) (h2 : p + 8 ≤ k.base + k.size)
     (hX : ∀ b, Word8 p b → ¬ X b) : word m' p = word m p :=
   word_congr (by have := (h.sane k hk).2.2; omega) fun a ha =>
     s.2 k hk a ⟨by have := ha.1; omega, by have := ha.2; omega⟩ (hX a ha)
 
-theorem filter_base {l1 l2 : List AllocBlock} {k : AllocBlock} (hp : (l1 ++ k :: l2).Pairwise Apart)
+theorem filter_base {l1 l2 : List AllocBlock} {k : AllocBlock} (hp : (l1 ++ k :: l2).Pairwise Disj)
     (hs : ∀ x ∈ l1 ++ k :: l2, Sane x) : (l1 ++ k :: l2).filter (fun x => x.base != k.base) = l1 ++ l2 := by
-  have ne : ∀ x, Sane x → (Apart x k ∨ Apart k x) → (x.base != k.base) = true := by
+  have ne : ∀ x, Sane x → (Disj x k ∨ Disj k x) → (x.base != k.base) = true := by
     intro x h1 h2
     have := h1.1
     have := (hs k (by simp)).1
     rw [bne_iff_ne]
-    unfold Apart at h2
+    unfold Disj at h2
     omega
   rw [List.pairwise_append, List.pairwise_cons] at hp
   obtain ⟨_, ⟨h2, _⟩, h3⟩ := hp
@@ -102,7 +99,7 @@ structure Par (ll : LLVMModule) (f : String) (gl : List (GlobalSym × BitVec 64)
   wait : ll.fns.find? (fun g => g.name == "pthread_join") = none
   plain : Plain ll (startName f)
   sym : gl.lookup (startName f) = some e
-  worker : ∀ (O : Oracle) {m : ByteMem} {k : AllocBlock} {j : Nat}, Heap m → k ∈ m.allocs → Lone m k → k.base % 8 = 0 → 32 ≤ k.size →
+  worker : ∀ (O : Oracle) {m : ByteMem} {k : AllocBlock} {j : Nat}, Heap m → k ∈ m.allocs → k.base % 8 = 0 → 32 ≤ k.size →
     word m (k.base + 8) = .bits .i64 n → word m (k.base + 16) = .bits .i64 w →
     word m (k.base + 24) = .bits .i64 (BitVec.ofNat 64 j) →
     Gives ll O gl w64 (workerName f) [.ptr (BitVec.ofNat 64 k.base)] m (.bits .i64 (g j)) m
@@ -127,7 +124,7 @@ structure Good (m : ByteMem) (x : Ch) : Prop where
 
 /-- The invariant. `l`: all blocks; `cs`: the chunks not yet collected; `lv`: those not yet joined. -/
 structure Hp (m : ByteMem) (l : List AllocBlock) (cs lv : List Ch) (r : Nat) : Prop where
-  wf : WF m
+  wf : Heap m
   allocs : m.allocs = l
   sub : ∀ k ∈ μ.allocs, k ∈ l
   old : ∀ k ∈ μ.allocs, ∀ b, In b k → m.readByte b = μ.readByte b
@@ -138,7 +135,7 @@ structure Hp (m : ByteMem) (l : List AllocBlock) (cs lv : List Ch) (r : Nat) : P
 
 variable {R T n w g μ}
 
-theorem Args.keep {m m' : ByteMem} {a : AllocBlock} {j : Nat} (h : Args n w m a j) (hm : WF m) (h1 : a ∈ m'.allocs)
+theorem Args.keep {m m' : ByteMem} {a : AllocBlock} {j : Nat} (h : Args n w m a j) (hm : Heap m) (h1 : a ∈ m'.allocs)
     (h2 : ∀ b, a.base + 8 ≤ b → b < a.base + 32 → m'.readByte b = m.readByte b) : Args n w m' a j := by
   have hs := (hm.sane a h.mem).2.2
   have := h.size
@@ -147,7 +144,7 @@ theorem Args.keep {m m' : ByteMem} {a : AllocBlock} {j : Nat} (h : Args n w m a 
     (word_congr (by omega) fun b hb => h2 b (by have := hb.1; omega) (by have := hb.2; omega)).trans h.w1,
     (word_congr (by omega) fun b hb => h2 b (by have := hb.1; omega) (by have := hb.2; omega)).trans h.w2⟩
 
-theorem Good.keep {m m' : ByteMem} {x : Ch} (h : Good R n w m x) (hm : WF m) (h1 : x.a ∈ m'.allocs) (h2 : x.c ∈ m'.allocs)
+theorem Good.keep {m m' : ByteMem} {x : Ch} (h : Good R n w m x) (hm : Heap m) (h1 : x.a ∈ m'.allocs) (h2 : x.c ∈ m'.allocs)
     (h3 : ∀ b, In b x.a → m'.readByte b = m.readByte b)
     (h4 : ∀ b, In b x.c → ¬ Word8 (x.c.base + 16) b → m'.readByte b = m.readByte b) : Good R n w m' x := by
   have a1 := h.args.size
@@ -162,10 +159,10 @@ theorem Good.keep {m m' : ByteMem} {x : Ch} (h : Good R n w m x) (hm : WF m) (h1
 
 /-- Running threads go on when a function of the runtime leaves the argument objects alone. -/
 theorem live_call {m m' : ByteMem} {lv : List Ch} {s : String} {args : List LLVMVal} {v : Option LLVMVal}
-    (hs : s ∈ rtNames) (ho : O s args m = some ⟨v, m'⟩) (h : T.Live m (jobs g lv)) (hm : WF m) (hm' : WF m')
+    (hs : s ∈ rtNames) (ho : O s args m = some ⟨v, m'⟩) (h : T.Live m (jobs g lv)) (hm : Heap m) (hm' : Heap m')
     (h1 : ∀ x ∈ lv, x.a ∈ m.allocs ∧ 32 ≤ x.a.size ∧ x.a ∈ m'.allocs ∧ ∀ b, In b x.a → m'.readByte b = m.readByte b) :
     T.Live m' (jobs g lv) := by
-  refine T.call hs ho h hm'.heap (fun y hy => ?_) (fun y hy b hb => ?_)
+  refine T.call hs ho h hm' (fun y hy => ?_) (fun y hy b hb => ?_)
   · obtain ⟨x, hx, rfl⟩ := mem_jobs hy
     obtain ⟨a1, a2, a3, _⟩ := h1 x hx
     have key : ∀ k ∈ m.allocs, ∀ b, In b k → (job g x).touches b → k = x.a := by
@@ -173,9 +170,7 @@ theorem live_call {m m' : ByteMem} {lv : List Ch} {s : String} {args : List LLVM
       · have hb' : x.a.base ≤ b ∧ b < x.a.base + 32 := hb'
         exact hm.eq_of_in hk a1 hb ⟨by omega, by omega⟩
       · exact hb'.elim
-    refine Job.Stays.of_mem (fun k hk ⟨b, hb, hb'⟩ => key k hk b hb hb' ▸ a3) fun k hk ht k' hk' e => ?_
-    have := key k hk k.base ⟨Nat.le_refl _, by have := (hm.sane k hk).1; omega⟩ ht
-    exact absurd (this ▸ e) (hm'.lone a3 k' hk')
+    exact Job.Stays.of_mem fun k hk ⟨b, hb, hb'⟩ => key k hk b hb hb' ▸ a3
   · obtain ⟨x, hx, rfl⟩ := mem_jobs hy
     obtain ⟨a1, a2, _, a4⟩ := h1 x hx
     rcases hb with hb | hb
@@ -185,7 +180,7 @@ theorem live_call {m m' : ByteMem} {lv : List Ch} {s : String} {args : List LLVM
 
 /-- A step that leaves the old blocks and those of the remaining chunks alone; nothing is said of threads. -/
 theorem Hp.rest {m m' : ByteMem} {l l' : List AllocBlock} {cs cs' lv : List Ch} {r r' : Nat} (h : Hp R T n w g μ m l cs lv r)
-    (hm : WF m') (ha : m'.allocs = l') (hc : ∀ x ∈ cs', x ∈ cs)
+    (hm : Heap m') (ha : m'.allocs = l') (hc : ∀ x ∈ cs', x ∈ cs)
     (hs : ∀ k ∈ blks cs' ++ μ.allocs, k ∈ l' ∧ ∀ b, In b k → m'.readByte b = m.readByte b) (hr : R.Room r' m') :
     Hp R T n w g μ m' l' cs' [] r' := by
   have hA : ∀ x ∈ cs', x.a ∈ l' ∧ ∀ b, In b x.a → m'.readByte b = m.readByte b :=
@@ -201,7 +196,7 @@ theorem Hp.rest {m m' : ByteMem} {l l' : List AllocBlock} {cs cs' lv : List Ch} 
 /-- Such a call of the runtime. -/
 theorem Hp.next {m m' : ByteMem} {l l' : List AllocBlock} {cs cs' lv : List Ch} {r r' : Nat} {s : String} {args : List LLVMVal}
     {v : Option LLVMVal} (h : Hp R T n w g μ m l cs lv r) (hn : s ∈ rtNames) (ho : O s args m = some ⟨v, m'⟩)
-    (hm : WF m') (ha : m'.allocs = l') (hc : ∀ x ∈ cs', x ∈ cs) (hl : ∀ x ∈ lv, x ∈ cs')
+    (hm : Heap m') (ha : m'.allocs = l') (hc : ∀ x ∈ cs', x ∈ cs) (hl : ∀ x ∈ lv, x ∈ cs')
     (hs : ∀ k ∈ blks cs' ++ μ.allocs, k ∈ l' ∧ ∀ b, In b k → m'.readByte b = m.readByte b) (hr : R.Room r' m') :
     Hp R T n w g μ m' l' cs' lv r' := by
   have h' := h.rest hm ha hc hs hr
