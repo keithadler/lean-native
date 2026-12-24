@@ -516,6 +516,34 @@ def dataflowCandidates (env : Lean.Environment) (pkgPfx : String) : List (String
     | some (.defnInfo ci) => some (LCNFIngest.mangleDeclName pkgPfx n, ci.value)
     | _ => none
 
+/-- Stock Lean compiled the program with the toolchain's passes and folders only: none was added by the
+    file or by a module it imports. -/
+def codegenIsToolchain (env : Lean.Environment) : Bool :=
+  let passes := Lean.Compiler.LCNF.passManagerExt
+  let folders := Lean.Compiler.LCNF.Simp.ConstantFold.folderExt
+  (passes.getState env).1.isEmpty && (folders.getState env).1.isEmpty &&
+    (List.range env.header.moduleNames.size).all fun i =>
+      (passes.getModuleEntries env i).isEmpty && (folders.getModuleEntries env i).isEmpty
+
+/-- A `@[csimp]` theorem replaces a constant of `e`, or a theorem of the file states such an equation
+    (`attribute [local csimp]` leaves no other trace). -/
+def csimpMayReplace (env : Lean.Environment) (e : Lean.Expr) : Bool :=
+  let used := e.getUsedConstants
+  let active := (Lean.Compiler.CSimp.ext.getState env).map
+  let imported := match env.getModuleIdx? env.mainModule with
+    | some i => (env.header.moduleData[i.toNat]?.map (·.constants.toList)).getD []
+    | none => []
+  used.any active.contains || (imported ++ env.constants.map₂.toList.map (·.2)).any fun c =>
+    match c.type.eq? with
+    | some (_, .const f _, .const _ _) => used.contains f
+    | _ => false
+
+/-- The candidates for which stock's code follows the definition. -/
+def stockCandidates (env : Lean.Environment) (pkgPfx : String) : List (String × Lean.Expr) :=
+  if codegenIsToolchain env then
+    (dataflowCandidates env pkgPfx).filter fun c => !csimpMayReplace env c.2
+  else []
+
 /-- Apply the checked square/add lowering to every candidate. A miss keeps the ingested body. -/
 def wireCheckedDataflowModule (m : LNIR0.Module) (candidates : List (String × Lean.Expr)) :
     LNIR0.Module × DataflowWireStats :=
@@ -635,7 +663,7 @@ private def ingestFromOleanRaw (label : String) (modName : Lean.Name) (mode : Ba
     let fixedC := if emitStockC then rewriteSelfInitInEmitC env modName pkg? directImports rawC else ""
     validationStarted.set true
     let (rawMod, initFallbacks) ← ingestValidatedForMode label mode strict mutate pkgPfx
-    let cands := if enableDataflow then dataflowCandidates env pkgPfx else []
+    let cands := if enableDataflow then stockCandidates env pkgPfx else []
     return (rawMod, initFallbacks, (directImports.map (·.module)).toList, fixedC, cands)
 
 /-- Resolve the `.olean` candidate and effective source path for `filePath` / `--from-olean <Mod>`:
@@ -705,7 +733,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
         let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
         let env ← Lean.getEnv
-        let cands := if enableDataflow then dataflowCandidates env "" else []
+        let cands := if enableDataflow then stockCandidates env "" else []
         let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
           enableDataflow cands
         return (closedMod, recp, cOut)

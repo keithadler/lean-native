@@ -36,3 +36,4 @@ import LeanNative.Tests.CliArgTests
 import LeanNative.Tests.ArtifactCacheAndFastpathTests
 import LeanNative.Tests.CountdownNoUnrollTests
 import LeanNative.Tests.ParCheckTests
+import LeanNative.Tests.StockCodegenTests

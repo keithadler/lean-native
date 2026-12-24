@@ -98,6 +98,7 @@ def pickRecognised : Pick := fun env m =>
     let some (.defnInfo ci) := env.find? n | none
     let f := LCNFIngest.mangleDeclName "" n
     let d ← m.decls.find? (·.name == f)
+    guard (!csimpMayReplace env ci.value)
     let (e, marked) ← ThreadRules.markPar d ci.value
     some (f, e, marked)
 
@@ -175,20 +176,21 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
     (W : Nat) (mutate : LNIR0.Module → LNIR0.Module) (pick : Pick := pickRecognised) :
     IO (Except String Built) := do
   let minN := minItems W
-  let (closed, recp, stockC, marked?, startup) ← withElaboratedFile srcPath `Main do
+  let (closed, recp, stockC, marked?, startup, toolchain) ← withElaboratedFile srcPath `Main do
     let cOut ← Lean.Compiler.LCNF.emitC `Main
     let (rawMod, fallbacks) ← ingestValidatedForMode srcPath mode true mutate
     let env ← Lean.getEnv
-    let marked? := pick env rawMod
+    let marked? := if codegenIsToolchain env then pick env rawMod else none
     let name? := marked?.map (·.1)
     let markedMod := { rawMod with decls := rawMod.decls.map fun d =>
       match marked? with
       | some (f, _, d') => if d.name == f then d' else d
       | none => d }
     -- the marked function is not offered to the sequential rewrite, which would replace the loop
-    let cands := (dataflowCandidates env "").filter fun c => some c.1 != name?
+    let cands := (stockCandidates env "").filter fun c => some c.1 != name?
     let (closed, recp) ← classifyFromIngested srcPath markedMod fallbacks mode arch ltoMode true cands (unmarked name?)
-    return (closed, recp, cOut, marked?, hasStartup env)
+    return (closed, recp, cOut, marked?, hasStartup env, codegenIsToolchain env)
+  if !toolchain then return .error "compiler_passes"
   let some (f, e, _) := marked? | return .error "recognition"
   if startup then return .error "startup"
   -- `stockC` is the text `buildExecutableFromClassified` strips below
