@@ -88,24 +88,4 @@ def longKernel : K :=
         set 3 (foldV 16 (v 3) (slide 2 (v 3))),set 3 (reducePair (v 3)),.lane 8 .i64 2 (v 3) 1])
       (.for_ 1 fullBytes (q 0) (c 1) tailByte))))
   { tailKernel with body := main }
-/-- UNPROVED experiment: from `big` bytes on, the first `h` bytes go one by one, so that the rest is aligned. -/
-def alignKernel (big h : Nat) : K :=
-  let load := fun j i => Stmt.vload 8 .i64 j (.inp 0) i
-  let small : Exp .i1 := .cmp .ult (q 0) (c big)
-  let first (k : Nat) : Q := .sel small (c k) (c (h+k))
-  let last : Q := .sel small (c 256) (.bin .sub (q 0) (.bin .urem (.bin .sub (q 0) (c (h+256))) (c longBlock)))
-  let full : Q := .bin .sub (q 0) (.bin .urem (.bin .sub (q 0) (first 0)) (c 256))
-  let init : V := .shuffle [0,8,8,8,8,8,8,8] (.splat (q 2)) (spl 0)
-  let main : Stmt :=
-      .seq (.set .i64 2 (c 0xffffffff)) (.seq (.for_ 1 (c 0) (first 0) (c 1) tailByte)
-      (.seq (block (((List.range 4).map fun i => load i (first (64*i))) ++ [set 0 (.bin .xor (v 0) init)]))
-      (.seq (.for_ 5 (first 256) last (c longBlock) longBody)
-      (.seq (.for_ 1 last full (c 256) (block (((List.range 4).map fun i => load (4+i) (at_ 1 (64*i))) ++
-        ((List.range 4).map fun i => set i (foldV 256 (v i) (v (4+i)))))))
-      (.seq (block [
-        set 2 (foldV 128 (v 0) (v 2)),set 3 (foldV 128 (v 1) (v 3)),
-        set 3 (foldV 64 (v 2) (v 3)),set 3 (foldV 32 (v 3) (slide 4 (v 3))),
-        set 3 (foldV 16 (v 3) (slide 2 (v 3))),set 3 (reducePair (v 3)),.lane 8 .i64 2 (v 3) 1])
-      (.for_ 1 full (q 0) (c 1) tailByte))))))
-  { tailKernel with body := main }
 end LeanNative.CrcFold
