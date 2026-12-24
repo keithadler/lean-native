@@ -198,8 +198,9 @@ def overridden? (env : Environment) (n : Name) : Option String :=
     | some (.axiomInfo _) => some s!"{n} is an axiom"
     | _ => none
 
-/-- Look at everything the code of `roots` can reach. The reason to refuse, if there is one. -/
-def checkCone (p : Program) (roots : List Expr) : CoreM (Option String) := do
+/-- Look at everything the code of `roots` can reach. The reason to refuse, if there is one. `quiet`: functions that
+may print, but not where the fast form runs; the caller has a proof of this. -/
+def checkCone (p : Program) (roots : List Expr) (quiet : List Name := []) : CoreM (Option String) := do
   let env ← getEnv
   let cache ← IO.mkRef {}
   let mut seen : NameSet := {}
@@ -222,7 +223,7 @@ def checkCone (p : Program) (roots : List Expr) : CoreM (Option String) := do
     | some (.defnInfo c) =>
       let used := c.value.getUsedConstants.toList
       if p.env.contains n && (env.getModuleIdxFor? n).isNone then
-        if let some d := used.find? isNoisy then return some s!"{n} uses {d}, which writes to the error stream"
+        if let some d := used.find? fun d => isNoisy d && !quiet.contains d then return some s!"{n} uses {d}, which writes to the error stream"
       todo := used ++ todo
     | some (.opaqueInfo c) => todo := c.value.getUsedConstants.toList ++ todo
     | _ => pure ()

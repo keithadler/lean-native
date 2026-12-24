@@ -1,37 +1,16 @@
 import LeanNative.Roadmap.Loop.WrapMatmul
 
 /-!
-# A natural number as first argument
+# Calls of `natIn` and `natOut`
 
-A Lean `Nat` below `2 ^ 63` is the pointer `2 * n + 1`; a larger one is an object, whose address is even.
-`natIn` takes the number apart: a small one goes, as a word, to the function `word`, a large one to the
-function `old`. `natOut` takes a word, makes the `Nat` again and calls `old`. Both take two more arguments,
-which are pointers, and pass them on.
+A call of `natIn` is the call of `word` or of `old`, a call of `natOut` is the call of `old`
+(`MatmulDesc.lean`).
 -/
 
 namespace LeanNative.Loop.E3
 open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst LeanNative.Loop
 open LeanNative.LoopABI (Ptr Object)
 open LeanNative.Loop.Walsh (slots)
-
-/-- `name n a b`: a small `n` is untagged for `word`; a large one goes to `old`. -/
-def natIn (name word old : String) : LLVMFn :=
-  { name, retTy := ptrTy, params := [⟨"n", ptrTy, []⟩, ⟨"a", ptrTy, []⟩, ⟨"b", ptrTy, []⟩]
-    blocks := [⟨"entry", [], [.ptrtoint "t" 0 (.reg "n") .i64, .and_ "bit" .i64 (.reg "t") (c64 1),
-        .icmp "tagged" .eq (.int .i64) (.reg "bit") (c64 1)], .condBr (.reg "tagged") "small" "big"⟩,
-      ⟨"small", [], [.lshr "v" false .i64 (.reg "t") (c64 1),
-        .call (some "r") ptrTy word [(.int .i64, .reg "v"), (ptrTy, .reg "a"), (ptrTy, .reg "b")]],
-        .ret (some (ptrTy, .reg "r"))⟩,
-      ⟨"big", [], [.call (some "s") ptrTy old [(ptrTy, .reg "n"), (ptrTy, .reg "a"), (ptrTy, .reg "b")]],
-        .ret (some (ptrTy, .reg "s"))⟩] }
-
-/-- `name v a b`: calls `old` with the `Nat` for the word `v`. -/
-def natOut (name old : String) : LLVMFn :=
-  { name, retTy := ptrTy, params := [⟨"v", .int .i64, []⟩, ⟨"a", ptrTy, []⟩, ⟨"b", ptrTy, []⟩]
-    blocks := [⟨"entry", [], [.shl "d" .none .i64 (.reg "v") (c64 1), .or_ "t" .i64 (.reg "d") (c64 1),
-      .inttoptr "n" .i64 (.reg "t") 0,
-      .call (some "s") ptrTy old [(ptrTy, .reg "n"), (ptrTy, .reg "a"), (ptrTy, .reg "b")]],
-      .ret (some (ptrTy, .reg "s"))⟩] }
 
 /-- A block that ends with a call and returns its value does what the call does. -/
 theorem tail_call {M : LLVMModule} {O : Oracle} {k f : Nat} {fn : LLVMFn} {st s s' : ExecState} {l : BlockLabel}

@@ -1,5 +1,5 @@
 import LeanNative.Driver.Wrapped
-/-! `lean --run Gate.lean <build dir> <sysroot> <file.lean> <walsh|queens> <function>`: the kernel gate alone, without
+/-! `lean --run Gate.lean <build dir> <sysroot> <file.lean> <walsh|queens|matmul> <function>`: the kernel gate alone, without
 the matcher. Prints ACCEPTED or REFUSED with the reason. -/
 open Lean LeanNative
 
@@ -15,7 +15,7 @@ unsafe def main (args : List String) : IO UInt32 := do
   if st.commandState.messages.hasErrors then
     for m in st.commandState.messages.toList do IO.println (← m.toString)
     IO.println "ELABORATION ERROR"; return 2
-  let some q := Wrapped.table[if kind == "walsh" then 0 else 1]? | return 2
+  let some q := Wrapped.table[if kind == "walsh" then 0 else if kind == "queens" then 1 else 2]? | return 2
   let f := f.toName
   let act : CoreM Unit := try
       Wrapped.certify build root q f (f.mangle "l_"); IO.println s!"ACCEPTED {f}"

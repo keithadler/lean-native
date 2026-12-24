@@ -4,10 +4,10 @@ import LeanNative.Backend.ExtAttrs
 open LeanNative LeanNative.Loop LeanNative.Backend.LLVMAst LeanNative.Backend.TargetIR
 
 def q : Wrapped.Proved := Wrapped.table.head (by decide)
-def d : Desc := q.desc "f" "old" true
+def d : Desc := walshDesc "f" "old" true
 def fn : LLVMFn := { wrap d with blocks := [⟨"entry", [], [], .ret (some (ptrTy, .reg "r0"))⟩] }
 def rest : LLVMModule := lowerModule q.kernel
-def why (M : LLVMModule) (g : LLVMFn := fn) : String := match Wrapped.wrapper? q g "old" true M with | .ok _ => "ok" | .error e => e
+def why (M : LLVMModule) (g : LLVMFn := fn) : String := match Wrapped.wrapper? q id g "old" true [false] M with | .ok _ => "ok" | .error e => e
 def called (g : String) : LLVMFn := { fn with name := g }
 def addFn (g : String) : LLVMModule := { rest with fns := called g :: rest.fns }
 
