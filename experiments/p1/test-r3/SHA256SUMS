@@ -1,0 +1,5 @@
+b817fd6832bb591958e9c6e31ee949770f73e5567c5385a117176f389dd48ad5  ./BASE-RUN.txt
+2d1c603dd2c114592338014dd4e7d8ea9cb9128c483327db03be39d84c934b1f  ./SELFTEST.txt
+d4531dc0c936e733dcc67991d1723e6ad5492fd55ce99fd0b9faa4e341669999  ./verification/INTERFACE.md
+aa82f6c6abc7963c56e6cec664d1859a08804907177636b211787acddab00351  ./verification/demo_par_sum_squares.py
+d0605424c601c790c5108d6e2f1ea652711fb81c073034ef6f26d1184e5b42fa  ./verification/selftest_par_sum_squares.py

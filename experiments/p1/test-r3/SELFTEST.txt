@@ -1,0 +1,58 @@
+A-oracle: PASS closed form equals brute force; chunks add up; contract constant matches
+B-correct-W2: PASS expected no finding, got no finding
+B-correct-W3: PASS expected no finding, got no finding
+B-correct-W4: PASS expected no finding, got no finding
+B-correct-W8: PASS expected no finding, got no finding
+B-correct-W16: PASS expected no finding, got no finding
+B-correct-O2: PASS expected no finding, got no finding
+B-correct-breakpoint: PASS expected no finding, got no finding
+B-correct-refused-0101: PASS expected no finding, got no finding
+B-correct-all-refused: PASS expected no finding, got no finding
+B-correct-refused-W16: PASS expected no finding, got no finding
+B-correct-perturbed: PASS expected no finding, got no finding
+B-correct-failed-join: PASS expected no finding, got no finding
+B-start-missing: PASS expected start-count, got start-count (3 starts of a routine in the executable, expected 4)
+B-chunk-run-twice: PASS expected duplicate-chunk, got duplicate-chunk (chunk indices started: [0, 1, 1, 3])
+B-wrong-chunk-value: PASS expected chunk-value, got chunk-value (chunk k=2 returned 27853623484417, oracle 27853623484416)
+B-join-left-out: PASS expected join-count, got join-count (accepted [0, 1, 2, 3], joined [0, 2, 3], unknown joins 0)
+B-one-after-another: PASS expected meeting-timeout, got meeting-timeout (workers were not all alive within 10s)
+B-no-threads-at-all: PASS expected start-count, got start-count (0 starts of a routine in the executable, expected 4)
+B-refused-chunk-dropped: PASS expected caller-chunk, got caller-chunk (caller ran [] (expected [1]), threads ran [0, 2, 3] (expected [0, 2, 3]))
+B-refused-chunk-dropped-total: PASS expected total, got total (printed '83565433856000', expected 93827139731456)
+B-caller-runs-chunk-twice: PASS expected caller-chunk, got caller-chunk (caller ran [1, 1] (expected [1]), threads ran [0, 2, 3] (expected [0, 2, 3]))
+B-results-ignored: PASS expected perturbation, got perturbation (printed '93827139731456', expected 11400808646462929941)
+B-join-failure-ignored: PASS expected no-abort, got no-abort (abort was not called from the executable (abort callers: []))
+B-below-minN-zero-starts: PASS 0 starts
+B-link-check-passes: PASS 
+B-link-check-fails: PASS l_sumSquares__seq is defined 0 times in the executable
+B-real-process-limit: PASS (limit, refused, finding): [(1, 4, 'ok'), (2, 3, 'ok'), (3, 2, 'ok'), (4, 1, 'ok'), (5, 0, 'ok'), (6, 0, 'ok'), (7, 0, 'ok'), (8, 0, 'ok'), (9, 0, 'ok'), (10, 0, 'ok'), (11, 0, 'ok')]
+C-rehearsal-1-values: PASS (stand-in) 39 uninstrumented runs gave the oracle value
+C-rehearsal-2-threads: PASS (stand-in) exactly W starts of the start routine, W joins, all threads alive together; receipts match
+C-rehearsal-3-chunk-words: PASS (stand-in) 99 chunk words equal the Python oracle
+C-rehearsal-4-perturbation: PASS (stand-in) 33 single-word changes each moved the total by exactly delta
+C-rehearsal-5-refused-starts: PASS (stand-in) 44 forced patterns; W=4 real refusals [1, 2, 3, 4]; W=16 real refusals [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+C-rehearsal-6-failed-join: PASS (stand-in) a failure of each of the 4 joins calls abort from the executable and prints nothing
+C-rehearsal-7-zero-starts: PASS (stand-in) no start in 9 cases, and the control saw 4
+C-rehearsal-8-disable: PASS (stand-in) 4 disabled compilers: right value, no start, named reason, nothing left
+C-rehearsal-9-cache-and-options: PASS (stand-in) cached build passes the same checks; W=2..16 accepted; 39 refused forms name the flag
+C-rehearsal-startup-action: PASS (stand-in) 2 start-up spellings: refused as `startup`, right value, zero starts; control saw 4
+C-rehearsal-one-candidate: PASS (stand-in) in both declaration orders only the first function is parallel, both values right
+C-run-receipt-schedule-marked-as-copied: PASS (stand-in) [('static', 'copied from the build receipt, not observed'), (None, 'copied from the build receipt, not observed')]
+C-missing-anchor-is-loud: PASS PATCH ANCHOR MISSING: need exactly one `def threadsOk` under LeanNative/**/*.lean, found 0
+D-leading-zero-accepted: PASS 9-cache-and-options failed: value '04' (rc=0
+D-combination-accepted-at-W1: PASS 9-cache-and-options failed: --lto=thin at W=1 (rc=0
+D-output-left-on-refusal: PASS 9-cache-and-options failed: left ['sq.lnir.ll']
+D-minN-wrong-for-W5: PASS 9-cache-and-options failed: build receipt W=5: dataflow_parallel=[{'decl': 'l_sumSquares', 'worker': 'l_sumSquares__par_worker', 'schedule
+D-minN-wrong-in-the-W5-binary: PASS 9-cache-and-options failed: W=5 n=262143: 5 thread starts
+D-variant-wrong-reason: PASS 7-zero-starts failed: dataflow_parallel_refused='lowerPar', expected 'recognition'
+D-refused-list-absent: PASS 7-zero-starts failed: dataflow_parallel=None, expected []
+D-startup-not-refused: PASS startup-action failed: initialize n=65536: 4 thread starts
+D-startup-wrong-reason: PASS startup-action failed: dataflow_parallel_refused='install', expected 'startup'
+D-both-functions-parallel: PASS one-candidate failed: only, found ['l_alphaSquares__par_join', 'l_alphaSquares__par_spawn', 'l_alphaSquares__par_start', 'l_alphaSqu
+D-second-function-parallel: PASS one-candidate failed: those of l_zetaSquares only, found ['l_alphaSquares__par_join', 'l_alphaSquares__par_spawn', 'l_alphaSquares__
+D-no-real-process-limit: PASS 5-refused-starts failed: cannot set the real process limit on this machine
+selftest (stand-ins only): PASS 53/53
+
+real	0m54.948s
+user	0m24.258s
+sys	0m9.703s
