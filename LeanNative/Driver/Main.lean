@@ -467,8 +467,8 @@ def runMain (args : List String) : IO UInt32 := do
         let (built, refused) ← match kernelWorkers, plan? with
           | none, _ => pure (false, parRefused)
           | some _, none => tryPar
-          | some W, some plan =>
-            Par.tryKernels W nativeMod recp stockC plan useRules arch optFlag outBin recPath start receipts
+          | some _, some plan =>
+            Par.tryKernels nativeMod recp stockC plan useRules arch optFlag outBin recPath start receipts
         if built then return none
         refusedRef.set refused
         let (preLL?, cacheStats) ←

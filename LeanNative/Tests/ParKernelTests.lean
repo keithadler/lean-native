@@ -20,12 +20,23 @@ def whole (d : Desc) (s : Threaded) (W : Nat) : LLVMModule :=
     fns := s.fns W ++ [wrap (d.staged s), old d] }
 
 def good (d : Desc) (s : Threaded) (W : Nat) (M : LLVMModule) : Bool :=
-  (Shape.staged d s W).placed s.whole M && soleThreads M s W
+  (Shape.staged d s W).placed s.whole M && soleThreads M [(s, W)]
 
 def stages : List (Desc × Threaded) :=
   [(d1, Divisor.divisorS), (d2, MaxSub.maxsubS), (d3, Hist.histS)]
 -- every stage of the table is here
 #guard (table.filterMap (·.parallel)).all fun p => stages.any (·.2.name == p.stage.name)
+
+/-- Two stages in one module: accepted together, refused if one of them is not named as a stage. -/
+def both : LLVMModule :=
+  let a := whole d1 Divisor.divisorS 2
+  let b := whole { d3 with name := "h", old := "h0" } Hist.histS 4
+  { a with externs := (a.externs ++ b.externs).eraseDupsBy (·.name == ·.name)
+           fns := a.fns ++ b.fns.map fun f => if f.name == "f0" then { f with name := "h0" } else f }
+#guard (Shape.staged d1 Divisor.divisorS 2).placed Divisor.divisorS.whole both &&
+  (Shape.staged { d3 with name := "h", old := "h0" } Hist.histS 4).placed Hist.histS.whole both
+#guard soleThreads both [(Divisor.divisorS, 2), (Hist.histS, 4)]
+#guard !soleThreads both [(Divisor.divisorS, 2)] && !soleThreads both [(Hist.histS, 4)]
 
 /-- One more function, with this body. -/
 def withFn (is : List LLVMInstr) (M : LLVMModule) : LLVMModule :=

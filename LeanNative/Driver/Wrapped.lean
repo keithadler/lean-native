@@ -204,14 +204,16 @@ def wrapper? (q : Proved) (fn : LLVMFn) (old : String) (owned : Bool) (bs : List
   unless d.fns.all ssaCheck do throw "ssaCheck"
   return d
 
-/-- Only the functions of the stage name the thread functions or each other; the others may name the stage and its
-sequential kernel. `Threads` speaks about the thread functions, `Threaded.placed` about the text of these functions. -/
-def soleThreads (M : LLVMModule) (s : Threaded) (W : Nat) : Bool :=
-  let mine := s.fns W
-  let hidden := ["pthread_create", "pthread_join"] ++ (mine.map (·.name)).filter fun n => n != s.name && n != s.whole.name
+/-- Only the functions of the stages name the thread functions, and only the functions of one stage name each other;
+the others may name a stage and its sequential kernel. `Threads` speaks about the thread functions,
+`Threaded.placed` about the text of these functions. -/
+def soleThreads (M : LLVMModule) (stages : List (Threaded × Nat)) : Bool :=
+  let quiet (mine : List LLVMFn) (hidden : List String) :=
+    M.fns.all (fun f => mine.contains f || (ThreadRules.fnSyms f).all (!hidden.contains ·)) &&
+    M.globals.all fun g => (g.init.toList.flatMap ThreadRules.opSyms).all (!hidden.contains ·)
   M.triple == LeanNative.IR.TargetArch.x86_64.triple && ThreadRules.threadExterns.all (M.externs.contains ·) &&
-  M.fns.all (fun f => mine.contains f || (ThreadRules.fnSyms f).all (!hidden.contains ·)) &&
-  M.globals.all fun g => (g.init.toList.flatMap ThreadRules.opSyms).all (!hidden.contains ·)
+  quiet (stages.flatMap fun (s, W) => s.fns W) ["pthread_create", "pthread_join"] &&
+  stages.all fun (s, W) => quiet (s.fns W) (((s.fns W).map (·.name)).filter fun n => n != s.name && n != s.whole.name)
 
 /-! ## The user's function -/
 

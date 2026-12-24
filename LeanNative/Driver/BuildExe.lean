@@ -769,7 +769,7 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
   let some out := (Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
     externs := ll.externs ++ added
     fns := kernels ++ wrappers ++ fns }).filter fun out =>
-      placed.all (fun (_, w, k) => w.placed k out) && threads.all fun (_, s, W) => Wrapped.soleThreads out s W
+      placed.all (fun (_, w, k) => w.placed k out) && (threads.isEmpty || Wrapped.soleThreads out (threads.map (·.2)))
     | do
       guard (!placed.isEmpty)
       let r ← emitPlan m arch (plans.filter (!Wrapped.isProved ·.2)) stockC

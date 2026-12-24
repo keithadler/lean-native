@@ -66,7 +66,7 @@ def kernelReceipts (mode : BackendMode) (arch : TargetArch) (ltoMode optFlag : S
   let _ ← ArtifactCache.emitStage4Receipt (← targetDigest) digest recp {} stage4Out
 
 /-- As `tryBuild`, for a program with plans of proved kernels. -/
-def tryKernels (W : Nat) (m : LNIR0.Module) (recp : BackendReceipt) (stockC : String)
+def tryKernels (m : LNIR0.Module) (recp : BackendReceipt) (stockC : String)
     (plans : List Algorithm.Plan) (useRules : Bool) (arch : TargetArch) (optFlag outBin recPath : String) (start : Nat)
     (receipts : BackendReceipt → IO Unit) : IO (Bool × Option String) := do
   match ← buildKernels m recp stockC plans useRules arch optFlag outBin with
