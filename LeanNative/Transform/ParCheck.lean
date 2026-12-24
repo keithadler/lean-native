@@ -157,6 +157,12 @@ def sitesOk (m : Module) (f : String) : Bool :=
     (d.body.callees ++ takenAddrs d.body).all fun c => !reserved c && !(madeNames f).contains c) &&
   (outsideNames m).all fun c => !reserved c && c != f && !(madeNames f).contains c
 
+/-- Rule 8 on the stock C text before stripping: a made name there is the program's own (`@[export]`, `@[extern]`,
+    an imported module, a Lean name with `_`), and stripping would remove its definition as if ours replaced it. -/
+def madeNamesFree (stockC f : String) : Bool :=
+  let words := cWords stockC
+  (madeNames f).all fun n => !words.contains n
+
 /-- The check of a finished module. -/
 def parOk (m : Module) (f : String) (e : Exp) (W minN : Nat) : Bool :=
   ownE e && decide (0 < W) && decide (W < 2 ^ 64) && decide (minN < 2 ^ 64) && namesOk m && sitesOk m f &&

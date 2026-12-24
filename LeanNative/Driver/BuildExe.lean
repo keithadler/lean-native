@@ -838,7 +838,7 @@ def extractModuleInitSym (stockC : String) : String :=
 def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendReceipt)
     (stockC outBin : String) (arch : TargetArch := TargetArch.hostDefault)
     (optFlag : String := "-O3") (ltoMode : String := "off")
-    (preEmittedLLVM? : Option String := none) (extraLinkArgs : Array String := #[])
+    (preEmittedLLVM? : Option String := none)
     (seeLinkInputs : Array String → IO Unit := fun _ => pure ()) :
     IO (LNIR0.Module × String × BackendReceipt) := do
   if ltoMode != "off" && ltoMode != "thin" then
@@ -994,7 +994,7 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
     seeLinkInputs linkInputs
     let linkArgs : Array String :=
       #[optFlag] ++ ltoFlags ++ linkInputs ++
-      #[s!"-L{libLeanDir}", s!"-Wl,-rpath,{libLeanDir}", "-lleanshared", "-lm", "-lpthread", "-ldl", "-o", outBin] ++ extraLinkArgs
+      #[s!"-L{libLeanDir}", s!"-Wl,-rpath,{libLeanDir}", "-lleanshared", "-lm", "-lpthread", "-ldl", "-o", outBin]
     let _ ← runCheckedCmd clangBin linkArgs
     return (nativeMod, llOutPath, receipt)
   finally

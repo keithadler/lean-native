@@ -190,6 +190,8 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
     return (closed, recp, cOut, marked?, hasStartup env)
   let some (f, e, _) := marked? | return .error "recognition"
   if startup then return .error "startup"
+  -- `stockC` is the text `buildExecutableFromClassified` strips below
+  if !ThreadRules.madeNamesFree stockC f then return .error "install"
   let some m := ThreadRules.installPar closed f e W minN | return .error (installRefusal closed f e W minN)
   -- Cached and fresh assembly must be the same module; entries are written only after the link check.
   -- A caller of a thread operation has no entry: its LLVM text does not parse before the calls are redirected.
@@ -207,14 +209,11 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
   let name := out.fileName.getD "a.out"
   let stage := System.FilePath.mk s!"{outBin}.stage-{← IO.monoNanosNow}"
   IO.FS.createDirAll stage
-  -- The link check accepts lld as well. bfd is preferred where present: lld puts the GLIBC version of an import
-  -- only in the dynamic symbol table, and a tool that reads plain `nm`, the r3 acceptance test, needs bfd.
-  let bfd := if ← System.FilePath.pathExists "/usr/bin/ld.bfd" then #["--ld-path=/usr/bin/ld.bfd"] else #[]
   let inputs ← IO.mkRef (#[] : Array Input)
   try
     let staged := (stage / name).toString
     try
-      let _ ← buildExecutableFromClassified m recp stockC staged arch optFlag ltoMode (some text) bfd
+      let _ ← buildExecutableFromClassified m recp stockC staged arch optFlag ltoMode (some text)
         fun paths => do inputs.set (← inputSymbols paths)
     catch ex =>
       IO.eprintln s!"{ex}"

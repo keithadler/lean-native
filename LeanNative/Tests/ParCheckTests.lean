@@ -67,6 +67,21 @@ def shimNamed : Decl :=
 #guard !(installPar { before with decls := before.decls ++ [shimNamed] } "f" sqE 4 65536).isSome
 #guard !(lowerPar { after 4 65536 with decls := (after 4 65536).decls ++ [shimNamed] } "f" sqE 4 65536).isSome
 
+/-! ## Made names in the program's own C text and objects -/
+
+#guard madeNamesFree "uint64_t l_f(uint64_t); uint64_t l_f___boxed(uint64_t); int l_f__seq2; int xl_f__seq;" "l_f"
+#guard (madeNames "l_f").all fun n =>
+  [s!"LEAN_EXPORT uint64_t {n}(uint64_t x)\{", s!"uint64_t {n}(uint64_t);", s!"  x_1 = {n}(x_2);", s!"&{n}"].all
+    fun c => !madeNamesFree c "l_f"
+
+/-- `objectsOk` with `lnir.o` as it should be and one more object. -/
+def linked (other : List (String × String)) : Bool :=
+  let ours := ("l_f" :: madeNames "l_f").map (("T", ·)) ++ LeanNative.Driver.Par.libcNames.map (("U", ·))
+  LeanNative.Driver.Par.objectsOk #[("d/lnir.o", some ours), ("d/imported.o", some other)] "l_f"
+
+#guard linked [("T", "l_other"), ("U", "l_f__seq")]
+#guard (madeNames "l_f").all fun n => !linked [("T", n)] && !linked [("W", n)]
+
 /-! ## `threadsOk` -/
 
 def llOf (e : Exp) : Option (Module × LLVMModule) := do
