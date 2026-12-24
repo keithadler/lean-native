@@ -10,7 +10,12 @@ The candidates come in blocks of 64. Let `d₀` be the first candidate of a bloc
   `m * d⁻¹ mod 2 ^ 32 ≤ l`,
 
 because the left side is `m / d ≤ m / d₀`. So a block without such a candidate has no divisor. The other
-blocks, and those with `l ≥ 2 ^ 32`, take the exact 64-bit steps of `divisorK`.
+blocks take the exact 64-bit steps of `divisorK`.
+
+Other candidates pass with a probability of about `l / 2 ^ 32`. If `l` is large most blocks have one, and the sieve
+would only add to the exact steps. So a block is sieved only if `m / 2 ^ sieveShift < d₀`, which gives
+`l < 2 ^ sieveShift`. For `m ≥ 2 ^ (2 * sieveShift)` this is no block at all, and the loop runs without blocks, as in
+`divisorK`. The proof needs `sieveShift ≤ 32`; the value is a matter of speed (`experiments/sieve`).
 
 The name of the program is that of `divisorK`: the two never stand in one module.
 
@@ -39,21 +44,34 @@ def sieveStep : Stmt :=
   block (set32 20 (v32 26 + trunc (v64 14) + trunc (v64 14)) :: (inverse32 ++
     [set32 25 (.bin .or_ (v32 25) (.sel (.cmp .ule (v32 23 * v32 21) (v32 24)) (c32 1) (c32 0)))]))
 
-/-- The limit of the block. Variable 25 starts with 1: without the sieve the block needs the exact steps. -/
+def sieveShift : Nat := 26
+
+/-- The first candidate of the block. -/
+def first : Exp .i64 := v64 13 + v64 13 + c64 1
+
+/-- The limit of the block. -/
 def limit : Stmt :=
-  block [set 15 (.bin .udiv (v64 1) (v64 13 + v64 13 + c64 1)),
-    set32 24 (trunc (v64 15)), set32 25 (c32 1), set32 26 (trunc (v64 13 + v64 13 + c64 1))]
+  block [set 15 (.bin .udiv (v64 1) first),
+    set32 24 (trunc (v64 15)), set32 25 (c32 0), set32 26 (trunc first)]
 
 def sieveLoop : Stmt := .for_ 14 (c64 0) (c64 64) (c64 1) sieveStep
 
-def sieve : Stmt := .ite (.cmp .ult (v64 15) (c64 (2 ^ 32))) (block [set32 25 (c32 0), sieveLoop]) .skip
+/-- Without the sieve the block needs the exact steps. -/
+def sieve : Stmt :=
+  .ite (.cmp .ult (lshr (v64 1) sieveShift) first) (block [limit, sieveLoop]) (set32 25 (c32 1))
 
 /-- The end of the block. -/
 def blockEnd : Exp .i64 := .sel (.cmp .ult (v64 13 + c64 64) (v64 12)) (v64 13 + c64 64) (v64 12)
 
 def exactSteps : Stmt := .for_ 11 (v64 13) blockEnd (c64 1) pairStep
 
-def blockStep : Stmt := block [limit, sieve, .ite (.cmp .eq (v32 25) (c32 0)) .skip exactSteps]
+def blockStep : Stmt := block [sieve, .ite (.cmp .eq (v32 25) (c32 0)) .skip exactSteps]
+
+def blocks : Stmt := .for_ 13 (c64 0) (v64 12) (c64 64) blockStep
+
+/-- All candidates. -/
+def candidates : Stmt :=
+  .ite (.cmp .ult (v64 1) (c64 (2 ^ (2 * sieveShift)))) blocks (.for_ 11 (c64 0) (v64 12) (c64 1) pairStep)
 
 def sieveK : K where
   name := "k1_divisor_sum"
@@ -64,7 +82,7 @@ def sieveK : K where
     set 3 (c64 0), set 4 (c64 (2 ^ 31)),
     .for_ 9 (c64 0) (c64 32) (c64 1) rootStep,
     set 12 (lshr (v64 3 + c64 1) 1), set32 23 (trunc (v64 1)),
-    .for_ 13 (c64 0) (v64 12) (c64 64) blockStep]
+    candidates]
   out := .word .i64 (v64 5 * (v64 2 + v64 2 - c64 1))
 
 end LeanNative.Loop.Divisor

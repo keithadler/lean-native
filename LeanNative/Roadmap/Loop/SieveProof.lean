@@ -85,7 +85,7 @@ theorem limit_exec (inp : Nat → ByteArray) (s : St) {M a : Nat}
     let t := limit.exec inp s
     t.ok = s.ok ∧ (t.vars.get (.i64, 15)).toNat = M / (2 * a + 1) ∧
       (t.vars.get (.int .i32, 24)).toNat = M / (2 * a + 1) % 2 ^ 32 ∧
-      t.vars.get (.int .i32, 25) = 1#32 ∧
+      t.vars.get (.int .i32, 25) = 0#32 ∧
       t.vars.get (.int .i32, 26) = BitVec.ofNat 32 (2 * a + 1) := by
   obtain ⟨g, ok, _⟩ := exec_straight inp limit (by decide) s
   dsimp only
@@ -107,36 +107,42 @@ theorem limit_exec (inp : Nat → ByteArray) (s : St) {M a : Nat}
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_setWidth, hd, BitVec.toNat_ofNat]
 
+theorem first_eval {e : Env} {a : Nat} (h13 : EvN e (v64 13) a) (ha : 2 * a + 1 < 2 ^ 64) :
+    EvN e first (2 * a + 1) := by
+  have := (h13.add h13 (by omega)).add (.lit 1 (by omega)) (by omega)
+  rwa [show 2 * a + 1 = a + a + 1 by omega]
+
+/-- The test before the sieve bounds the limit. -/
+theorem below {M d k : Nat} (hk : k ≤ 32) (h : M / 2 ^ k < d) : M / d < 2 ^ 32 := by
+  have h1 : M < d * 2 ^ k := (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos k)).1 h
+  exact Nat.lt_of_lt_of_le (Nat.div_lt_of_lt_mul h1) (Nat.pow_le_pow_right (by omega) hk)
+
 /-- **The sieve of a block.** If variable 25 is 0 after it, the block has no divisor. -/
 theorem sieve_ok {inp : Nat → ByteArray} {s : St} {M a : Nat} (ok : s.ok = true)
     (h1 : (s.vars.get (.i64, 1)).toNat = M) (h13 : (s.vars.get (.i64, 13)).toNat = a)
     (h23 : s.vars.get (.int .i32, 23) = BitVec.ofNat 32 M) (ha : 2 * a + 1 < 2 ^ 64) :
-    let t := sieve.exec inp (limit.exec inp s)
+    let t := sieve.exec inp s
     t.ok = true ∧
       (t.vars.get (.int .i32, 25) = 0#32 → ∀ j, j < 64 → ¬ 2 * (a + j) + 1 ∣ M) := by
-  obtain ⟨ok1, l15, l24, l25, l26⟩ := limit_exec inp s h1 h13 ha
+  obtain ⟨ok1, -, l24, -, l26⟩ := limit_exec inp s h1 h13 ha
   have l23 := (exec_vars inp limit (v := (.int .i32, 23)) (by decide) s).trans h23
+  have hc : truth ((Exp.cmp .ult (lshr (v64 1) sieveShift) first).eval s.vars) =
+      decide (M / 2 ^ sieveShift < 2 * a + 1) :=
+    EvN.ult ((EvN.var h1).lshr (by decide)) (first_eval (.var h13) ha)
   dsimp only
-  generalize limit.exec inp s = u at *
-  have hc : truth ((Exp.cmp .ult (v64 15) (c64 (2 ^ 32))).eval u.vars) =
-      decide (M / (2 * a + 1) < 2 ^ 32) := EvN.ult (EvN.var l15) (.lit _ (by omega))
   unfold sieve
   rw [exec_ite hc]
-  by_cases h : M / (2 * a + 1) < 2 ^ 32
+  by_cases h : M / 2 ^ sieveShift < 2 * a + 1
   · rw [ite_eq_left h]
-    show (sieveLoop.exec inp ((set32 25 (c32 0)).exec inp u)).ok = true ∧ _
-    have keep : ∀ i, i ≠ 25 → ((set32 25 (c32 0)).exec inp u).vars.get (.int .i32, i) =
-        u.vars.get (.int .i32, i) := fun i hi => setVar_ne u _ (by simp [hi])
-    rw [Nat.mod_eq_of_lt h] at l24
-    obtain ⟨r1, r2⟩ := sieveLoop_ok (inp := inp) (s := (set32 25 (c32 0)).exec inp u) (M := M)
-      (a := a) (ok1.trans ok) ((keep 23 (by decide)).trans l23) ((keep 26 (by decide)).trans l26)
-      ((congrArg _ (keep 24 (by decide))).trans l24)
+    show (sieveLoop.exec inp (limit.exec inp s)).ok = true ∧ _
+    rw [Nat.mod_eq_of_lt (below (by decide) h)] at l24
+    obtain ⟨r1, r2⟩ := sieveLoop_ok (inp := inp) (s := limit.exec inp s) (M := M) (a := a)
+      (ok1.trans ok) l23 l26 l24
     exact ⟨r1, fun h0 j hj hd => r2 h0 j hj (passes_block (by omega) (by omega) (by omega) hd)⟩
   · rw [ite_eq_right h]
-    refine ⟨ok1.trans ok, fun h0 => ?_⟩
-    have h0 : u.vars.get (.int .i32, 25) = 0#32 := h0
-    rw [l25] at h0
-    exact absurd h0 (by decide : ¬ (1#32 : BitVec 32) = 0#32)
+    refine ⟨ok, fun h0 => ?_⟩
+    have h1 : ((set32 25 (c32 1)).exec inp s).vars.get (.int .i32, 25) = 1#32 := Env.get_set_same ..
+    exact absurd (h1.symm.trans h0) (by decide : ¬ (1#32 : BitVec 32) = 0#32)
 
 /-! ## The exact steps of one block -/
 
@@ -177,14 +183,13 @@ theorem blockStep_ok {inp : Nat → ByteArray} {s : St} {M a B r : Nat} (ok : s.
     (blockStep.exec inp s).ok = true ∧ (blockStep.exec inp s).vars.get (.i64, 5) =
       BitVec.ofNat 64 (part M (2 * if a + 64 < B then a + 64 else B)) := by
   obtain ⟨ok1, none⟩ := sieve_ok (inp := inp) ok h1 h13 h23 (by omega)
-  have k : ∀ i, i ∈ [1, 5, 12, 13] → (sieve.exec inp (limit.exec inp s)).vars.get (.i64, i) =
-      s.vars.get (.i64, i) := fun i hi =>
-    (exec_vars inp sieve (by revert i; decide) _).trans (exec_vars inp limit (by revert i; decide) s)
+  have k : ∀ i, i ∈ [1, 5, 12, 13] → (sieve.exec inp s).vars.get (.i64, i) =
+      s.vars.get (.i64, i) := fun i hi => exec_vars inp sieve (by revert i; decide) s
   show ((Stmt.ite (.cmp .eq (v32 25) (c32 0)) .skip exactSteps).exec inp
-    (sieve.exec inp (limit.exec inp s))).ok = true ∧ ((Stmt.ite (.cmp .eq (v32 25) (c32 0)) .skip
-      exactSteps).exec inp (sieve.exec inp (limit.exec inp s))).vars.get (.i64, 5) = _
+    (sieve.exec inp s)).ok = true ∧ ((Stmt.ite (.cmp .eq (v32 25) (c32 0)) .skip
+      exactSteps).exec inp (sieve.exec inp s)).vars.get (.i64, 5) = _
   dsimp only at ok1 none
-  generalize sieve.exec inp (limit.exec inp s) = t at *
+  generalize sieve.exec inp s = t at *
   have hc : truth ((Exp.cmp .eq (v32 25) (c32 0)).eval t.vars) =
       decide ((show BitVec 32 from t.vars.get (.int .i32, 25)) = 0#32) := truth_ofBool _
   have t5 := (k 5 (by decide)).trans h5
@@ -205,8 +210,6 @@ theorem blockStep_ok {inp : Nat → ByteArray} {s : St} {M a B r : Nat} (ok : s.
     have e64 := e13.add (.lit 64 (by omega)) (by omega)
     exact steps_ok ok1 ((congrArg _ (k 1 (by decide))).trans h1) hodd e13
       (EvN.sel (EvN.ult e64 e12) e64 e12) (by split <;> omega) (by split <;> omega) hr hrr t5
-
-def blocks : Stmt := .for_ 13 (c64 0) (v64 12) (c64 64) blockStep
 
 /-- **Lemma 3.** `pairs_ok` for the loop in blocks. `B` is the number of odd candidates up to the root `r`. -/
 theorem blocks_ok {inp : Nat → ByteArray} {s : St} {M r : Nat} (ok : s.ok = true)
@@ -240,9 +243,31 @@ theorem blocks_ok {inp : Nat → ByteArray} {s : St} {M r : Nat} (ok : s.ok = tr
       ((A.vars _ (by simp) (by decide)).trans h23) hk (by omega) hr hlo P
     rwa [show 64 * (k + 1) = k * 64 + 64 by omega]
 
+/-- `blocks_ok` with the choice of the loop. -/
+theorem candidates_ok {inp : Nat → ByteArray} {s : St} {M r : Nat} (ok : s.ok = true)
+    (hm : (s.vars.get (.i64, 1)).toNat = M) (hodd : M = 0 ∨ M % 2 = 1)
+    (h12 : (s.vars.get (.i64, 12)).toNat = (r + 1) / 2)
+    (h23 : s.vars.get (.int .i32, 23) = BitVec.ofNat 32 M) (h5 : s.vars.get (.i64, 5) = 0#64)
+    (hr : r < 2 ^ 32) (hlo : r * r ≤ M) (hhi : M < (r + 1) * (r + 1)) :
+    (candidates.exec inp s).ok = true ∧
+      (candidates.exec inp s).vars.get (.i64, 5) = BitVec.ofNat 64 (sigma M) := by
+  have hc : truth ((Exp.cmp .ult (v64 1) (c64 (2 ^ (2 * sieveShift)))).eval s.vars) =
+      decide (M < 2 ^ (2 * sieveShift)) := EvN.ult (.var hm) (.lit _ (by decide))
+  unfold candidates
+  rw [exec_ite hc]
+  by_cases h : M < 2 ^ (2 * sieveShift)
+  · rw [ite_eq_left h]
+    exact blocks_ok ok hm hodd h12 h23 h5 hr hlo hhi
+  · rw [ite_eq_right h]
+    have h0 : 0 < M := Nat.lt_of_lt_of_le (Nat.two_pow_pos _) (Nat.le_of_not_lt h)
+    obtain ⟨r1, r2⟩ := steps_ok (inp := inp) (a := 0) (r := r) ok hm (by omega) (.lit 0 (by omega)) (.var h12)
+      (by omega) (by omega) hr hlo (by rw [h5, Nat.mul_zero, part_zero h0])
+    refine ⟨r1, r2.trans ?_⟩
+    rw [part_all (Nat.lt_of_lt_of_le hhi (Nat.mul_le_mul (by omega) (by omega)))]
+
 /-! ## The program -/
 
-/-- Between the root and the blocks. -/
+/-- Between the root and the candidates. -/
 def middle : Stmt := block [set 12 (lshr (v64 3 + c64 1) 1), set32 23 (trunc (v64 1))]
 
 theorem middle_ok (inp : Nat → ByteArray) (s : St) {M r : Nat} (h1 : (s.vars.get (.i64, 1)).toNat = M)
@@ -269,7 +294,7 @@ theorem middle_ok (inp : Nat → ByteArray) (s : St) {M r : Nat} (h1 : (s.vars.g
 
 theorem sieve_body_ok (inp : Nat → ByteArray) (s : St) {n : BitVec 64} (ok : s.ok = true)
     (h0 : s.vars.get (.i64, 0) = n) (h5 : s.vars.get (.i64, 5) = 0#64) :
-    let t := blocks.exec inp (middle.exec inp (L1.exec inp (head.exec inp s)))
+    let t := candidates.exec inp (middle.exec inp (L1.exec inp (head.exec inp s)))
     t.ok = true ∧ (v64 5 * (v64 2 + v64 2 - c64 1)).eval t.vars =
       BitVec.ofNat 64 (sigma n.toNat) := by
   obtain ⟨M, m1, m2, m3⟩ := split_ok n
@@ -287,23 +312,23 @@ theorem sieve_body_ok (inp : Nat → ByteArray) (s : St) {n : BitVec 64} (ok : s
   have k2 : ∀ i, i ∈ [1, 2, 5] → (middle.exec inp s2).vars.get (.i64, i) = s2.vars.get (.i64, i) :=
     fun i hi => exec_vars inp middle (by revert i; decide) s2
   generalize middle.exec inp s2 = s3 at *
-  obtain ⟨ok4, r5⟩ := blocks_ok (inp := inp) (s := s3) (ok3.trans ok2)
+  obtain ⟨ok4, r5⟩ := candidates_ok (inp := inp) (s := s3) (ok3.trans ok2)
     ((congrArg _ (k2 1 (by decide))).trans g1) m2 g12 g23
     ((k2 5 (by decide)).trans ((k1 5 (by decide)).trans f5)) r2 r3 r4
-  have k3 : (blocks.exec inp s3).vars.get (.i64, 2) = n &&& (0#64 - n) :=
-    (exec_vars inp blocks (by decide) s3).trans
+  have k3 : (candidates.exec inp s3).vars.get (.i64, 2) = n &&& (0#64 - n) :=
+    (exec_vars inp candidates (by decide) s3).trans
       ((k2 2 (by decide)).trans ((k1 2 (by decide)).trans f2))
   dsimp only
-  generalize blocks.exec inp s3 = s4 at *
+  generalize candidates.exec inp s3 = s4 at *
   refine ⟨ok4, Eq.trans ?_ m3⟩
   show (show BitVec 64 from s4.vars.get (.i64, 5)) * ((show BitVec 64 from s4.vars.get (.i64, 2)) +
     (show BitVec 64 from s4.vars.get (.i64, 2)) - 1#64) = _
   rw [k3, r5]
 
 theorem sieve_body_exec (inp : Nat → ByteArray) (s : St) : sieveK.body.exec inp s =
-    blocks.exec inp (middle.exec inp (L1.exec inp (head.exec inp s))) := rfl
+    candidates.exec inp (middle.exec inp (L1.exec inp (head.exec inp s))) := rfl
 
-theorem sieve_run_eq (xs : List Arg) : sieveK.run xs = blocks.exec (inputBuf xs) (middle.exec (inputBuf xs)
+theorem sieve_run_eq (xs : List Arg) : sieveK.run xs = candidates.exec (inputBuf xs) (middle.exec (inputBuf xs)
     (L1.exec (inputBuf xs) (head.exec (inputBuf xs) (sieveK.start xs)))) :=
   sieve_body_exec (inputBuf xs) (sieveK.start xs)
 
