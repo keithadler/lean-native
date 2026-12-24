@@ -1,4 +1,5 @@
 import LeanNative.Roadmap.Loop.WrapProof
+import LeanNative.Roadmap.Loop.WrapCap
 
 /-! # The wrapper is correct if the guard holds -/
 
@@ -125,6 +126,7 @@ def Desc.Kernel (d : Desc) (A : Allocator) (M : LLVMModule) (gl : List (GlobalSy
     (xs : List Arg) (r : Res) (need : Nat) : Prop :=
   match d.ret with
   | .word w => GivesWord A M gl d.kernel (d.params.map PKind.pty) xs r w need
+  | .upto _ => FillsCap A M gl d.kernel (d.params.map PKind.pty) xs r ((d.size xs).toNat / 8) need
   | _ => FillsBuf A M gl d.kernel (d.params.map PKind.pty) xs r (d.size xs) need
 
 /-- The result has a size that an object can have. -/
@@ -132,7 +134,7 @@ def Desc.Sized (d : Desc) (xs : List Arg) : Prop :=
   match d.ret with
   | .word _ => True
   | .bytes _ => (d.size xs).toNat < 2 ^ 63
-  | .words _ => (d.size xs).toNat < 2 ^ 63 ∧ (d.size xs).toNat % 8 = 0
+  | .words _ | .upto _ => (d.size xs).toNat < 2 ^ 63 ∧ (d.size xs).toNat % 8 = 0
 
 /-- The cost of the result object. -/
 def Desc.cost (d : Desc) (xs : List Arg) : Nat :=
@@ -147,6 +149,7 @@ def Desc.Gives (d : Desc) (m m' : ByteMem) (r : Res) (v : LLVMVal) : Prop :=
   | .word w => ∃ x, r = .word w x ∧ v = .bits w x
   | .bytes _ => ∃ q b, r = .buf b ∧ v = .ptr q ∧ New m m' q 1 248 1 b.size b
   | .words _ => ∃ q b, r = .buf b ∧ v = .ptr q ∧ New m m' q 8 246 0 (b.size / 8) b
+  | .upto _ => ∃ q b c, r = .buf b ∧ v = .ptr q ∧ NewCap m m' q 8 246 0 (b.size / 8) c b
 
 theorem ofNat_self (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
   BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
@@ -234,6 +237,17 @@ theorem fastCode_ok {A : Allocator} (R : Runtime A) {d : Desc} {M : LLVMModule} 
     have e' : b.size / 8 = (Desc.size ⟨name, old, kernel, params, guard, .words size⟩ xs).toNat / 8 := by
       rw [e]; omega
     exact ⟨t, .ptr q, h2, h3, h4, ⟨q, b, h1, rfl, by rw [e']; exact h5⟩, h6⟩
+  | upto size =>
+    have hz1 : (Desc.size ⟨name, old, kernel, params, guard, .upto size⟩ xs).toNat < 2 ^ 63 := hz.1
+    have hz2 : (Desc.size ⟨name, old, kernel, params, guard, .upto size⟩ xs).toNat % 8 = 0 := hz.2
+    have e8 : 8 * ((Desc.size ⟨name, old, kernel, params, guard, .upto size⟩ xs).toNat / 8) =
+        (Desc.size ⟨name, old, kernel, params, guard, .upto size⟩ xs).toNat := by omega
+    obtain ⟨t, q, b, n', h1, h0, h2, h3, h4, h5, h6⟩ := cap_ok hE.bound hE.rel hE.ops (slotCount_eval
+      (z := (Desc.size ⟨name, old, kernel, params, guard, .upto size⟩ xs).toNat)
+        (ofNat_self (Desc.size ⟨name, old, kernel, params, guard, .upto size⟩ xs)).symm (by omega)) (by omega) R.array
+        (by decide) (hL.ext mkArray (by simp)) (by rw [e8]; exact hr) hm args hk
+    have e' : b.size / 8 = n' := by omega
+    exact ⟨t, .ptr q, h2, h3, h4, ⟨q, b, _, h1, rfl, by rw [e']; exact h5⟩, h6⟩
 
 /-- **If the guard holds, the wrapper returns what the kernel computes**, as a word or as a new object.
 The caller gives away the references to the owned arguments and keeps those in `rest`. -/
@@ -263,9 +277,9 @@ theorem wrap_fast {A : Allocator} (R : Runtime A) {d : Desc} {M : LLVMModule} (h
   obtain ⟨F, hF⟩ := hEnds
   refine ⟨v, m', ?_, fun k hk => ⟨fun hq => ?_, fun hq => ?_⟩, k2, h5.sub k3, F + 2, fun f hf dst => ?_⟩
   · -- the new object is not among those given back
-    have move : ∀ {q stride tag elem n b}, New st.mem t.mem q stride tag elem n b →
-        New st.mem m' q stride tag elem n b := fun {q stride tag elem n b} N => by
-      obtain ⟨k, a1, a2, a3, a4⟩ := N.block
+    have move : ∀ {q stride tag elem n c b}, NewCap st.mem t.mem q stride tag elem n c b →
+        NewCap st.mem m' q stride tag elem n c b := fun {q stride tag elem n c b} N => by
+      obtain ⟨k, a1, a2, a3, a5, a4⟩ := N.block
       have key : ∀ k' ∈ t.mem.allocs, k'.base = q.toNat →
           k' ∈ m'.allocs ∧ ∀ a, In a k' → m'.readByte a = t.mem.readByte a := fun k' hk' hb => by
         refine (k4 k' hk').1 fun p hp he => ?_
@@ -278,13 +292,16 @@ theorem wrap_fast {A : Allocator} (R : Runtime A) {d : Desc} {M : LLVMModule} (h
       obtain ⟨k0, d1, d2, d3⟩ := N.object.live
       obtain rfl := h5.eq_of_base a1 d1 (a2.trans d2.symm)
       exact ⟨object_move N.object key, N.head.congr (fun a x y => c2 a ⟨by omega, by omega⟩)
-        fun a x y => c2 a ⟨by omega, by omega⟩, ⟨k, c1, a2, a3, a4⟩⟩
+        fun a x y => c2 a ⟨by omega, by omega⟩, N.le, ⟨k, c1, a2, a3, a5, a4⟩⟩
+    have move1 : ∀ {q stride tag elem n b}, New st.mem t.mem q stride tag elem n b →
+        New st.mem m' q stride tag elem n b := fun N => (move (N.cap h5)).full
     revert h4
     unfold Desc.Gives
     cases d.ret with
     | word w => exact id
-    | bytes _ => exact fun ⟨q, b, x, y, z⟩ => ⟨q, b, x, y, move z⟩
-    | words _ => exact fun ⟨q, b, x, y, z⟩ => ⟨q, b, x, y, move z⟩
+    | bytes _ => exact fun ⟨q, b, x, y, z⟩ => ⟨q, b, x, y, move1 z⟩
+    | words _ => exact fun ⟨q, b, x, y, z⟩ => ⟨q, b, x, y, move1 z⟩
+    | upto _ => exact fun ⟨q, b, c, x, y, z⟩ => ⟨q, b, c, x, y, move z⟩
   · obtain ⟨a1, a2⟩ := (k4 k (h6 k hk)).1 hq
     exact ⟨a1, fun a ha => (a2 a ha).trans (h7 k hk trivial a ha)⟩
   · obtain ⟨a1, a2⟩ := (k4 k (h6 k hk)).2 hq

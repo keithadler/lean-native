@@ -36,6 +36,9 @@ inductive RKind where
   | word (w : IntWidth)
   | bytes (size : Exp .i64)
   | words (size : Exp .i64)
+  /-- An `Array UInt32` of at most `size / 8` elements. The kernel fills the object itself from its second word on,
+  so it says how many elements there are. -/
+  | upto (size : Exp .i64)
   deriving Repr
 
 structure Desc where
@@ -145,6 +148,17 @@ def fillCode (vm : VMap) (ops : List (LLVMType × Operand)) (kernel make : Strin
     gep (q + 4) (reg (q + 1)) (c64 8),
     .store false (.int .i64) c.op (reg (q + 4)) 1])), q + 1)
 
+/-- Allocate an array with room for `count` elements and let the kernel fill it from offset 8 on: size, capacity,
+slots. The clear extent is 0. -/
+def capCode (vm : VMap) (ops : List (LLVMType × Operand)) (kernel make : String) (count : Exp .i64) (n : Nat) :
+    List LLVMInstr × Nat :=
+  let t := lowerE vm (boxE count) n
+  let q := t.n
+  (t.is ++ [.inttoptr (rn q) .i64 t.op 0,
+    .call (some (rn (q + 1))) ptrTy make [(ptrTy, reg q)],
+    gep (q + 2) (reg (q + 1)) (c64 8),
+    .call (some (rn (q + 3))) ptrTy kernel (ops ++ [(ptrTy, reg (q + 2)), (.int .i64, c64 0)])], q + 1)
+
 /-- The number of elements in `size` bytes of slots. -/
 def slotCount (size : Exp .i64) : Exp .i64 := .bin .lshr size (.lit 3#64)
 
@@ -161,6 +175,7 @@ def Desc.fastCode (d : Desc) : List LLVMInstr × Nat :=
   | .word w => ([.call (some (rn n)) (.int w) d.kernel a.ops], n)
   | .bytes size => fillCode a.vm a.ops d.kernel mkBytes size size n
   | .words size => fillCode a.vm a.ops d.kernel mkArray size (slotCount size) n
+  | .upto size => capCode a.vm a.ops d.kernel mkArray (slotCount size) n
 
 def Desc.entry (d : Desc) : LLVMBlock :=
   ⟨"entry", [], d.args.is ++ d.testCode.is, .condBr d.testCode.op "fast" "fallback"⟩
