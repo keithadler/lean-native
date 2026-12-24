@@ -1,0 +1,129 @@
+import LeanNative.Backend.ParLLVMCheck
+import LeanNative.Driver.ParRecognise
+import LeanNative.Proofs.Par.Recognise
+
+/-! `parOk`, `installPar`, `threadsOk` and `markPar` answer both ways. -/
+namespace ThreadRules.Tests
+open ThreadRules LeanNative.IR LeanNative.IR.LNIR0
+open LeanNative.Replace (Exp K lower)
+open LeanNative.Backend.LLVMAst LeanNative.Backend.LLVMLower
+
+def beforeE (e : Exp) : Module := { moduleName := "Main", decls := [
+  { name := "g", params := [{ id := 0, ty := i64 }], retTy := i64, body := .ret 0 }, lower "f" (seqK e)] }
+def before : Module := beforeE sqE
+def after (W minN : Nat) : Module := (installPar before "f" sqE W minN).getD before
+def spoil (g : Decl → Decl) (m : Module) (name : String) : Module :=
+  { m with decls := m.decls.map fun d => if d.name = name then g d else d }
+
+#guard [1, 2, 3, 4, 8, 16].all fun W => (installPar before "f" sqE W 65536).isSome
+
+/-- `h` calls `f`, listed as ingestion does it. -/
+def called (t : List LNIRType × LNIRType) : Module :=
+  { before with
+    decls := before.decls ++ [{ name := "h", params := [{ id := 0, ty := i64 }], retTy := i64, body := .call 1 i64 "f" [0] (.ret 1) }]
+    externSigs := [("f", t), ("lean_other", [.obj], .obj)] }
+
+#guard ((installPar (called ([i64], i64)) "f" sqE 4 65536).map fun m => (m.externSigs.map (·.1), m.decls.map (·.name)))
+  == some (["lean_other"], ["g", "f__seq", "f__par_worker", "f", "h"])
+-- an entry with another type
+#guard !(installPar (called ([.obj], i64)) "f" sqE 4 65536).isSome
+#guard !(installPar (called ([i64], .obj)) "f" sqE 4 65536).isSome
+
+/-- Another declaration with this body. -/
+def withG (c : Code) : Bool := parOk (spoil (fun d => { d with body := c }) (after 4 65536) "g") "f" sqE 4 65536
+
+#guard withG (.call 1 i64 "f" [0] (.ret 1))
+#guard [ Code.call 1 i64 "thread_start:f__par_worker" [0, 0] (.ret 0), .call 1 i64 "thread_start:x" [0, 0] (.ret 0),
+  .call 1 i64 "thread_join" [0] (.ret 0),
+  .guard (.wordUlt .i64 0 0) (.ret 0) (.call 1 i64 "thread_join" [0] (.ret 0)) ].all (!withG ·)
+-- every made name, called and taken as an address
+#guard (madeNames "f").all fun s => !withG (.call 1 i64 s [0] (.ret 1)) && !withG (.letOp 1 .obj (.fnAddr s) [] (.ret 0))
+#guard (madeNames "f").all fun s =>
+  !parOk { after 4 65536 with externSigs := [(s, [], i64)] } "f" sqE 4 65536
+
+#guard
+  let m := after 4 65536
+  [ parOk before "f" sqE 4 65536, parOk m "f" sqE 3 65536, parOk m "f" sqE 4 65535,
+    parOk m "f" (.bin .add .idx .idx) 4 65536, parOk m "g" sqE 4 65536,
+    parOk (spoil (fun d => { d with body := .ret 0 }) m "f") "f" sqE 4 65536,
+    parOk (spoil (fun d => lower d.name (chunkK sqE)) m "f__seq") "f" sqE 4 65536,
+    parOk (spoil (fun d => loopWorker d.name (seqK sqE)) m "f__par_worker") "f" sqE 4 65536,
+    parOk (spoil (fun d => { d with recursive := true }) m "f__par_worker") "f" sqE 4 65536,
+    parOk { m with decls := m.decls ++ m.decls.take 1 } "f" sqE 4 65536,
+    parOk { m with externSigs := [("thread_join", [], i64)] } "f" sqE 4 65536,
+    parOk { m with constReads := [("thread_start:f__par_worker", "", "")] } "f" sqE 4 65536,
+    (installPar before "f" sqE 0 65536).isSome, (installPar before "h" sqE 4 65536).isSome,
+    (installPar (beforeE .acc) "f" .acc 4 65536).isSome, (installPar (beforeE (.bin .add .idx .idx)) "f" sqE 4 65536).isSome,
+    (installPar (spoil (fun d => { d with body := .ret 0 }) before "f") "f" sqE 4 65536).isSome,
+    (installPar (spoil (fun d => { d with recursive := true }) before "f") "f" sqE 4 65536).isSome,
+    (installPar { before with externSigs := [("f__seq", [i64], i64)] } "f" sqE 4 65536).isSome,
+    (installPar (after 4 65536) "f" sqE 4 65536).isSome ].all (!·)
+
+/-! ## `threadsOk` -/
+
+def llOf (e : Exp) : Option (Module × LLVMModule) := do
+  let m ← installPar (beforeE e) "f" e 4 65536
+  return (m, ← lowerPar m "f" e 4 65536)
+def onFn (n : String) (g : LLVMFn → LLVMFn) (ll : LLVMModule) : LLVMModule :=
+  { ll with fns := ll.fns.map fun x => if x.name = n then g x else x }
+def onBody (n : String) (g : List LLVMInstr → List LLVMInstr) : LLVMModule → LLVMModule :=
+  onFn n fun x => { x with blocks := x.blocks.map fun b => { b with body := g b.body } }
+def modE : Exp := .bin .mod (.param 0) (.bin .add .idx (.lit 1))
+def try_ (e : Exp) (g : LLVMModule → LLVMModule) : Option Bool :=
+  (llOf e).map fun (m, ll) => threadsOk m (g ll) "f" e 4 65536
+def firstIn (n : String) (i : LLVMInstr) := onFn n fun x => { x with blocks := match x.blocks with
+  | b :: k => { b with body := i :: b.body } :: k | [] => [] }
+
+#guard [sqE, modE, .bin .div (.param 0) .idx].all fun e => try_ e id == some true
+#guard try_ sqE (firstIn "g" (.call (some "q") w64 "f" [(w64, .constInt .i64 1)])) == some true
+#guard
+  [ try_ sqE (firstIn "g" (.call none .void "abort" [])),
+    try_ sqE (firstIn "g" (.call (some "q") w64 "f__seq" [(w64, .constInt .i64 1)])),
+    try_ sqE (firstIn "g" (.call none .void "puts" [(ptrTy, .global "f__par_start")])),
+    try_ sqE (firstIn "g" (.ptrtoint "q" 0 (.global "pthread_join") .i64)),
+    try_ sqE (firstIn "g" (.ptrtoint "q" 0 (.global "thread_join") .i64)),
+    try_ sqE (firstIn "g" (.ptrtoint "q" 0 (.global "nowhere") .i64)),
+    try_ sqE (firstIn "g" (.call (some "q") w64 "f" [(w64, .constInt .i64 1)] .fastcc)),
+    try_ sqE (firstIn "g" (.call (some "q") w64 "f" [(ptrTy, .constNull)])),
+    try_ sqE (firstIn "g" (.call (some "q") w32 "f" [(w64, .constInt .i64 1)])),
+    try_ sqE (firstIn "g" (.call (some "q") w64 "f" [(w64, .constInt .i64 1)] .ccc (some .noundef))),
+    try_ sqE (firstIn "g" (.call (some "q") w64 "f" [(w64, .constInt .i64 1)] .ccc none [some .noundef])),
+    try_ sqE (fun l => { l with triple := "i686-unknown-linux-gnu" }),
+    try_ sqE (fun l => { l with dataLayout := "" }),
+    try_ sqE (firstIn "f__par_worker" (.call none .void "puts" [])),
+    try_ sqE (firstIn "f__par_worker" (.store false w64 (.constInt .i64 1) (.reg "v25_0") 8)),
+    try_ sqE (firstIn "f__par_start" (.alloca "x" w64 8)),
+    try_ sqE (firstIn "f" (.call none .void "lean_native_rt_inc" [])),
+    try_ sqE (onFn "f__par_worker" fun x => { x with params := x.params.map fun p => { p with ty := w64 } }),
+    try_ sqE (onFn "f__par_join" fun x => { x with blocks := x.blocks.take 2 }),
+    try_ sqE (onBody "f__par_worker" (·.map fun | .mul r _ w a b => .mul r .nuw w a b | i => i)),
+    try_ modE (onBody "f__par_worker" (·.map fun | .urem r w a _ => .urem r w a (.constInt .i64 0) | i => i)),
+    try_ modE (onBody "f__seq" (·.map fun | .select r c t _ b => .select r c t (.constInt .i64 0) b | i => i)),
+    try_ sqE (fun l => { l with externs := l.externs.map fun x => if x.name = "pthread_join" then { x with retTy := w64 } else x }),
+    try_ sqE (fun l => { l with externs := l.externs ++ [{ name := "f__seq", retTy := w64, paramTys := [] }] }),
+    try_ sqE (fun l => { l with globals := [{ name := "p", ty := ptrTy, init := some (.global "f__par_worker") }] }),
+    try_ sqE (fun l => { l with fns := l.fns.filter (·.name ≠ "f__par_spawn") }),
+    (llOf sqE).map fun (m, ll) => threadsOk m ll "f" sqE 3 65536,
+    (llOf sqE).map fun (m, ll) => threadsOk m ll "f" sqE 4 65535,
+    (llOf sqE).map fun (m, ll) => threadsOk m ll "f" modE 4 65536 ].all (· == some false)
+
+/-! ## `markPar` -/
+
+def okSrc (n : UInt64) : UInt64 := (List.range n.toNat).foldl (fun acc i => let x := UInt64.ofNat i; acc + x * x) 0
+def seed1 (n : UInt64) : UInt64 := (List.range n.toNat).foldl (fun acc i => let x := UInt64.ofNat i; acc + x * x) 1
+def subSrc (n : UInt64) : UInt64 := (List.range n.toNat).foldl (fun acc i => let x := UInt64.ofNat i; acc - x * x) 0
+def shorter (n : UInt64) : UInt64 := (List.range (n.toNat - 1)).foldl (fun acc i => let x := UInt64.ofNat i; acc + x * x) 0
+def cube (n : UInt64) : UInt64 := (List.range n.toNat).foldl (fun acc i => let x := UInt64.ofNat i; acc + x * x * x) 0
+def cand : Decl := { name := "f", params := [{ id := 0, ty := i64 }], retTy := i64, body := .ret 0 }
+def seen (d : Decl) (c : Lean.Name) : Lean.CoreM Bool := do
+  let some (.defnInfo i) := (← Lean.getEnv).find? c | throwError "no definition"
+  return (markPar d i.value).isSome
+
+/-- info: true -/
+#guard_msgs in #eval seen cand ``okSrc
+/-- info: [false, false, false, false] -/
+#guard_msgs in #eval [``seed1, ``subSrc, ``shorter, ``cube].mapM (seen cand)
+/-- info: false -/
+#guard_msgs in #eval seen { cand with retTy := .scalar .i32 } ``okSrc
+
+end ThreadRules.Tests

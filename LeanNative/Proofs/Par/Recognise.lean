@@ -1,18 +1,15 @@
-import LeanNative.Roadmap.Par.Refine
+import LeanNative.Proofs.Par.Refine
 import LeanNative.Driver.ParRecognise
 import LeanNative.Proofs.Dataflow.ExtractProofs
 import LeanNative.Proofs.Dataflow.ParamSoundness
 import LeanNative.Proofs.Dataflow.ZetaSoundness
 /-!
-Contract draft 21, rule 2. Which loop term a source definition stands for, and why that is right.
+Contract rule 2: Which loop term a source definition stands for, and why that is right.
 The recogniser is the one production uses today (`extractNormalized`); only the start value 0 is taken.
 -/
 namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Semantics LeanNative.Dataflow LeanNative.Dataflow.Extract
 open LeanNative.Replace (Exp K lower)
-
-
-
 
 private theorem specializeSquare {k : Kernel} {f : UInt64 → DataflowPlan} {probe z : UInt64}
     (h : Extract.extract k = some f) (shape : f 0 = .fusedMapReduce probe z .square .u64Add) :
@@ -74,18 +71,4 @@ theorem markPar_sound {d d' : Decl} {src : Lean.Expr} {e : Exp} (h : markPar d s
     refine ⟨rfl, norm, hn, fun P heap n => ⟨_, _, run n, rfl, ?_⟩⟩
     exact (seq_computes ho (f := d.name)).runs P heap n _ rfl
 
-/-! ## It answers both ways -/
-def okSrc (n : UInt64) : UInt64 := (List.range n.toNat).foldl (fun acc i => let x := UInt64.ofNat i; acc + x * x) 0
-def seed1 (n : UInt64) : UInt64 := (List.range n.toNat).foldl (fun acc i => let x := UInt64.ofNat i; acc + x * x) 1
-def subSrc (n : UInt64) : UInt64 := (List.range n.toNat).foldl (fun acc i => let x := UInt64.ofNat i; acc - x * x) 0
-def shorter (n : UInt64) : UInt64 := (List.range (n.toNat - 1)).foldl (fun acc i => let x := UInt64.ofNat i; acc + x * x) 0
-def cube (n : UInt64) : UInt64 := (List.range n.toNat).foldl (fun acc i => let x := UInt64.ofNat i; acc + x * x * x) 0
-def cand : Decl := { name := "f", params := [{ id := 0, ty := i64 }], retTy := i64, body := .ret 0 }
-def seen (c : Lean.Name) : Lean.CoreM Bool := do
-  let some (.defnInfo i) := (← Lean.getEnv).find? c | throwError "no definition"
-  return (markPar cand i.value).isSome
-#eval seen ``okSrc -- true
-#eval [``seed1, ``subSrc, ``shorter, ``cube].mapM seen -- all false
-#eval return (markPar { cand with retTy := .scalar .i32 } ((← Lean.getEnv).find? ``okSrc |>.get!.value!)).isNone
-#print axioms markPar_sound
 end ThreadRules

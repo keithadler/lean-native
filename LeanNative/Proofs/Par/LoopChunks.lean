@@ -1,14 +1,12 @@
-import LeanNative.Roadmap.Replace.LowerProof
-import LeanNative.Roadmap.Par.ManyChunks
+import LeanNative.Proofs.Replace.LowerProof
+import LeanNative.Proofs.Par.ManyChunks
 /-! From a loop to its chunks: a worker that contains a loop, cuts, and the proof that the sum of the
-chunks is the sequential loop. The loops are data (`K`), their code is `lower` from perf step 2a. -/
+chunks is the sequential loop. The loops are data (`K`), their code is `lower`. -/
 namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Semantics
 open LeanNative.Replace (K Exp Ty)
 
 /-! ## A worker with a loop -/
-
-
 
 /-- Word-only code without a load is accepted as it stands. -/
 theorem workerCode_of_word {args w vars c} (h : LeanNative.Replace.wordCode vars [] c = true) :
@@ -72,11 +70,6 @@ theorem loopWorker_yields (name : String) {k : K} (hw : k.wf = true) (hp : k.par
   | 2, _ => rfl
 
 /-! ## Cuts -/
-
-
-
-
-
 
 theorem shift_wf (e : Exp) (h : ownE e = true) : (shift e).wf three true true = true := by
   unfold ownE at h
@@ -230,76 +223,4 @@ theorem parallel_ok {m : Module} {name : String} {e : Exp} (h : ownE e = true) (
   rw [← cuts_ok e h n W h0 hW]
   exact chunks_ok hm hd (fun k a => loopWorker_yields name (chunkK_wf e h) rfl n (UInt64.ofNat W) k a) W he hn hw
 
-
-/-- A last chunk that forgets the remainder: the chunks no longer add up to the loop. -/
-def shortK (e : Exp) : K := { chunkK e with count := .bin .div (.param 0) (.param 1) }
-
-theorem wrong_range : (shortK sqE).wf = true ∧
-    total (fun k => ((shortK sqE).run [.u64 3, .u64 2, .u64 (UInt64.ofNat k)]).toBitVec) 2 ≠ ((seqK sqE).run [.u64 3]).toBitVec := by
-  decide
-
-def sqModule : Module := { moduleName := "Squares", decls := [loopWorker "f__par_worker" (chunkK sqE)] }
-
-theorem sq_names : Names sqModule := by
-  refine ⟨by simp [sqModule], ?_, by simp [sqModule], by simp [sqModule]⟩
-  intro d hd
-  simp only [sqModule, List.mem_singleton] at hd; subst hd
-  rintro (e | ⟨t, e⟩)
-  · exact absurd e (by simp [loopWorker])
-  · have := congrArg (fun s => s.toList.take 1) e
-    simp [loopWorker, String.toList_append] at this
-
-/-- Sum of squares in one module, for every n and every W from 1 on. -/
-theorem squares_safe (n : UInt64) (W : Nat) (h0 : 0 < W) (hW : W < 2 ^ 64) :
-    Safe sqModule (chunks (loopWorker "f__par_worker" (chunkK sqE)) W)
-      (fun env _ => env.lookup? 0 = some (.word .i64 n.toBitVec) ∧ env.lookup? 1 = some (.word .i64 (UInt64.ofNat W).toBitVec))
-      (fun _ h v h' => v = .word .i64 ((seqK sqE).run [.u64 n]).toBitVec ∧ h'.cells.Perm h.cells) :=
-  ⟨sq_names, fun _ _ he hp => parallel_ok (by decide) sq_names (by simp [sqModule]) n W h0 hW he hp.1 hp.2⟩
-
-/-! ## Workers that are refused -/
-
-def withBody (c : Code) : Decl := { name := "w", params := [{ id := 0, ty := .obj, borrow := true }], retTy := i64, body := c }
-
-/-- The counterexample to draft 5: two immediates that differ in the model and are one pointer on the machine. -/
-def immBody : Code :=
-  .letLit 1 .obj (.imm (2 ^ 63)) <| .letLit 2 i64 (.word .i64 7) <| .letLit 3 i64 (.word .i64 8) <|
-  .cases 1 [.litAlt (.imm 0) (.ret 2)] (some (.ret 3))
-
-/-- The model does give it a result, and its form satisfies `RO`; only the check stops it. -/
-theorem imm_runs : RO immBody ∧ OmniEval {} [(0, .ptr 0)] [] (one 0 (argsObj [])) immBody (fun v _ => v = .word .i64 8) := by
-  refine ⟨.letLit (.letLit (.letLit (.cases (by simp) (by simp; exact .ret) (by simp; exact .ret)))), ?_⟩
-  refine .letLit (.letLit (.letLit (.cases (scrutVal := .imm (2 ^ 63))
-    (env' := [(3, .word .i64 8), (2, .word .i64 7), (1, .imm (2 ^ 63)), (0, .ptr 0)]) (branch := .ret 3) rfl ?_
-    (.ret (v := .word .i64 8) rfl rfl rfl))))
-  have e : (Val.imm 0 == Val.imm (2 ^ 63)) = false := by decide
-  simp only [matchCases, evalLit, Lit.normalized, e]
-  rfl
-
-theorem refused :
-    workerOk 0 (withBody immBody) = false ∧
-    -- a load behind the last word, a load between two words, a word used as an object
-    workerOk 1 (withBody (.letOp 1 i64 (.projScalar 8 .i64) [0] (.ret 1))) = false ∧
-    workerOk 1 (withBody (.letOp 1 i64 (.projScalar 4 .i64) [0] (.ret 1))) = false ∧
-    workerOk 1 (withBody (.letOp 1 i64 (.projScalar 0 .i64) [0] (.letOp 2 i64 (.projScalar 0 .i64) [1] (.ret 2)))) = false ∧
-    -- `args` returned, `args` as an operand, a wrong annotation, a free variable, a jump to nowhere
-    workerOk 1 (withBody (.ret 0)) = false ∧
-    workerOk 1 (withBody (.letOp 1 i64 (.add .i64) [0, 0] (.ret 1))) = false ∧
-    workerOk 1 (withBody (.letOp 1 i32 (.projScalar 0 .i64) [0] (.ret 1))) = false ∧
-    workerOk 1 (withBody (.ret 5)) = false ∧ workerOk 1 (withBody (.jmp 0 [])) = false ∧
-    -- effects
-    workerOk 1 (withBody (.rcInc 0 1 (.letLit 1 i64 (.word .i64 0) (.ret 1)))) = false ∧
-    workerOk 1 (withBody (.alloc 1 0 [] [] (.letLit 2 i64 (.word .i64 0) (.ret 2)))) = false ∧
-    workerOk 1 (withBody (.call 1 i64 "abort" [] (.ret 1))) = false ∧
-    -- an owned argument, a wrong result type
-    workerOk 1 { withBody (.letOp 1 i64 (.projScalar 0 .i64) [0] (.ret 1)) with params := [{ id := 0, ty := .obj }] } = false ∧
-    workerOk 1 { withBody (.letOp 1 i64 (.projScalar 0 .i64) [0] (.ret 1)) with retTy := .obj } = false := by decide
-
-#print axioms squares_safe
-#print axioms refused
-#print axioms imm_runs
-#eval (seqK sqE).run [.u64 4194304]
-#eval [1, 2, 3, 4, 8, 16].map fun W => total (fun k => ((chunkK sqE).run [.u64 4194304, .u64 (UInt64.ofNat W), .u64 (UInt64.ofNat k)]).toBitVec) W
-#print axioms parallel_ok
-#print axioms loopWorker_ok
-#print axioms wrong_range
 end ThreadRules

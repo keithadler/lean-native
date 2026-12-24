@@ -1,9 +1,9 @@
 import LeanNative.IR.LNIR0
-import LeanNative.Roadmap.Replace.Lower
+import LeanNative.Transform.Replace.Lower
 
 /-! # P1: the parallel declarations, their check and their installation
 
-Definitions only, moved unchanged from `Roadmap`; the theorems about them stay there. -/
+The theorems about these definitions are in `Proofs/Par`. -/
 
 namespace LeanNative.Replace
 open LeanNative.IR LeanNative.IR.LNIR0
@@ -101,6 +101,11 @@ def namesOk (m : Module) : Bool :=
 
 def seqName (f : String) : String := f ++ "__seq"
 def workerName (f : String) : String := f ++ "__par_worker"
+def startName (f : String) : String := f ++ "__par_start"
+def spawnName (f : String) : String := f ++ "__par_spawn"
+def joinName (f : String) : String := f ++ "__par_join"
+/-- The declarations and LLVM functions made for `f`. -/
+def madeNames (f : String) : List String := [seqName f, workerName f, startName f, spawnName f, joinName f]
 
 /-- Below `minN` the sequential loop, else `W` chunks. The chunks use the variables 0, 1, 2 and those from 10 on. -/
 def parDecl (f : String) (e : Exp) (W minN : Nat) : Decl :=
@@ -142,12 +147,12 @@ def cWords (s : String) : List String :=
 def outsideNames (m : Module) : List String :=
   m.externSigs.map (·.1) ++ m.constReads.flatMap fun r => r.1 :: (cWords r.2.1 ++ cWords r.2.2)
 
-/-- Only `f` may name the helpers and the thread operations, in a call or as an address, and nothing outside
-    the declarations names `f`, a helper or a thread operation. The code of `f` itself is compared exactly. -/
+/-- Only `f` may name the made functions and the thread operations, in a call or as an address, and nothing outside
+    the declarations names `f`, a made function or a thread operation. The code of `f` itself is compared exactly. -/
 def sitesOk (m : Module) (f : String) : Bool :=
   (m.decls.all fun d => d.name == f ||
-    (d.body.callees ++ takenAddrs d.body).all fun c => !reserved c && c != seqName f && c != workerName f) &&
-  (outsideNames m).all fun c => !reserved c && c != f && c != seqName f && c != workerName f
+    (d.body.callees ++ takenAddrs d.body).all fun c => !reserved c && !(madeNames f).contains c) &&
+  (outsideNames m).all fun c => !reserved c && c != f && !(madeNames f).contains c
 
 /-- The check of a finished module. -/
 def parOk (m : Module) (f : String) (e : Exp) (W minN : Nat) : Bool :=

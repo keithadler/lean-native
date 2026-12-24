@@ -1,5 +1,6 @@
 import LeanNative.Driver.BuildExe
 import LeanNative.Driver.ArtifactCache
+import LeanNative.Driver.Telemetry
 import LeanNative.Driver.ParRecognise
 import LeanNative.Backend.ParLLVMCheck
 
@@ -10,7 +11,6 @@ Rule 2 marks the function, optimize, clear the mark, close the native cone, `ins
 namespace LeanNative.Driver.Par
 open LeanNative.Driver.BuildExe
 open LeanNative.IR LeanNative.Backend.LLVMAst
-open ThreadRules (seqName workerName startName spawnName joinName)
 
 abbrev flagName := "--dataflow-workers"
 
@@ -63,7 +63,7 @@ def sha256Of (path : String) : IO String := do
 def withFields (json outBin : String) (spec : Option (String × Nat × Nat)) (refused : Option String) :
     IO String := do
   let entry := fun (f, W, minN) =>
-    s!"\{\"decl\":\"{f}\",\"worker\":\"{workerName f}\",\"schedule\":\"static\",\"workers\":{W},\"min_n\":{minN}}"
+    s!"\{\"decl\":\"{f}\",\"worker\":\"{ThreadRules.workerName f}\",\"schedule\":\"static\",\"workers\":{W},\"min_n\":{minN}}"
   let fields := s!",\"dataflow_parallel\":[{",".intercalate (spec.toList.map entry)}]" ++
     s!",\"executable_sha256\":\"{← sha256Of outBin}\"" ++
     (match refused with | some r => s!",\"dataflow_parallel_refused\":\"{r}\"" | none => "")
@@ -107,19 +107,29 @@ def installRefusal (m : LNIR0.Module) (f : String) (e : LeanNative.Replace.Exp) 
                       externSigs := ThreadRules.without f m.externSigs }
     if ThreadRules.parOk c f e W minN then "install" else "parOk"
 
-/-- The executable defines every parallel symbol once and imports the thread functions from glibc. -/
+/-- `(type, name)` of every symbol `nm` lists; `none` if `nm` cannot be run or refuses the file. -/
+def nmSymbols (args : Array String) : IO (Option (List (String × String))) := do
+  try
+    let out ← IO.Process.output { cmd := "nm", args }
+    if out.exitCode != 0 then return none
+    return some <| (out.stdout.splitOn "\n").filterMap fun line =>
+      match (line.splitOn " ").filter (!·.isEmpty) with
+      | [_, t, s] => some (t, s)
+      | [t, s] => some (t, s)
+      | _ => none
+  catch _ => return none
+
+/-- The executable defines every parallel symbol once. The thread functions are defined nowhere in it, and its
+    dynamic symbol table, which the loader reads, imports each with a GLIBC version. -/
 def parLinkOk (exe : String) (f : String) : IO Bool := do
-  let out ← IO.Process.output { cmd := "nm", args := #[exe] }
-  if out.exitCode != 0 then return false
-  let syms := (out.stdout.splitOn "\n").filterMap fun line =>
-    match (line.splitOn " ").filter (!·.isEmpty) with
-    | [_, t, s] => some (t, s)
-    | [t, s] => some (t, s)
-    | _ => none
+  let some all ← nmSymbols #[exe] | return false
+  let some dynamic ← nmSymbols #["-D", "--with-symbol-versions", exe] | return false
   let definedOnce (n : String) :=
-    (syms.filter fun (t, s) => (t == "T" || t == "t" || t == "W") && s == n).length == 1
-  let fromGlibc (n : String) := syms.any fun (t, s) => t == "U" && s.startsWith (n ++ "@GLIBC_")
-  return [f, seqName f, workerName f, startName f, spawnName f, joinName f].all definedOnce &&
+    (all.filter fun (t, s) => (t == "T" || t == "t" || t == "W") && s == n).length == 1
+  let fromGlibc (n : String) :=
+    (all ++ dynamic).all (fun (t, s) => (s != n && !s.startsWith (n ++ "@")) || t == "U") &&
+    dynamic.any fun (t, s) => t == "U" && s.startsWith (n ++ "@GLIBC_")
+  return (f :: ThreadRules.madeNames f).all definedOnce &&
     ["pthread_create", "pthread_join", "abort"].all fromGlibc
 
 /-- Clears the mark of rule 2 after the optimizer has run. -/
@@ -160,9 +170,8 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
   let name := out.fileName.getD "a.out"
   let stage := System.FilePath.mk s!"{outBin}.stage-{← IO.monoNanosNow}"
   IO.FS.createDirAll stage
-  -- GNU ld keeps the GLIBC version on imported names in the static symbol table; lld does not.
-  let bfd : Array String ←
-    if ← System.FilePath.pathExists "/usr/bin/ld.bfd" then pure #["--ld-path=/usr/bin/ld.bfd"] else pure #[]
+  -- The link check accepts lld too; bfd is preferred because it also versions the names in the static table.
+  let bfd := if ← System.FilePath.pathExists "/usr/bin/ld.bfd" then #["--ld-path=/usr/bin/ld.bfd"] else #[]
   try
     let staged := (stage / name).toString
     try
@@ -177,5 +186,28 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
     return .ok (recp, {}, json)
   finally
     try IO.FS.removeDirAll stage catch _ => pure ()
+
+/-- The receipt of a sequential build, with the refusal if a parallel one was asked for. -/
+def sequentialJson (json outBin : String) : Option String → IO String
+  | some reason => withFields json outBin none (some reason)
+  | none => pure json
+
+/-- The `build-exe` step for `--dataflow-workers`. `(true, _)`: the parallel build was published and reported.
+    `(false, reason?)`: build sequentially. -/
+def tryBuild (args : List String) (srcPath : String) (mode : BackendMode) (arch : TargetArch)
+    (ltoMode optFlag outBin recPath : String) (enableDataflow fromOlean : Bool) (start : Nat)
+    (emitStage4 : BackendReceipt → ArtifactCache.DeclCacheStats → IO Unit) : IO (Bool × Option String) := do
+  let workers ← IO.ofExcept (workersOf args (← IO.getEnv "LEAN_NATIVE_DATAFLOW_WORKERS") mode enableDataflow fromOlean)
+  let some (W, fromEnv) := workers | return (false, none)
+  match ← buildParallel srcPath mode arch (if fromEnv then "off" else ltoMode) optFlag outBin W (← ingestMutantFromEnv) with
+  | .ok (recp, stats, json) =>
+    emitStage4 recp stats
+    if !recPath.isEmpty then IO.FS.writeFile recPath (json ++ "\n")
+    IO.println json
+    Telemetry.emit recp ((← IO.monoMsNow) - start)
+    return (true, none)
+  | .error reason =>
+    IO.eprintln s!"[lean-native] --dataflow-workers: built sequentially ({reason})"
+    return (false, some reason)
 
 end LeanNative.Driver.Par

@@ -1,12 +1,11 @@
-import LeanNative.Roadmap.Par.LoopChunks
-import LeanNative.Roadmap.Replace.Install
+import LeanNative.Proofs.Par.LoopChunks
+import LeanNative.Proofs.Replace.LowerProof
 /-! # P1: installing the parallel loop, and a check of the finished module
 
 `parallelParts` are the three declarations for `f`: the sequential loop, the worker and the parent.
 `parOk` compares them, as exact code, with what a module really contains, so it can run on the last
 module before LLVM code is made. `par_call` states what an accepted module promises about every call
-of `f`: the value of the loop, no thread left, and a heap with the same cells.
-Campaign file, not product code yet. -/
+of `f`: the value of the loop, no thread left, and a heap with the same cells. -/
 namespace LeanNative.IR.LNIR0
 open LeanNative.IR
 
@@ -68,12 +67,34 @@ theorem Decl.exactEq_sound {a b : Decl} (h : Decl.exactEq a b = true) : a = b :=
 
 end LeanNative.IR.LNIR0
 
+namespace LeanNative.Replace
+open LeanNative.IR.LNIR0
+
+theorem splitAtName_some {name : String} : ∀ {ds pre d post},
+    splitAtName name ds = some (pre, d, post) →
+    ds = pre ++ d :: post ∧ d.name = name ∧ ∀ e ∈ pre, e.name ≠ name := by
+  intro ds
+  induction ds with
+  | nil => intro _ _ _ h; simp [splitAtName] at h
+  | cons a ds ih =>
+    intro pre d post h
+    unfold splitAtName at h
+    split at h
+    · next ha => cases h; exact ⟨rfl, ha, nofun⟩
+    · next ha =>
+      simp only [Option.map_eq_some_iff, Prod.exists] at h
+      obtain ⟨p, e, q, hs, he⟩ := h
+      cases he
+      obtain ⟨h1, h2, h3⟩ := ih hs
+      exact ⟨by rw [h1]; rfl, h2, List.forall_mem_cons.mpr ⟨ha, h3⟩⟩
+
+end LeanNative.Replace
+
 namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Semantics
 open LeanNative.Replace (K Exp Ty lower word)
 
 /-! ## Names -/
-
 
 theorem reserved_iff (s : String) : reserved s = true ↔ Reserved s := by
   simp only [reserved, Reserved, Bool.or_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix]
@@ -85,7 +106,6 @@ theorem reserved_iff (s : String) : reserved s = true ↔ Reserved s := by
     · exact .inl h
     · exact .inr ⟨t.toList, by rw [h, String.toList_append]⟩
 
-
 theorem namesOk_iff (m : Module) : namesOk m = true ↔ Names m := by
   have r : ∀ s, (!reserved s) = true ↔ ¬ Reserved s := fun s => by rw [← reserved_iff]; simp
   simp only [namesOk, Bool.and_eq_true, decide_eq_true_iff, List.all_eq_true, r]
@@ -93,23 +113,14 @@ theorem namesOk_iff (m : Module) : namesOk m = true ↔ Names m := by
 
 /-! ## The three declarations -/
 
-
-
-
-
-
-
-
 theorem sitesOk_iff (m : Module) (f : String) : sitesOk m f = true ↔
-    (∀ d ∈ m.decls, d.name ≠ f → ∀ c ∈ d.body.callees ++ takenAddrs d.body, ¬ Reserved c ∧ c ≠ seqName f ∧ c ≠ workerName f) ∧
-    ∀ c ∈ outsideNames m, ¬ Reserved c ∧ c ≠ f ∧ c ≠ seqName f ∧ c ≠ workerName f := by
+    (∀ d ∈ m.decls, d.name ≠ f → ∀ c ∈ d.body.callees ++ takenAddrs d.body, ¬ Reserved c ∧ c ∉ madeNames f) ∧
+    ∀ c ∈ outsideNames m, ¬ Reserved c ∧ c ≠ f ∧ c ∉ madeNames f := by
   have r : ∀ s, reserved s = false ↔ ¬ Reserved s := fun s => by rw [← reserved_iff]; simp
-  simp only [sitesOk, List.all_eq_true, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, r]
-  refine and_congr ⟨fun h d hd hn c hc => and_assoc.mp ((h d hd).resolve_left hn c hc),
-    fun h d hd => (Classical.em (d.name = f)).imp id fun hn c hc => and_assoc.mpr (h d hd hn c hc)⟩ ?_
-  exact ⟨fun h c hc => by have := h c hc; exact ⟨this.1.1.1, this.1.1.2, this.1.2, this.2⟩,
-    fun h c hc => by have := h c hc; exact ⟨⟨⟨this.1, this.2.1⟩, this.2.2.1⟩, this.2.2.2⟩⟩
-
+  simp only [sitesOk, List.all_eq_true, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, Bool.not_eq_true',
+    bne_iff_ne, List.contains_eq_mem, decide_eq_false_iff_not, r, and_assoc]
+  exact and_congr_left' ⟨fun h d hd hn => (h d hd).resolve_left hn,
+    fun h d hd => (Classical.em (d.name = f)).imp id (h d hd)⟩
 
 /-! ## What an accepted module promises -/
 
@@ -204,8 +215,6 @@ theorem par_call {m : Module} {f e W minN} (hk : parOk m f e W minN = true) : Pa
 
 /-! ## Installing -/
 
-
-
 theorem installPar_ok {m m' : Module} {f e W minN} (h : installPar m f e W minN = some m') :
     ParCallOK (progOf m') f (seqK e) ∧ ∃ pre post, m.decls = pre ++ lower f (seqK e) :: post ∧ parOk m' f e W minN = true ∧
       (∀ s ∈ m.externSigs, (s.1 = f → s.2 = ([i64], i64)) ∧ s.1 ∉ [seqName f, workerName f]) ∧
@@ -244,52 +253,4 @@ theorem sumSquares_parallel {m m' : Module} {f W minN} (h : installPar m f sqE W
     OmniEval (progOf m') env jps heap (.call dst i64 f [x] rest) Q :=
   (installPar_ok h).1 _ _ _ _ _ _ _ _ hc hx (by rw [sumSquares_eq] at hr; exact hr)
 
-/-! ## The check answers both ways -/
-
-def beforeE (e : Exp) : Module := { moduleName := "Main", decls := [
-  { name := "g", params := [{ id := 0, ty := i64 }], retTy := i64, body := .ret 0 }, lower "f" (seqK e)] }
-def before : Module := beforeE sqE
-
-def after (W minN : Nat) : Module := (installPar before "f" sqE W minN).getD before
-def spoil (g : Decl → Decl) (m : Module) (name : String) : Module :=
-  { m with decls := m.decls.map fun d => if d.name = name then g d else d }
-
-#eval [1, 2, 3, 4, 8, 16].map fun W => (installPar before "f" sqE W 65536).isSome
-/-- `h` calls `f`, listed as ingestion does it. -/
-def called (t : List LNIRType × LNIRType) : Module :=
-  { before with
-    decls := before.decls ++ [{ name := "h", params := [{ id := 0, ty := i64 }], retTy := i64, body := .call 1 i64 "f" [0] (.ret 1) }]
-    externSigs := [("f", t), ("lean_other", [.obj], .obj)] }
-#eval (installPar (called ([i64], i64)) "f" sqE 4 65536).map fun m => (m.externSigs.map (·.1), m.decls.map (·.name))
-#eval -- both false: an entry with another type
-  [(installPar (called ([.obj], i64)) "f" sqE 4 65536).isSome, (installPar (called ([i64], .obj)) "f" sqE 4 65536).isSome]
-#eval -- first true, then false: another declaration calls a helper, a thread operation, or both in one branch
-  let m := after 4 65536
-  let g (c : Code) := parOk (spoil (fun d => { d with body := c }) m "g") "f" sqE 4 65536
-  [ g (.call 1 i64 "f" [0] (.ret 1)), g (.call 1 i64 "f__seq" [0] (.ret 1)), g (.call 1 i64 "f__par_worker" [0] (.ret 1)),
-    g (.call 1 i64 "thread_start:f__par_worker" [0, 0] (.ret 0)), g (.call 1 i64 "thread_start:x" [0, 0] (.ret 0)),
-    g (.call 1 i64 "thread_join" [0] (.ret 0)),
-    g (.guard (.wordUlt .i64 0 0) (.ret 0) (.call 1 i64 "thread_join" [0] (.ret 0))) ]
-#eval -- every line must be false
-  let m := after 4 65536
-  [ parOk before "f" sqE 4 65536, parOk m "f" sqE 3 65536, parOk m "f" sqE 4 65535,
-    parOk m "f" (.bin .add .idx .idx) 4 65536, parOk m "g" sqE 4 65536,
-    parOk (spoil (fun d => { d with body := .ret 0 }) m "f") "f" sqE 4 65536,
-    parOk (spoil (fun d => lower d.name (chunkK sqE)) m "f__seq") "f" sqE 4 65536,
-    parOk (spoil (fun d => loopWorker d.name (shortK sqE)) m "f__par_worker") "f" sqE 4 65536,
-    parOk (spoil (fun d => { d with recursive := true }) m "f__par_worker") "f" sqE 4 65536,
-    parOk { m with decls := m.decls ++ m.decls.take 1 } "f" sqE 4 65536,
-    parOk { m with externSigs := [("thread_join", [], i64)] } "f" sqE 4 65536,
-    parOk { m with constReads := [("thread_start:f__par_worker", "", "")] } "f" sqE 4 65536,
-    (installPar before "f" sqE 0 65536).isSome, (installPar before "h" sqE 4 65536).isSome,
-    (installPar (beforeE .acc) "f" .acc 4 65536).isSome, (installPar (beforeE (.bin .add .idx .idx)) "f" sqE 4 65536).isSome,
-    (installPar (spoil (fun d => { d with body := .ret 0 }) before "f") "f" sqE 4 65536).isSome,
-    (installPar (spoil (fun d => { d with recursive := true }) before "f") "f" sqE 4 65536).isSome,
-    (installPar { before with externSigs := [("f__seq", [i64], i64)] } "f" sqE 4 65536).isSome,
-    (installPar (after 4 65536) "f" sqE 4 65536).isSome ]
-
-#print axioms installPar_ok
-#print axioms sumSquares_parallel
-#print axioms namesOk_iff
-#print axioms sitesOk_iff
 end ThreadRules

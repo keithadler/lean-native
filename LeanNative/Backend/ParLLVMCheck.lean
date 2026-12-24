@@ -103,7 +103,7 @@ def callOfOk (f : String) : LLVMInstr → Bool
 def threadsOk (m : Module) (ll : LLVMModule) (f : String) (e : LeanNative.Replace.Exp) (W minN : Nat) : Bool :=
   let sigs := m.decls.map fun d => (d.name, d.params.map (·.ty), d.retTy)
   let libc := ["pthread_create", "pthread_join", "abort"]
-  let own := [seqName f, workerName f, startName f, spawnName f, joinName f]
+  let own := madeNames f
   let get (n : String) := ll.fns.find? (·.name == n)
   let names := ll.fns.map (·.name) ++ ll.externs.map (·.name) ++ ll.globals.map (·.name)
   parOk m f e W minN && decide names.Nodup &&

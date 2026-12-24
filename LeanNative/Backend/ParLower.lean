@@ -10,10 +10,6 @@ namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0
 open LeanNative.Backend.LLVMAst LeanNative.Backend.LLVMLower
 
-def startName (f : String) : String := f ++ "__par_start"
-def spawnName (f : String) : String := f ++ "__par_spawn"
-def joinName (f : String) : String := f ++ "__par_join"
-
 abbrev ptrTy : LLVMType := .ptr 0
 abbrev w64 : LLVMType := .int .i64
 abbrev w32 : LLVMType := .int .i32

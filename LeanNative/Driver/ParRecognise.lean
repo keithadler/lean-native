@@ -3,7 +3,7 @@ import LeanNative.Transform.ParCheck
 
 /-! # P1, rule 2: the loop term of a source definition
 
-Definitions only, moved unchanged from `Roadmap/Par/Recognise.lean`; its theorems stay there. -/
+`markPar_sound` is in `Proofs/Par/Recognise`. -/
 
 namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Dataflow LeanNative.Dataflow.Extract
