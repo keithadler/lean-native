@@ -1,11 +1,11 @@
-import LeanNative.Roadmap.Loop.TreeChecked
+import LeanNative.Roadmap.Loop.TreeWalkAll
 
 /-!
 # A user's function on trees, and the walk that computes it
 
 `Is tree f s`: `f` swaps the children of the constructors in `s.swaps` and rewrites the data of each leaf with `s.data`.
 Such functions are closed under composition and repetition, so many passes are one walk. If at the end no children are
-swapped, the emitted functions of `TreeChecked.lean` compute `f`: `user_tree`.
+swapped, the emitted functions of `TreeDesc.lean` compute `f`: `user_tree`.
 
 The driver (`Driver/TreeRule.lean`) builds, for each function, a proof of `Is tree f s` from these lemmas.
 -/
@@ -65,30 +65,39 @@ theorem Is.fold {f : U → U} {s : Pass} (hf : Is tree f s) (k : Nat) :
   | zero => exact .id
   | succ k ih => intro x; rw [Nat.fold_succ]; exact ih.comp hf x
 
-/-- The emitted function `w.top` in the module `M` computes `f`, for each tree with this layout at the address `p`:
-* if all its objects have the count 1, it returns `p`, and the tree at `p` is `f x`, in the same objects; no block is new
-  or gone and no other live byte has changed (`Post`);
-* else the call is the call of the function that Lean compiled, with the same argument in the same state.
+/-- The emitted function `w.top` in the module `M` computes `f`. It is called with one reference to the tree at the address `p`,
+whose objects may be shared with each other and with other trees; `H` are the other references that the program holds, `L` lists
+the objects.
+* If no count in the tree is negative (no object belongs to several threads), it returns a reference `r` to the tree `f x`. By `Done`,
+  each other reference stands for the tree it stood for, the counts are again the numbers of references, and nothing outside
+  the objects `L` has changed.
+* Else the call is the call of the function that Lean compiled, with the same argument in the same state.
 
-Assumed: `Counted`, that is, no object of a tree with all counts 1 is reached twice. -/
+Assumed:
+* `Makes A mkBytes 1 248 1`: what the runtime does when it makes an empty byte array (`Runtime.bytes` of `WrapRuntime.lean`);
+* `Heap`: the memory is well formed, a positive count is the number of references to the object, and referenced objects are allocated;
+* `Den false`: the tree at `p` is `tree x`;
+* `A.Room`: there is room for one new object for each constructor of the tree. -/
 def ComputesTree (tree : U → Tree) (f : U → U) (w : Walk) : Prop :=
-  ∀ (M : LLVMModule) (O : Oracle), w.placed M = true → ∀ (st : ExecState), WF st.mem → ∀ (x : U) (p : Ptr) (ps : List Ptr),
-    Rep st.mem (tree x) p ps → Counted st.mem ps →
-    (ones st.mem ps = true → ∃ m', (∀ dst, Calls M O st (some dst) ptrTy w.top [.ptr p] (bindReg { st with mem := m' } dst (.ptr p))) ∧
-      Post st.mem m' (tree (f x)) p ps) ∧
-    (ones st.mem ps = false → Leads M O st w.top [.ptr p] w.old [.ptr p])
+  ∀ (M : LLVMModule) (A : Allocator), w.placed M = true → Makes A mkBytes 1 248 1 →
+    ∀ (st : ExecState) (L : List Slot) (H : List Ptr) (R : Nat) (x : U) (p : Ptr),
+      Heap st.mem L (p :: H) → Den false L (tree x) p → A.Room (R + 56 * size (tree x)) st.mem →
+      (Den true L (tree x) p → ∃ r m' L',
+        (∀ dst, Calls M A.oracle st (some dst) ptrTy w.top [.ptr p] (bindReg { st with mem := m' } dst (.ptr r))) ∧
+        Done A st.mem L H p (tree (f x)) R m' L' r) ∧
+      (¬ Den true L (tree x) p → Leads M A.oracle st w.top [.ptr p] w.old [.ptr p])
 
 theorem user_tree (tree : U → Tree) (f : U → U) (w : Walk) (h : Is tree f ⟨0, w.data⟩) : ComputesTree tree f w := by
-  intro M O hp st hm x p ps hr hc
+  intro M A hp mk st L H R x p hh hd room
   rw [show tree (f x) = (tree x).map w.g from (h x).trans (pass_none _ _)]
-  exact checked_ok (Walk.placed_links hp) st hr hc hm
+  exact walk_ok mk (Walk.placed_links hp) st hh hd room
 
 /-- `ComputesTree` for the name `top` and any names of the other functions. -/
 def ComputesTrees (tree : U → Tree) (f : U → U) (top : GlobalSym) (data : List (Exp .i32)) : Prop :=
-  ∀ check own old, ComputesTree tree f ⟨top, check, own, old, data⟩
+  ∀ check own copy share old, ComputesTree tree f ⟨top, check, own, copy, share, old, data⟩
 
 theorem user_trees (tree : U → Tree) (f : U → U) (top : GlobalSym) (data : List (Exp .i32)) (h : Is tree f ⟨0, data⟩) :
-    ComputesTrees tree f top data := fun check own old => user_tree tree f ⟨top, check, own, old, data⟩ h
+    ComputesTrees tree f top data := fun check own copy share old => user_tree tree f ⟨top, check, own, copy, share, old, data⟩ h
 
 /-! ## Data
 
