@@ -25,8 +25,6 @@ theorem lookup_bind (env : VarEnv) (x y : Nat) (v : Semantics.Val) :
 /-- `env'` has the bindings of `env` below `c`. -/
 def Agree (c : Nat) (env env' : VarEnv) : Prop := ∀ x, x < c → env'.lookup? x = env.lookup? x
 
-theorem Agree.refl (c env) : Agree c env env := fun _ _ => rfl
-
 theorem Agree.trans {c c' e1 e2 e3} (h : c ≤ c') (h1 : Agree c e1 e2) (h2 : Agree c' e2 e3) :
     Agree c e1 e3 := fun x hx => (h2 x (Nat.lt_of_lt_of_le hx h)).trans (h1 x hx)
 
@@ -93,13 +91,13 @@ theorem code_ok {P : ProgEnv} {jps : JPEnv} {h : Heap} {Q : Semantics.Val → He
   | param p =>
     intro c k env hw H hk
     have := H.param p (by simpa [Exp.wf] using hw)
-    exact hk _ _ _ (Nat.le_refl _) (Agree.refl _ _) this.1 this.2
+    exact hk _ _ _ (Nat.le_refl _) (fun _ _ => rfl) this.1 this.2
   | idx =>
     intro c k env hw H hk
-    exact hk _ _ _ (Nat.le_refl _) (Agree.refl _ _) (H.idx hw).1 (H.idx hw).2
+    exact hk _ _ _ (Nat.le_refl _) (fun _ _ => rfl) (H.idx hw).1 (H.idx hw).2
   | acc =>
     intro c k env hw H hk
-    exact hk _ _ _ (Nat.le_refl _) (Agree.refl _ _) (H.acc hw).1 (H.acc hw).2
+    exact hk _ _ _ (Nat.le_refl _) (fun _ _ => rfl) (H.acc hw).1 (H.acc hw).2
   | bin op a b iha ihb =>
     intro c k env hw H hk
     simp only [Exp.wf, Bool.and_eq_true] at hw
@@ -228,7 +226,7 @@ theorem paramsFrom_bind (ts : List Ty) : ∀ (s : Nat) (xs : List UInt64) (env :
   | nil =>
     intro s xs env hl
     cases xs with
-    | nil => exact ⟨env, rfl, Agree.refl _ _, nofun⟩
+    | nil => exact ⟨env, rfl, fun _ _ => rfl, nofun⟩
     | cons => simp at hl
   | cons t ts ih =>
     intro s xs env hl

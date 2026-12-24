@@ -24,20 +24,59 @@ def okCond : GuardCond → Bool
 theorem cond_transfer {c env} {h h' : Heap} (hc : okCond c = true) : evalGuard c env h' = evalGuard c env h := by
   cases c <;> first | rfl | cases hc
 
+mutual
 /-- Worker body: no allocation, count, reuse or call; `cases` on literals only, `guard` on words only.
     This is what the proofs need. What a rule accepts is `workerOk`, which is narrower. -/
-inductive RO : Code → Prop
-  | letLit {d t l k} : RO k → RO (.letLit d t l k)
-  | letOp {d t op a k} : okOp op = true → RO k → RO (.letOp d t op a k)
-  | cases {s alts d} : (∀ al ∈ alts, ∃ l b, al = Alt.litAlt l b) →
-      (∀ l b, Alt.litAlt l b ∈ alts → RO b) → (∀ b, d = some b → RO b) → RO (.cases s alts d)
-  | jp {i ps b k} : RO b → RO k → RO (.jp i ps b k)
-  | jmp {i a} : RO (.jmp i a)
-  | ret {x} : RO (.ret x)
-  | guard {c a b} : okCond c = true → RO a → RO b → RO (.guard c a b)
+def RO : Code → Bool
+  | .letLit _ _ _ k => RO k
+  | .letOp _ _ op _ k => okOp op && RO k
+  | .cases _ alts d => ROAlts alts && ROOpt d
+  | .jp _ _ b k => RO b && RO k
+  | .jmp .. | .ret _ => true
+  | .guard c a b => okCond c && RO a && RO b
+  | .alloc .. | .reuse .. | .rcInc .. | .rcDec .. | .call .. | .unreachable => false
+def ROAlts : List (Alt Code) → Bool
+  | [] => true
+  | .litAlt _ b :: r => RO b && ROAlts r
+  | .ctorAlt .. :: _ => false
+def ROOpt : Option Code → Bool
+  | none => true
+  | some b => RO b
+end
 
-inductive ROJ : JPEntry → Prop
-  | mk {i ps ce cj b} : RO b → (∀ e ∈ cj, ROJ e) → ROJ (.mk i ps ce cj b)
+mutual
+/-- A join point entry whose body and captured join points are all worker code. -/
+def ROJ : JPEntry → Bool
+  | .mk _ _ _ cj b => RO b && ROJs cj
+def ROJs : List JPEntry → Bool
+  | [] => true
+  | e :: r => ROJ e && ROJs r
+end
+
+theorem ROAlts_iff : ∀ {alts : List (Alt Code)}, ROAlts alts = true ↔
+    (∀ al ∈ alts, ∃ l b, al = Alt.litAlt l b) ∧ ∀ l b, Alt.litAlt l b ∈ alts → RO b = true
+  | [] => by simp [ROAlts]
+  | .litAlt l b :: r => by
+    simp only [ROAlts, Bool.and_eq_true, ROAlts_iff (alts := r), List.mem_cons]
+    constructor
+    · rintro ⟨hb, hl, hr⟩
+      refine ⟨?_, ?_⟩
+      · rintro al (rfl | h)
+        · exact ⟨_, _, rfl⟩
+        · exact hl al h
+      · rintro l' b' (h | h)
+        · cases h; exact hb
+        · exact hr _ _ h
+    · rintro ⟨hl, hr⟩
+      exact ⟨hr l b (.inl rfl), fun al h => hl al (.inr h), fun l' b' h => hr l' b' (.inr h)⟩
+  | .ctorAlt .. :: _ => by simp [ROAlts]
+
+theorem ROOpt_iff {d : Option Code} : ROOpt d = true ↔ ∀ b, d = some b → RO b = true := by
+  cases d <;> simp [ROOpt]
+
+theorem ROJs_iff : ∀ {es : List JPEntry}, ROJs es = true ↔ ∀ e ∈ es, ROJ e = true
+  | [] => by simp [ROJs]
+  | e :: r => by simp [ROJs, ROJs_iff (es := r)]
 
 theorem Extends.wf {h h' : Heap} (e : Extends h h') {v} (hv : valWellFormed h v = true) :
     valWellFormed h' v = true := by
@@ -130,48 +169,52 @@ theorem transfer {p p' : ProgEnv} {env jps h c Q} (hE : OmniEval p env jps h c Q
       OmniEval p' env jps h' c (fun v k => k = h' ∧ Q v h) := by
   induction hE with
   | ret hx hw hQ => intro _ _ h' e; exact .ret hx (e.wf hw) ⟨rfl, hQ⟩
-  | letLit _ ih => intro hr hj h' e; cases hr with | letLit hk => exact .letLit (ih hk hj h' e)
+  | letLit _ ih => intro hr hj h' e; simp only [RO] at hr; exact .letLit (ih hr hj h' e)
   | letOp ha hv _ ih =>
-    intro hr hj h' e; cases hr with
-    | letOp ho hk => exact .letOp ha (op_transfer e ho hv) (ih hk hj h' e)
+    intro hr hj h' e
+    simp only [RO, Bool.and_eq_true] at hr
+    exact .letOp ha (op_transfer e hr.1 hv) (ih hr.2 hj h' e)
   | cases hs hm _ ih =>
-    intro hr hj h' e; cases hr with
-    | cases hl hb hd =>
-      obtain ⟨h1, h2⟩ := matchCases_lit (h' := h') hl hm
-      refine .cases hs h1 (ih ?_ hj h' e)
-      rcases h2 with ⟨l, h2⟩ | h2
-      · exact hb _ _ h2
-      · exact hd _ h2
+    intro hr hj h' e
+    simp only [RO, Bool.and_eq_true, ROAlts_iff, ROOpt_iff] at hr
+    obtain ⟨⟨hl, hb⟩, hd⟩ := hr
+    obtain ⟨h1, h2⟩ := matchCases_lit (h' := h') hl hm
+    refine .cases hs h1 (ih ?_ hj h' e)
+    rcases h2 with ⟨l, h2⟩ | h2
+    · exact hb _ _ h2
+    · exact hd _ h2
   | jp _ ih =>
-    intro hr hj h' e; cases hr with
-    | jp hb hk =>
-      refine .jp (ih hk ?_ h' e)
-      intro x hx
-      rcases List.mem_cons.mp hx with rfl | hx
-      · exact .mk hb hj
-      · exact hj x ((List.mem_filter.mp hx).1)
+    intro hr hj h' e
+    simp only [RO, Bool.and_eq_true] at hr
+    refine .jp (ih hr.2 ?_ h' e)
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · simp only [ROJ, Bool.and_eq_true]; exact ⟨hr.1, ROJs_iff.mpr hj⟩
+    · exact hj x ((List.mem_filter.mp hx).1)
   | jmp ha hf hb _ ih =>
     intro hr hj h' e
     have hJ := hj _ (List.mem_of_find?_eq_some hf)
-    cases hJ with
-    | mk hB hC =>
-      refine .jmp ha hf hb (ih hB ?_ h' e)
-      intro x hx
-      rcases List.mem_cons.mp hx with rfl | hx
-      · exact .mk hB hC
-      · exact hC x ((List.mem_filter.mp hx).1)
-  | alloc => intro hr; cases hr
-  | reuse => intro hr; cases hr
-  | rcInc => intro hr; cases hr
-  | rcDec => intro hr; cases hr
-  | callInternal => intro hr; cases hr
-  | callExtern => intro hr; cases hr
+    have hJ' := hJ
+    simp only [ROJ, Bool.and_eq_true, ROJs_iff] at hJ'
+    refine .jmp ha hf hb (ih hJ'.1 ?_ h' e)
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact hJ
+    · exact hJ'.2 x ((List.mem_filter.mp hx).1)
+  | alloc => intro hr; simp [RO] at hr
+  | reuse => intro hr; simp [RO] at hr
+  | rcInc => intro hr; simp [RO] at hr
+  | rcDec => intro hr; simp [RO] at hr
+  | callInternal => intro hr; simp [RO] at hr
+  | callExtern => intro hr; simp [RO] at hr
   | guardTrue hg _ ih =>
-    intro hr hj h' e; cases hr with
-    | guard hc ha _ => exact .guardTrue ((cond_transfer hc).trans hg) (ih ha hj h' e)
+    intro hr hj h' e
+    simp only [RO, Bool.and_eq_true] at hr
+    exact .guardTrue ((cond_transfer hr.1.1).trans hg) (ih hr.1.2 hj h' e)
   | guardFalse hg _ ih =>
-    intro hr hj h' e; cases hr with
-    | guard hc _ hb => exact .guardFalse ((cond_transfer hc).trans hg) (ih hb hj h' e)
+    intro hr hj h' e
+    simp only [RO, Bool.and_eq_true] at hr
+    exact .guardFalse ((cond_transfer hr.1.1).trans hg) (ih hr.2 hj h' e)
 
 /-! ## The Boolean check of a worker -/
 
@@ -200,19 +243,19 @@ theorem wordOp_ok {op r} (h : LeanNative.Replace.wordOp op = some r) : okOp op =
 
 theorem wordCode_ro : ∀ (c : Code) {vars jps}, LeanNative.Replace.wordCode vars jps c = true → RO c
   | .letLit _ _ (.word .i64 _) k, vars, jps, h => by
-    simp only [LeanNative.Replace.wordCode, Bool.and_eq_true] at h; exact .letLit (wordCode_ro k h.2)
+    simp only [LeanNative.Replace.wordCode, Bool.and_eq_true] at h; simpa only [RO] using wordCode_ro k h.2
   | .letOp _ _ op _ k, vars, jps, h => by
     simp only [LeanNative.Replace.wordCode] at h
     split at h
-    · rename_i ho; simp only [Bool.and_eq_true] at h; exact .letOp (wordOp_ok ho) (wordCode_ro k h.2)
+    · rename_i ho; simp only [Bool.and_eq_true] at h; simp only [RO, Bool.and_eq_true]; exact ⟨wordOp_ok ho, wordCode_ro k h.2⟩
     · cases h
   | .jp _ _ b k, vars, jps, h => by
-    simp only [LeanNative.Replace.wordCode, Bool.and_eq_true] at h; exact .jp (wordCode_ro b h.1.2) (wordCode_ro k h.2)
-  | .jmp .., _, _, _ => .jmp
-  | .ret _, _, _, _ => .ret
+    simp only [LeanNative.Replace.wordCode, Bool.and_eq_true] at h; simp only [RO, Bool.and_eq_true]; exact ⟨wordCode_ro b h.1.2, wordCode_ro k h.2⟩
+  | .jmp .., _, _, _ => by simp [RO]
+  | .ret _, _, _, _ => by simp [RO]
   | .guard _ a b, vars, jps, h => by
     simp only [LeanNative.Replace.wordCode, Bool.and_eq_true] at h
-    exact .guard (wordCond_ok h.1.1) (wordCode_ro a h.1.2) (wordCode_ro b h.2)
+    simp only [RO, Bool.and_eq_true]; exact ⟨⟨wordCond_ok h.1.1, wordCode_ro a h.1.2⟩, wordCode_ro b h.2⟩
   | .letLit _ _ (.word .i1 _) _, _, _, h | .letLit _ _ (.word .i8 _) _, _, _, h
   | .letLit _ _ (.word .i16 _) _, _, _, h | .letLit _ _ (.word .i32 _) _, _, _, h
   | .letLit _ _ (.word .usize _) _, _, _, h | .letLit _ _ (.imm _) _, _, _, h
@@ -222,7 +265,7 @@ theorem wordCode_ro : ∀ (c : Code) {vars jps}, LeanNative.Replace.wordCode var
 
 theorem workerCode_ro {a w} {c : Code} {vars} (h : workerCode a w vars c = true) : RO c := by
   fun_induction workerCode a w vars c with
-  | case1 vars x ty off b k ih => simp only [Bool.and_eq_true] at h; exact .letOp rfl (ih h.2)
+  | case1 vars x ty off b k ih => simp only [Bool.and_eq_true] at h; simpa only [RO, okOp, Bool.true_and] using ih h.2
   | case2 => exact wordCode_ro _ h
 
 theorem workerOk_ro {w d} (h : workerOk w d = true) : RO d.body := by
@@ -277,18 +320,18 @@ def started (h : Heap) (c a : Addr) (sc : List (ScalarTy × BitVec 64)) (r : Bit
 def joined (h : Heap) (p c a : Addr) (sc : List (ScalarTy × BitVec 64)) (t r : BitVec 64) : Heap :=
   ((h.eraseCell p).writeCell c (cellObj t r)).writeCell a (argsObj sc)
 
-/-- Start of worker `d`. The worker is part of the operation, not an argument. -/
+/-- Start of worker `d`. The worker is part of the operation, not an argument.
+    First branch, refused: any error code; POSIX leaves the thread id word undefined.
+    Second branch: accepted. -/
 def startRule (d : Decl) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
   ∃ c a t0 r0 sc r, args = [.ptr c, .ptr a] ∧ c ≠ a ∧ Inv h ∧
     h.lookup? c = some (cellObj t0 r0) ∧ h.lookup? a = some (argsObj sc) ∧ Yields d a (argsObj sc) r ∧
-    -- refused: any error code; POSIX leaves the thread id word undefined
     (∀ e t, ScalarTy.i32.clamp e = e → e ≠ 0#64 → Q (.word .i32 e) (h.writeCell c (cellObj t r0))) ∧
-    -- accepted
     Q (.word .i32 0#64) (started h c a sc r)
 
+/-- Join of a running thread. The thread id word has any value afterwards, so no result can depend on it. -/
 def joinRule (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
   ∃ c p a sc r, args = [.ptr c] ∧ Inv h ∧ (p, rec c a sc r) ∈ h.cells ∧
-    -- the thread id word has any value afterwards, so no result can depend on it
     ∀ t, Q (.word .i32 0#64) (joined h p c a sc t r)
 
 def ext (ds : List Decl) (fn : String) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
