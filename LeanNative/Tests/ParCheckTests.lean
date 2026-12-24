@@ -147,6 +147,20 @@ def refusal (glibc : Bool) (v : String) : Option String :=
 #guard refusal true "4" == none
 #guard ["1", "4"].all fun v =>
   refusal false v == some "[lean-native] --dataflow-workers needs an x86-64 Linux host with glibc"
+-- the first `--lto` or `--opt` wins in the driver, so a second one must not pass unread
+#guard ["--lto=thin", "--lto", "--opt=-O2"].all fun x =>
+  match LeanNative.Driver.Par.workersOf ["--dataflow-workers=1", "--lto=off", "--opt=-O3", x] .hybrid true false true with
+  | .error e => e.endsWith "given twice"
+  | .ok _ => false
+-- coreutils marks a digest whose path contains a backslash or a newline
+run_cmd do
+  let dir ← IO.FS.createTempDir
+  for name in ["plain", "a\\b", "a\nb", "-c"] do
+    IO.FS.writeFile (dir / name) "abc"
+    let got ← LeanNative.Driver.Par.sha256Of (dir / name).toString
+    unless got == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" do
+      throwError "sha256Of {name.quote}: {got}"
+  IO.FS.removeDirAll dir
 -- W, min_n and the interface version are in every parallel cache key
 #guard (LeanNative.Driver.Par.cacheTag 4 != LeanNative.Driver.Par.cacheTag 8) && LeanNative.Driver.Par.cacheTag 4 != ""
 #guard LeanNative.Driver.Par.minItems 4 == 65536 && LeanNative.Driver.Par.minItems 5 == 1048576

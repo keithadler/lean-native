@@ -3,8 +3,9 @@ import LeanNative.Backend.ParLower
 
 `threadsOk` reads the module that is printed. It does not trust `lowerPar`: it looks at every function,
 declaration, global and instruction. It decides the generated-code part of clause (5) of the trust text
-and checks 4 to 8 of the assessment as far as one module can show them. There is NO theorem that it
-implies clause (5): LLVM code with calls has no semantics in this repository.
+that one module can show. Proved (`threads_ok_checked`, `Proofs/Par/LL/Check.lean`): in an accepted module
+a call of `f` returns the value of the sequential loop, given the premises `Runtime` and `Threads`. No theorem
+says that real threads satisfy `Threads`; that is what clause (5) trusts.
 -/
 namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0

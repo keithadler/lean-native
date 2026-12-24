@@ -1,4 +1,4 @@
-# What `demo_par_sum_squares.py` needs, on top of contract draft 23
+# What `demo_par_sum_squares.py` needs, on top of contract draft 24
 
 Names and numbers are in the block at the top of the test.
 

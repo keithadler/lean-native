@@ -88,8 +88,8 @@ private def exercise (dir : System.FilePath) : IO Unit := do
   let counted (name : String) (r : IO.Process.Output) (want : Nat) : IO Unit := do
     unless r.stderr.contains s!"dataflow_rewritten={want} " do
       failed.modify (s!"{name}: want dataflow_rewritten={want}, got {r.stderr.take 300}" :: ·)
-  let printsAs (label out expected : String) : IO Unit := do
-    let run ← IO.Process.output { cmd := path out, args := #["5"] }
+  let printsAs (label out expected : String) (n : String := "5") : IO Unit := do
+    let run ← IO.Process.output { cmd := path out, args := #[n] }
     unless run.stderr ++ run.stdout == expected do
       failed.modify (s!"{label}: printed {repr (run.stderr ++ run.stdout)}, stock prints {repr expected}" :: ·)
   let compile (mod : String) (src : String) : IO Unit := do
@@ -110,7 +110,10 @@ private def exercise (dir : System.FilePath) : IO Unit := do
       failed.modify (s!"{name} with workers: receipt lacks {receipt}: {w.stdout.take 600}" :: ·)
     if w.exitCode != 0 then
       failed.modify (s!"{name} with workers: build failed: {w.stderr.take 600}" :: ·)
-    else printsAs s!"{name} with workers" s!"{name}4" expected
+    else
+      printsAs s!"{name} with workers" s!"{name}4" expected
+      -- Above the threshold of 65536 the threads run.
+      if name == "Plain" then printsAs "Plain on threads" "Plain4" "333328333350000\n" "100000"
   -- The stored code of `PassRestored` has a variable whose number the compiler hands out again.
   for (name, src, rewritten, expected, _) in programs do
     if name == "Plain" || name.endsWith "Restored" then

@@ -41,8 +41,9 @@ def workersOf (args : List String) (mode : BackendMode) (enableDataflow fromOlea
     if !(mode == .hybrid && enableDataflow && !fromOlean) then
       throw s!"[lean-native] {flagName} needs --backend=hybrid --enable-dataflow and a source file"
     if !glibc then throw s!"[lean-native] {flagName} needs an x86-64 Linux host with glibc"
-    let opts := args.filter fun x => x == "--opt" || x.startsWith "--opt="
-    if opts.length > 1 then throw s!"[lean-native] {flagName}: --opt given twice"
+    for opt in ["--opt", "--lto"] do
+      if (args.filter fun x => x == opt || x.startsWith (opt ++ "=")).length > 1 then
+        throw s!"[lean-native] {flagName}: {opt} given twice"
     if !["-O0", "-O1", "-O2", "-O3"].contains (findFlagValue args "--opt" "-O3") then
       throw s!"[lean-native] {flagName} supports --opt=-O0..-O3"
     if findFlagValue args "--lto" "off" != "off" then throw s!"[lean-native] {flagName} requires --lto=off"
@@ -64,8 +65,9 @@ def minItems (W : Nat) : Nat := if W ≤ 4 then 65536 else 1048576
 def cacheTag (W : Nat) : String :=
   s!"\npar={ThreadRules.interfaceVersion}\nworkers={W}\nmin_n={minItems W}"
 
+/-- `--zero` keeps coreutils from marking a path that contains a backslash or a newline. -/
 def sha256Of (path : String) : IO String := do
-  let out ← IO.Process.output { cmd := "sha256sum", args := #[path] }
+  let out ← IO.Process.output { cmd := "sha256sum", args := #["--zero", "--", path] }
   return ((out.stdout.splitOn " ").headD "")
 
 /-- Adds the parallel fields to a receipt's JSON object. -/

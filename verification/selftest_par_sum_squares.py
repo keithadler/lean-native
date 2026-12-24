@@ -194,9 +194,9 @@ if W > 1:
     elif "threadsOk (x : Nat) : Bool := false" in lean: refused = "threadsOk"
     elif "IO Bool := pure false" in lean: refused = "link"
 parallel = W > 1 and refused is None
-min_n = 65536 if W <= (5 if BUG == "minN-5" else 4) else 262144
+min_n = 65536 if W <= (5 if BUG == "minN-5" else 4) else 1048576
 defs = [f"-DPROGRAM={program}"] + ([f"-DW={W}", f"-DMIN_N={min_n}"] if parallel else ["-DSEQUENTIAL", "-DW=1"])
-if BUG == "minN-5-binary" and W == 5: defs = [d.replace("MIN_N=262144", "MIN_N=65536") for d in defs]
+if BUG == "minN-5-binary" and W == 5: defs = [d.replace("MIN_N=1048576", "MIN_N=65536") for d in defs]
 if startup: defs.append("-DSTARTUP")
 sym = "l_sumSquares"
 if len(names) == 2:
@@ -383,7 +383,7 @@ def part_d(work: Path, root: Path, driver: Path) -> None:
     case("combination-accepted-at-W1", cache, r"--lto=thin at W=1 \(rc=0", "combo-at-W1")
     case("output-left-on-refusal", cache, r"left \['sq\.lnir\.ll'\]", "output-left")
     case("minN-wrong-for-W5", cache, r"build receipt W=5: .{0,160}'min_n': 65536", "minN-5")
-    case("minN-wrong-in-the-W5-binary", cache, r"W=5 n=262143: 5 thread starts", "minN-5-binary")
+    case("minN-wrong-in-the-W5-binary", cache, r"W=5 n=1048575: 5 thread starts", "minN-5-binary")
     case("variant-wrong-reason", "7-zero-starts", r"dataflow_parallel_refused='lowerPar', expected 'recognition'", "variant-reason")
     case("refused-list-absent", "7-zero-starts", r"dataflow_parallel=None, expected \[\]", "no-empty-list")
     case("startup-not-refused", start, r"initialize n=65536: 4 thread starts", "startup-ignored")

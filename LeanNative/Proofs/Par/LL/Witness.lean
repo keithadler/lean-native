@@ -125,5 +125,3 @@ theorem threads_ok_orc {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W 
   threads_ok h hn (runtime ll gl (startName f) a refuse mix) ha (threads ll gl (startName f) a refuse mix) n hm hr
 
 end ThreadRules.LL
-
-#print axioms ThreadRules.LL.threads_ok_orc

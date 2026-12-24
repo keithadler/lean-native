@@ -191,6 +191,11 @@ the runtime.
   - `Lean.findSysroot` (which honours `LEAN_SYSROOT`), `Lean.findOLean` and `realPath` find the
     toolchain directory and the `.olean` that was imported, and nobody else writes in that directory.
     If the test fails, the module counts as user code.
+  - The second compile of a dataflow candidate, in a fresh environment with the toolchain's modules and
+    default options, gives the code stock Lean gives for that definition when no module of the user's
+    interferes. Its comparison with the code stock C is printed from leaves out what `EmitC` does not
+    print: names of variables, names of the helpers (numbered by first use), level parameters and the
+    inline mark.
 - **Not tested:** Executing project FFI calls (`lean-sys`, `lean-ui`): `build-exe` does not link
   project C libraries, so those calls are exercised only by the coverage census.
 
