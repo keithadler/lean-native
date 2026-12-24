@@ -14,6 +14,7 @@ structure Names (m : Module) : Prop where
   decls : ∀ d ∈ m.decls, ¬ Reserved d.name
   sigs : ∀ s ∈ m.externSigs, ¬ Reserved s.1
   consts : ∀ c ∈ m.constReads, ¬ Reserved c.1
+  shim : ∀ d ∈ m.decls, LeanNative.Backend.RuntimeAbi.lookupRuntimeShim? d.name = none
 
 /-- Calls and thread starts look the worker up in the same list. -/
 def progOf (m : Module) : ProgEnv := { decls := m.decls, extCall := ext m.decls }

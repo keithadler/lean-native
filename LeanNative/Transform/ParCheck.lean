@@ -1,5 +1,6 @@
 import LeanNative.IR.LNIR0
 import LeanNative.Transform.Replace.Lower
+import LeanNative.Backend.RuntimeAbi
 
 /-! # P1: the parallel declarations, their check and their installation
 
@@ -95,7 +96,9 @@ def sqE : Exp := .bin .mul .idx .idx
 
 def reserved (s : String) : Bool := s == "thread_join" || "thread_start:".toList.isPrefixOf s.toList
 
+/-- A declaration named like a runtime shim would hide it from the code generator. -/
 def namesOk (m : Module) : Bool :=
+  m.decls.all (fun d => (LeanNative.Backend.RuntimeAbi.lookupRuntimeShim? d.name).isNone) &&
   decide (m.decls.map (·.name)).Nodup && m.decls.all (!reserved ·.name) &&
   m.externSigs.all (!reserved ·.1) && m.constReads.all (!reserved ·.1)
 

@@ -69,20 +69,31 @@ def pureWorker (fn : LLVMFn) : Option LLVMFn := do
   guard (fn.blocks.all fun b => b.body.all (!isCall ·))
   return fn
 
-/-- LLVM code for a module in which `parOk` holds. Refused: a taken name. -/
-def lowerPar (m : Module) (f : String) (e : LeanNative.Replace.Exp) (W minN : Nat) (arch : TargetArch := .x86_64) :
+/-- Version of the thread operations and of the code `lowerParFrom` adds; part of the parallel cache key. -/
+def interfaceVersion : String := "1"
+
+/-- `m` with the two thread operations declared, as the code generator is given it. -/
+def withThreadOps (m : Module) (f : String) : Module :=
+  { m with externSigs := ("thread_start:" ++ workerName f, [.obj, .obj], .scalar .i32) ::
+      ("thread_join", [.obj], .scalar .i32) :: m.externSigs }
+
+/-- LLVM code for a module in which `parOk` holds, from the assembly `base` of `withThreadOps m f`.
+    Refused: a taken name. -/
+def lowerParFrom (base : LLVMModule) (m : Module) (f : String) (e : LeanNative.Replace.Exp) (W minN : Nat) :
     Option LLVMModule := do
   guard (parOk m f e W minN)
   let ops := ["thread_start:" ++ workerName f, "thread_join"]
-  let ll ← assembleModule { m with externSigs :=
-    (ops[0]!, [.obj, .obj], .scalar .i32) :: (ops[1]!, [.obj], .scalar .i32) :: m.externSigs } arch
   let new := [startFn f, spawnFn f, joinFn f]
   let names := new.map (·.name) ++ threadExterns.map (·.name)
-  let taken := ll.fns.map (·.name) ++ ll.externs.map (·.name) ++ ll.globals.map (·.name) ++ outsideNames m
+  let taken := base.fns.map (·.name) ++ base.externs.map (·.name) ++ base.globals.map (·.name) ++ outsideNames m
   guard (names.all (!taken.contains ·))
-  let fns ← ll.fns.mapM fun fn => if fn.name = workerName f then pureWorker fn else some fn
-  verifyModuleRoundtrip { ll with
-    externs := ll.externs.filter (!ops.contains ·.name) ++ threadExterns
+  let fns ← base.fns.mapM fun fn => if fn.name = workerName f then pureWorker fn else some fn
+  verifyModuleRoundtrip { base with
+    externs := base.externs.filter (!ops.contains ·.name) ++ threadExterns
     fns := fns.map (fun fn => { fn with blocks := fn.blocks.map fun b => { b with body := b.body.map (redirect f) } }) ++ new }
+
+def lowerPar (m : Module) (f : String) (e : LeanNative.Replace.Exp) (W minN : Nat) (arch : TargetArch := .x86_64) :
+    Option LLVMModule := do
+  lowerParFrom (← assembleModule (withThreadOps m f) arch) m f e W minN
 
 end ThreadRules

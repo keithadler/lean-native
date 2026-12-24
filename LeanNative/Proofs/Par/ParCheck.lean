@@ -108,8 +108,8 @@ theorem reserved_iff (s : String) : reserved s = true ↔ Reserved s := by
 
 theorem namesOk_iff (m : Module) : namesOk m = true ↔ Names m := by
   have r : ∀ s, (!reserved s) = true ↔ ¬ Reserved s := fun s => by rw [← reserved_iff]; simp
-  simp only [namesOk, Bool.and_eq_true, decide_eq_true_iff, List.all_eq_true, r]
-  exact ⟨fun ⟨⟨⟨a, b⟩, c⟩, d⟩ => ⟨a, b, c, d⟩, fun ⟨a, b, c, d⟩ => ⟨⟨⟨a, b⟩, c⟩, d⟩⟩
+  simp only [namesOk, Bool.and_eq_true, decide_eq_true_iff, List.all_eq_true, r, Option.isNone_iff_eq_none]
+  exact ⟨fun ⟨⟨⟨⟨s, a⟩, b⟩, c⟩, d⟩ => ⟨a, b, c, d, s⟩, fun ⟨a, b, c, d, s⟩ => ⟨⟨⟨⟨s, a⟩, b⟩, c⟩, d⟩⟩
 
 /-! ## The three declarations -/
 

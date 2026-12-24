@@ -727,14 +727,15 @@ def verifyLeafFnVeIR (d : LNIR0.Decl) (fn : LLVMFn) : Bool := Id.run do
 
 /-- Deterministic 64-hex BLAKE3 key over `(compilerVersion, arch, ltoMode, calleeSigs, decl_lnir_repr)`. -/
 def declCacheKey (ver : String) (arch : TargetArch) (ltoMode : String)
-    (localSigs externSigs : List (String × List LNIRType × LNIRType)) (d : LNIR0.Decl) : String :=
+    (localSigs externSigs : List (String × List LNIRType × LNIRType)) (d : LNIR0.Decl)
+    (tag : String := "") : String :=
   let used := d.body.callees
   let relLocal := localSigs.filter (fun (n, _, _) => used.contains n || n == d.name)
   let relExtern := externSigs.filter (fun (n, _, _) => used.contains n)
   let preimage :=
     s!"lean-native.decl-ll.v1\nver={ver}\narch={arch.triple}|{arch.dataLayout}\nlto={ltoMode}\n" ++
     s!"local_sigs={reprStr relLocal}\nextern_sigs={reprStr relExtern}\ndecl={reprStr d}"
-  blake3Str preimage
+  blake3Str (preimage ++ tag)
 
 def renderSingleDeclLLVMModule? (arch : TargetArch)
     (localSigs externSigs : List (String × List LNIRType × LNIRType))
@@ -792,12 +793,18 @@ def verifyCachedDeclLLVM? (arch : TargetArch)
 def declCachePath (cacheDir : System.FilePath) (key : String) : System.FilePath :=
   cacheDir / "decls" / (key.take 2).toString / s!"{key}.ll"
 
-/-- Lower `m : LNIR0.Module` using the zero-TCB per-declaration content-addressed cache, falling back
-    fail-closed to fresh `lowerDeclToFn` whenever a cache entry is missing, corrupt, or tampered,
-    then applying `ExtAttrs.verifyAnnotatedExtAttrs?` (`verifyModuleRoundtrip`). -/
-def emitCachedModuleLLVMExtAttr? (m : LNIR0.Module) (arch : TargetArch := TargetArch.hostDefault)
-    (ltoMode : String := "off") (cacheDirOverride? : Option System.FilePath := none) :
-    IO (Option (String × DeclCacheStats)) := do
+/-- Store one cache entry; a failure to write is not an error. -/
+def writeCacheEntry (path : System.FilePath) (text : String) : IO Unit :=
+  try writeFileAtomic path text catch _ => pure ()
+
+/-- Assemble `m : LNIR0.Module` using the zero-TCB per-declaration content-addressed cache, falling back
+    fail-closed to fresh `lowerDeclToFn` whenever a cache entry is missing, corrupt, or tampered.
+    A declaration for which `uncached` holds is lowered fresh and has no entry. -/
+def assembleCachedModule? (m : LNIR0.Module) (arch : TargetArch) (ltoMode : String)
+    (cacheDirOverride? : Option System.FilePath := none) (tag : String := "")
+    (write : System.FilePath → String → IO Unit := writeCacheEntry)
+    (uncached : LNIR0.Decl → Bool := fun _ => false) :
+    IO (Option (LLVMModule × DeclCacheStats)) := do
   match arch with
   | .hostUnknown => return none
   | _ =>
@@ -811,7 +818,14 @@ def emitCachedModuleLLVMExtAttr? (m : LNIR0.Module) (arch : TargetArch := Target
     let mut extNames : List String := []
     let mut stats : DeclCacheStats := {}
     for d in m.decls do
-      let key := declCacheKey compilerCacheVersion arch ltoMode localSigs m.externSigs d
+      if uncached d then
+        let some (fn, exts) := lowerDeclToFn localSigs d (externSigs := m.externSigs) | return none
+        fns := fns ++ [fn]
+        for e in exts do
+          if !extNames.contains e && !m.decls.any (·.name == e) then
+            extNames := extNames ++ [e]
+        continue
+      let key := declCacheKey compilerCacheVersion arch ltoMode localSigs m.externSigs d tag
       let path := declCachePath cacheDir key
       let mut resolved? : Option (LLVMFn × List String) := none
       if !disabled then
@@ -842,7 +856,7 @@ def emitCachedModuleLLVMExtAttr? (m : LNIR0.Module) (arch : TargetArch := Target
               renderSingleDeclLLVMModule? arch localSigs m.externSigs d
             | return none
           if !disabled then
-            try writeFileAtomic path (PP.ppModule singleMod) catch _ => pure ()
+            write path (PP.ppModule singleMod)
           pure (freshFn, freshExts)
       fns := fns ++ [fn]
       for e in exts do
@@ -862,9 +876,16 @@ def emitCachedModuleLLVMExtAttr? (m : LNIR0.Module) (arch : TargetArch := Target
       externs := llExterns
       fns := fns
     }
-    let some verified := verifyModuleRoundtrip assembled | return none
-    let some annotated := LeanNative.Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch verified | return none
-    return some (PP.ppModule annotated, stats)
+    return some (assembled, stats)
+
+/-- `assembleCachedModule?`, then `verifyModuleRoundtrip` and `ExtAttrs.verifyAnnotatedExtAttrs?`, as text. -/
+def emitCachedModuleLLVMExtAttr? (m : LNIR0.Module) (arch : TargetArch := TargetArch.hostDefault)
+    (ltoMode : String := "off") (cacheDirOverride? : Option System.FilePath := none) :
+    IO (Option (String × DeclCacheStats)) := do
+  let some (assembled, stats) ← assembleCachedModule? m arch ltoMode cacheDirOverride? | return none
+  let some verified := verifyModuleRoundtrip assembled | return none
+  let some annotated := LeanNative.Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch verified | return none
+  return some (PP.ppModule annotated, stats)
 
 /-! ## 6. Zero-Trust G10 `Schedule` Certificate CAS (`/v1/cas/certs/{key}`) -/
 
@@ -986,13 +1007,6 @@ def resolveCachedSchedule (plan : DataflowPlan) (hw : HardwareProfile)
   return (fresh, false)
 
 /-! ## 7. Stage-4 Deterministic Verification & Compilation Receipt CAS (`/v1/cas/receipts/{key}`) -/
-
-private def escJson (s : String) : String :=
-  s.foldl (init := "") fun acc c =>
-    if c == '"' then acc ++ "\\\""
-    else if c == '\\' then acc ++ "\\\\"
-    else if c == '\n' then acc ++ "\\n"
-    else acc.push c
 
 /-- Canonical Stage-4 receipt key preimage (`WIRE_CONTRACT.md` §2.D):
     `{"schema":1,"tool":...,"tool_version":...,"target_blake3":...,"policy_blake3":...}`. -/

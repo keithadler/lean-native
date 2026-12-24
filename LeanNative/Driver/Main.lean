@@ -446,12 +446,8 @@ def runMain (args : List String) : IO UInt32 := do
       let arch := TargetArch.hostDefault
       let enableDataflow := rest.contains "--enable-dataflow"
       let start ← IO.monoMsNow
-      let emit4 (recp : BackendReceipt) (stats : ArtifactCache.DeclCacheStats) : IO Unit := do
-        let targetDigest ← computeTargetDigest srcPath fromOlean?
-        let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag enableDataflow
-        let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp stats stage4Out
       let (built, parRefused) ← Par.tryBuild rest srcPath mode arch ltoMode optFlag outBin recPath enableDataflow
-        fromOlean?.isSome start emit4
+        fromOlean?.isSome start (computeTargetDigest srcPath fromOlean?) stage4Out
       if built then return 0
       let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
         (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow)
@@ -463,10 +459,12 @@ def runMain (args : List String) : IO UInt32 := do
           | some (txt, st) => pure (some txt, st)
           | none => throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
       let _ ← buildExecutableFromClassified nativeMod recp stockC outBin arch optFlag ltoMode preLL?
-      emit4 recp cacheStats
+      let targetDigest ← computeTargetDigest srcPath fromOlean?
+      let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag enableDataflow
+      let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp cacheStats stage4Out
       let json ← Par.sequentialJson recp.toJson outBin parRefused
       if !recPath.isEmpty then
-        IO.FS.writeFile recPath (json ++ "\n")
+        ArtifactCache.writeFileAtomic recPath (json ++ "\n")
       IO.println json
       Telemetry.emit recp ((← IO.monoMsNow) - start)
       return 0

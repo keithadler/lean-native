@@ -1,6 +1,7 @@
 import LeanNative.Backend.ParLLVMCheck
 import LeanNative.Driver.ParRecognise
 import LeanNative.Proofs.Par.Recognise
+import LeanNative.Driver.Par
 
 /-! `parOk`, `installPar`, `threadsOk` and `markPar` answer both ways. -/
 namespace ThreadRules.Tests
@@ -59,6 +60,13 @@ def withG (c : Code) : Bool := parOk (spoil (fun d => { d with body := c }) (aft
     (installPar { before with externSigs := [("f__seq", [i64], i64)] } "f" sqE 4 65536).isSome,
     (installPar (after 4 65536) "f" sqE 4 65536).isSome ].all (!·)
 
+-- a declaration named like a runtime shim: the code generator would declare no extern for a call of it
+def shimNamed : Decl :=
+  { name := "lean_native_rt_dec", params := [{ id := 0, ty := .obj }], retTy := .obj, body := .ret 0 }
+#guard !parOk { after 4 65536 with decls := (after 4 65536).decls ++ [shimNamed] } "f" sqE 4 65536
+#guard !(installPar { before with decls := before.decls ++ [shimNamed] } "f" sqE 4 65536).isSome
+#guard !(lowerPar { after 4 65536 with decls := (after 4 65536).decls ++ [shimNamed] } "f" sqE 4 65536).isSome
+
 /-! ## `threadsOk` -/
 
 def llOf (e : Exp) : Option (Module × LLVMModule) := do
@@ -106,6 +114,35 @@ def firstIn (n : String) (i : LLVMInstr) := onFn n fun x => { x with blocks := m
     (llOf sqE).map fun (m, ll) => threadsOk m ll "f" sqE 3 65536,
     (llOf sqE).map fun (m, ll) => threadsOk m ll "f" sqE 4 65535,
     (llOf sqE).map fun (m, ll) => threadsOk m ll "f" modE 4 65536 ].all (· == some false)
+
+/-! ## Receipt text and object check -/
+
+open LeanNative.Driver.Par (workersOf) in
+def refusal (glibc : Bool) (v : String) : Option String :=
+  match workersOf ["--dataflow-workers=" ++ v] .hybrid true false glibc with
+  | .error e => some e
+  | .ok _ => none
+#guard refusal true "4" == none
+#guard ["1", "4"].all fun v =>
+  refusal false v == some "[lean-native] --dataflow-workers needs an x86-64 Linux host with glibc"
+-- W, min_n and the interface version are in every parallel cache key
+#guard (LeanNative.Driver.Par.cacheTag 4 != LeanNative.Driver.Par.cacheTag 8) && LeanNative.Driver.Par.cacheTag 4 != ""
+#guard LeanNative.Driver.Par.minItems 4 == 65536 && LeanNative.Driver.Par.minItems 5 == 1048576
+
+#guard LeanNative.Driver.escJson "a\"\\\n\t\r\x00\x1f é" == "a\\\"\\\\\\n\\u0009\\u000d\\u0000\\u001f é"
+
+open LeanNative.Driver.Par (objectsOk)
+def ourSyms : List (String × String) :=
+  ("f" :: madeNames "f").map ("T", ·) ++ ["pthread_create", "pthread_join", "abort"].map ("U", ·)
+def objs (ours other : List (String × String)) : Array LeanNative.Driver.Par.Input :=
+  #[("/w/lnir.o", some ours), ("/w/stock.o", some other)]
+
+#guard objectsOk (objs ourSyms [("U", "f"), ("T", "main")]) "f"
+#guard
+  [ objs ourSyms [("T", "f__seq")], objs ourSyms [("t", "f__par_join")], objs ourSyms [("W", "abort")],
+    objs (ourSyms.drop 1) [], objs (("t", "f__seq") :: ourSyms) [], objs (("T", "abort") :: ourSyms) [],
+    objs (ourSyms.filter (·.2 != "pthread_join")) [], #[("/w/stock.o", some [])],
+    #[("/w/lnir.o", some ourSyms), ("/w/stock.o", none)] ].all (!objectsOk · "f")
 
 /-! ## `markPar` -/
 
