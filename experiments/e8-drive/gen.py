@@ -74,7 +74,7 @@ w("walk_once","one pass without a swap",step("v ^^^ 0x5bd1e995",a=S)+ONE)
 w("walk_self","`run` is the recursive function itself",step("v * v + 7","run",a=S))
 w("walk_ops","all operations, helper functions, let, division by zero, shifts by more than 31",
 """def helper (a b : UInt32) : UInt32 := (a &&& (0xff00ff : UInt32)) ||| (b <<< (37 : UInt32))
-"""+step("let a := v * 3 - 1; let b := ~~~ a; helper a (b / (v % 13)) + (v % (a &&& (1 : UInt32))) - ((-v) >>> (a + 30)) + helper v v",a=S)+ONE)
+"""+step("let a := v * 3 - 1; let b := ~~~ a; helper a (b / (v % 13)) + (v % (a &&& (1 : UInt32))) - ((-v) >>> (a + 30)) + helper v v",a=S)+"@[noinline] "+ONE)
 w("walk_compose","different passes composed",step("v + 9","turn")+step("9 * v","grow",a=S)+
 "def twice (t : Term) : Term := turn (turn t)\ndef run (t : Term) : Term :=\n  let t := grow (turn t)\n  twice (grow (grow (turn t)))\n")
 w("walk_nested","a fold in a fold",step()+"def run (t : Term) : Term := Nat.fold 3 (fun _ _ t => step (Nat.fold 5 (fun _ _ t => step t) (step t))) t\n"

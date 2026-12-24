@@ -14,7 +14,7 @@ def step : Term → Term
   | .leaf v => .leaf (let a := v * 3 - 1; let b := ~~~ a; helper a (b / (v % 13)) + (v % (a &&& (1 : UInt32))) - ((-v) >>> (a + 30)) + helper v v)
   | .plus l r => .plus (step l) (step r)
   | .times l r => .times (step l) (step r)
-def run (t : Term) : Term := step t
+@[noinline] def run (t : Term) : Term := step t
 
 def rng (x : UInt64) : UInt64 :=
   let x := x ^^^ (x <<< 13); let x := x ^^^ (x >>> 7); x ^^^ (x <<< 17)

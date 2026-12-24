@@ -18,9 +18,11 @@ def one(f):
         x,y=[sp.run([t+p],capture_output=True,text=True,timeout=1800) for p in("/a","/b")]
         msgs=[m for m in b.stderr.split("\n") if m.startswith(("[E8]","[K1]"))]
         walk=any(m.startswith("[K1] run: tree walk ") for m in msgs) and not any("left out" in m for m in msgs)
+        # `walk` needs the code of the walk in the finished program: a function that is never called is dropped by the linker
+        code=" tree_walk_" in sp.run(["nm",t+"/b"],capture_output=True,text=True).stdout
         same=x.stdout==y.stdout and x.stdout!="" and x.returncode==y.returncode==0 and x.stderr==y.stderr=="" and "PANIC" not in b.stderr
-        ok=same and walk==f.name.startswith("walk_")
-        return ok,f"walk={walk} outputs_equal={same} lines={x.stdout.count(chr(10))}"+"".join("\n        "+m[:260] for m in msgs)
+        ok=same and (walk and code if f.name.startswith("walk_") else not walk)
+        return ok,f"walk={walk} code={code} outputs_equal={same} lines={x.stdout.count(chr(10))}"+"".join("\n        "+m[:260] for m in msgs)
 files=[pathlib.Path(p).resolve() for p in a] or sorted((here/"programs").glob("*.lean")); bad=0
 with cf.ThreadPoolExecutor(j) as ex:
     for f,(ok,m) in zip(files,ex.map(one,files)): bad+=not ok; print("ok  " if ok else "FAIL",f.stem,m,flush=True)
