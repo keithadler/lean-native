@@ -1377,12 +1377,12 @@ def chosenNames (p : Program) : IO (Array (Name × String)) := do
 /-- Refuse if the program uses the C name of a function the engine added. Lean's own check compares Lean names only, and
 the driver removes the C text of every function LNIR replaces, by C name: the program's function would be lost and its
 callers would run ours. A chosen name that merely contains one of ours is refused as well; that covers `_boxed`, `_once`,
-`_init_` and the like, and `inline` patterns. -/
-def checkNames (p : Program) : CoreM Unit := do
+`_init_` and the like, and `inline` patterns. `more`: functions still to be added. -/
+def checkNames (p : Program) (more : Array Name) : CoreM Unit := do
   let chosen ← chosenNames p
   if chosen.isEmpty then return
   let stock := Compiler.LCNF.impureExt.getState p.env
-  for (n, _) in (Compiler.LCNF.impureExt.getState (← getEnv)).toList do
+  for n in (Compiler.LCNF.impureExt.getState (← getEnv)).toList.map (·.1) ++ more.toList do
     if stock.contains n then continue
     let c := n.mangle "l_"
     for (f, s) in chosen do
@@ -1466,7 +1466,7 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
     if done.isEmpty && plans.isEmpty && direct.isEmpty then
       setEnv env
       return
-    checkNames p
+    checkNames p (plans.flatMap (·.newNames))
     let t2 ← IO.monoMsNow
     -- if a stored fact was used, its proof is checked as well
     let own := match ← p.trust.get with | some (.ok own) => own | _ => #[]
@@ -1489,6 +1489,8 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
         replacedCode.modify (·.insert q.fn)
         say s!"{q.fn}: trees with a single owner are changed in place"
       catch e => setEnv env; say s!"{q.fn}: not run in place, {← e.toMessageData.toString}"
+    -- nothing may have been missed above
+    checkNames p #[]
     dropUnused env
     lend done p.taken
     done := done ++ inPlace
@@ -1499,14 +1501,19 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
     let mut own : NameSet := {}
     let made := (← s.filters.get).mapIdx fun i p => (FilterKernel.nameOf i, p)
     filterFns.set (made.filter fun f => all.contains f.1)
+    let mut seen : NameSet := {}
+    let exported (n : Name) := (getExportNameFor? env n).isSome || (n matches .str _ "_boxed" && (getExportNameFor? env n.getPrefix).isSome)
     while true do
       let n :: rest := todo | break
       todo := rest
-      if own.contains n || (stock.contains n && !done.contains n) then continue
+      if seen.contains n || (stock.contains n && !done.contains n) then continue
       -- replaced by a kernel, so it has to be a function of the native part
       if made.any (·.1 == n) then continue
       let some d := all.find? n | continue
-      own := own.insert n
+      -- LNIR code calls a function by its mangled name. The C text of an exported function has another name, so it cannot
+      -- be left to stock Lean: LNIR gets it. It is short, the loops are in the functions it calls.
+      unless exported n do own := own.insert n
+      seen := seen.insert n
       let (calls, paps) ← callees d
       todo := calls ++ paps ++ (paps.map (· ++ `_boxed)) ++ todo
     engineCode.set own
