@@ -33,7 +33,7 @@ theorem while_same {c : St → Bool} {f g : St → St} {R : St → Prop} (h : �
 
 theorem keeps_writes {b : Nat} (c : Stmt) (h : c.keeps b = true) : b ∉ c.writes := by
   induction c with
-  | skip | set | load | vset | vload | lane => simp [Stmt.writes]
+  | skip | set | load | vset | vload | lane | prefetch => simp [Stmt.writes]
   | store | vstore =>
     simp only [Stmt.keeps, bne_iff_ne] at h
     simp only [Stmt.writes, List.mem_singleton]; exact Ne.symm h
@@ -61,7 +61,7 @@ theorem keeps_exec {j b : Nat} {inp inp' : Nat → ByteArray} (ho : Others j inp
     (c.fromBuf j b).exec inp' s = c.exec inp s := by
   induction c generalizing s with
   | skip | set | vset | lane | store | vstore => rfl
-  | load | vload => simp only [Stmt.fromBuf, Stmt.exec, get_from ho hs]
+  | load | vload | prefetch => simp only [Stmt.fromBuf, Stmt.exec, get_from ho hs]
   | seq c d iha ihb =>
     simp only [Stmt.keeps, Bool.and_eq_true] at h
     simp only [Stmt.fromBuf, Stmt.exec, iha h.1 s hs]
@@ -97,7 +97,7 @@ theorem free_exec {j b : Nat} {inp inp' : Nat → ByteArray} (ho : Others j inp 
       simp only [Src.fromBuf, h, ite_false]; exact ho i h
   induction c generalizing s with
   | skip | set | vset | lane | store | vstore => rfl
-  | load | vload => simp only [Stmt.fromBuf, Stmt.exec, src_ok _ s h]
+  | load | vload | prefetch => simp only [Stmt.fromBuf, Stmt.exec, src_ok _ s h]
   | seq c d iha ihb =>
     simp only [Stmt.free, Bool.and_eq_true] at h
     simp only [Stmt.fromBuf, Stmt.exec, iha h.1, ihb h.2]

@@ -390,7 +390,7 @@ theorem writeWords_size (b : ByteArray) (o n : Nat) (l : List Nat) :
 theorem exec_vars (inp : Nat → ByteArray) (c : Stmt) {v : Var} (hv : v ∉ c.assigned) (s : St) :
     (c.exec inp s).vars.get v = s.vars.get v := by
   induction c generalizing s with
-  | skip => rfl
+  | skip | prefetch => rfl
   | seq a b iha ihb =>
     simp only [Stmt.assigned, List.mem_append, not_or] at hv
     exact (ihb hv.2 _).trans (iha hv.1 _)
@@ -422,7 +422,7 @@ theorem exec_vars (inp : Nat → ByteArray) (c : Stmt) {v : Var} (hv : v ∉ c.a
 theorem exec_bufs (inp : Nat → ByteArray) (c : Stmt) {b : Nat} (hb : b ∉ c.writes) (s : St) :
     (c.exec inp s).bufs.get b = s.bufs.get b := by
   induction c generalizing s with
-  | skip | set | load | vset | vload | lane => rfl
+  | skip | set | load | vset | vload | lane | prefetch => rfl
   | seq _ _ iha ihb =>
     simp only [Stmt.writes, List.mem_append, not_or] at hb
     exact (ihb hb.2 _).trans (iha hb.1 _)
@@ -460,7 +460,7 @@ theorem exec_bufs (inp : Nat → ByteArray) (c : Stmt) {b : Nat} (hb : b ∉ c.w
 theorem exec_used (inp : Nat → ByteArray) (c : Stmt) (h : c.allocs = false) (s : St) :
     (c.exec inp s).used = s.used := by
   induction c generalizing s with
-  | skip | set | load | vset | vload | lane => rfl
+  | skip | set | load | vset | vload | lane | prefetch => rfl
   | seq _ _ iha ihb =>
     simp only [Stmt.allocs, Bool.or_eq_false_iff] at h
     exact (ihb h.2 _).trans (iha h.1 _)

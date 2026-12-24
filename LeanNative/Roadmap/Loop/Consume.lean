@@ -33,6 +33,7 @@ def Stmt.fromBuf (j b : Nat) : Stmt → Stmt
   | .seq c d => .seq (c.fromBuf j b) (d.fromBuf j b)
   | .load w x src off => .load w x (src.fromBuf j b) off
   | .vload n w x src off => .vload n w x (src.fromBuf j b) off
+  | .prefetch src off loc => .prefetch (src.fromBuf j b) off loc
   | .ite e c d => .ite e (c.fromBuf j b) (d.fromBuf j b)
   | .for_ x lo hi step body => .for_ x lo hi step (body.fromBuf j b)
   | .alloc a size body => .alloc a size (body.fromBuf j b)
@@ -41,7 +42,7 @@ def Stmt.fromBuf (j b : Nat) : Stmt → Stmt
 
 /-- No read of input `j`. -/
 def Stmt.free (j : Nat) : Stmt → Bool
-  | .load _ _ src _ | .vload _ _ _ src _ => match src with | .inp i => i != j | .priv _ => true
+  | .load _ _ src _ | .vload _ _ _ src _ | .prefetch src _ _ => match src with | .inp i => i != j | .priv _ => true
   | .seq c d | .ite _ c d => c.free j && d.free j
   | .for_ _ _ _ _ body | .alloc _ _ body | .while_ _ _ body => body.free j
   | _ => true

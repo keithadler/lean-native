@@ -268,6 +268,8 @@ def Stmt.flow (x s : Nat) : Stmt → Known → Option (List Var)
   | .vstore n w b off e, g =>
     if off.within g.D && e.within g.D && g.buf x s b off (n * w.byteSize) then some g.D else none
   | .lane _ w y e _, g => if e.within g.D then g.set (.int w, y) else none
+  | .prefetch (.inp _) off _, g => if off.within g.D then some g.D else none
+  | .prefetch (.priv _) .., _ => none
 
 /-- The variables that hold the parameters from position `j` on. -/
 def shared : Nat → List PTy → List Var
