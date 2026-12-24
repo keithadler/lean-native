@@ -201,6 +201,11 @@ where
       let j ← mkFreshFVarId
       return .jp (.mk j `next #[] u8 (← rest)) (← build (return .jmp j #[]))
 
+/-- The names of the functions `install` adds: they exist in the compiler only. -/
+def stockName (f : Name) : Name := f ++ `_stock
+def walkName (f : Name) : Name := f ++ `_walk
+def Plan.newNames (p : Plan) : Array Name := #[stockName p.fn, walkName p.fn]
+
 /-- Replace the compiled code of the planned function. The new functions are returned. -/
 def install (p : Plan) : CoreM (Array Name) := do
   let env ← getEnv
@@ -209,8 +214,9 @@ def install (p : Plan) : CoreM (Array Name) := do
   let #[x] := d.params | throwError "it does not have one argument in the compiler"
   let isObj (t : Expr) := t == ImpureType.object || t == ImpureType.tobject
   unless isObj x.type && isObj d.type && !x.borrow do throwError "it borrows its argument"
-  let (stock, walk) := (p.fn ++ `_stock, p.fn ++ `_walk)
-  if env.contains stock || env.contains walk then throwError "name in use"
+  let (stock, walk) := (stockName p.fn, walkName p.fn)
+  let used ← p.newNames.anyM fun n => return env.contains n || (← getImpureSignature? n).isSome
+  if used then throwError "name in use"
   let obj := x.type
   let new (d : Decl .impure) : CoreM Unit := do
     modifyEnv (impureExt.modifyState · (·.insert d.name d))
@@ -241,6 +247,6 @@ def install (p : Plan) : CoreM (Array Name) := do
   let top : C := if consts.isEmpty then test else
     .cases <| .mk p.type d.type x.fvarId ((consts.map fun c => .ctorAlt c.info (.return x.fvarId)).push (.default test))
   new { d with value := .code top, recursive := false }
-  return #[stock, walk]
+  return p.newNames
 
 end LeanNative.Driver.TreeReuse
