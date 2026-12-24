@@ -202,4 +202,95 @@ theorem compact_correct (p : Pred) (kn : String) (hc : (compactK kn p).check = t
   · intro h
     exact h2 (hit.trans (decide_eq_false h))
 
+/-! ## The user's function
+
+The three definitions have the text of `LeanNative.Rules.Packed.rdNat`, `unpack` and `filter`, from which the driver
+makes the function that is compiled. This library must not import those: the driver sends them to the kernel itself. -/
+
+namespace Compact
+
+/-- Element `i` of the packed array `b`. -/
+def rdNat (b : ByteArray) (i : Nat) (h : 4 * i + 3 < b.size) : UInt32 :=
+  b[4 * i].toUInt32 ||| (b[4 * i + 1].toUInt32 <<< 8) ||| (b[4 * i + 2].toUInt32 <<< 16) ||| (b[4 * i + 3].toUInt32 <<< 24)
+
+def unpack (b : ByteArray) : Array UInt32 := Array.ofFn fun i : Fin (b.size / 4) => rdNat b i (by have := i.isLt; omega)
+
+/-- What `Array.filter` returns for the array that `b` holds with four bytes per element. -/
+def filter (p : UInt32 → Bool) (b : ByteArray) : Array UInt32 := (unpack b).filter p
+
+theorem join (a b c d : UInt8) : (a.toUInt32 ||| (b.toUInt32 <<< 8) ||| (c.toUInt32 <<< 16) ||| (d.toUInt32 <<< 24)).toNat =
+    a.toNat + 256 * (b.toNat + 256 * (c.toNat + 256 * d.toNat)) := by
+  have ha := a.toNat_lt
+  have hb := b.toNat_lt
+  have hc := c.toNat_lt
+  have hd := d.toNat_lt
+  have e1 : (b.toUInt32 <<< 8).toNat = b.toNat <<< 8 := by
+    rw [UInt32.toNat_shiftLeft, UInt8.toNat_toUInt32]
+    refine Nat.mod_eq_of_lt ?_
+    show b.toNat <<< 8 < 2 ^ 32
+    rw [Nat.shiftLeft_eq]; omega
+  have e2 : (c.toUInt32 <<< 16).toNat = c.toNat <<< 16 := by
+    rw [UInt32.toNat_shiftLeft, UInt8.toNat_toUInt32]
+    refine Nat.mod_eq_of_lt ?_
+    show c.toNat <<< 16 < 2 ^ 32
+    rw [Nat.shiftLeft_eq]; omega
+  have e3 : (d.toUInt32 <<< 24).toNat = d.toNat <<< 24 := by
+    rw [UInt32.toNat_shiftLeft, UInt8.toNat_toUInt32]
+    refine Nat.mod_eq_of_lt ?_
+    show d.toNat <<< 24 < 2 ^ 32
+    rw [Nat.shiftLeft_eq]; omega
+  rw [UInt32.toNat_or, UInt32.toNat_or, UInt32.toNat_or, e1, e2, e3, UInt8.toNat_toUInt32,
+    Nat.or_comm a.toNat, ← Nat.shiftLeft_add_eq_or_of_lt (show a.toNat < 2 ^ 8 from ha),
+    Nat.or_comm _ (c.toNat <<< 16), ← Nat.shiftLeft_add_eq_or_of_lt (i := 16) (by rw [Nat.shiftLeft_eq]; omega),
+    Nat.or_comm _ (d.toNat <<< 24), ← Nat.shiftLeft_add_eq_or_of_lt (i := 24) (by simp only [Nat.shiftLeft_eq]; omega)]
+  simp only [Nat.shiftLeft_eq]; omega
+
+theorem rdNat_eq (b : ByteArray) (i : Nat) (h : 4 * i + 3 < b.size) : rdNat b i h = UInt32.ofBitVec (rd .i32 b i) := by
+  apply UInt32.toNat_inj.mp
+  refine (join _ _ _ _).trans (Eq.trans ?_ (rd_toNat (w := .i32) (by decide) b i).symm)
+  show _ = (getB b (i * 4)).toNat + 256 * ((getB b (i * 4 + 1)).toNat + 256 * ((getB b (i * 4 + 1 + 1)).toNat +
+    256 * ((getB b (i * 4 + 1 + 1 + 1)).toNat + 256 * 0)))
+  have g (k : Nat) (hk : k < b.size) : (getB b k) = b[k] := dite_eq_left hk
+  rw [g _ (by omega), g _ (by omega), g _ (by omega), g _ (by omega)]
+  simp only [Nat.mul_comm i 4, Nat.add_assoc, Nat.mul_zero, Nat.add_zero, Nat.reduceAdd]
+
+/-- Word `i`, with a type that rewriting sees. -/
+def wordAt (b : ByteArray) (i : Nat) : BitVec 32 := rd .i32 b i
+
+theorem unpack_toList (b : ByteArray) :
+    (unpack b).toList = ((List.range (b.size / 4)).map (wordAt b)).map UInt32.ofBitVec := by
+  apply List.ext_getElem
+  · simp [unpack]
+  · intro i h1 h2
+    simp only [unpack, Array.toList_ofFn, List.getElem_ofFn, List.getElem_map, List.getElem_range]
+    exact rdNat_eq b i _
+
+/-- The specification of the kernel is the filter of the unpacked array. -/
+theorem result_eq (p : Pred) (h : p.good = true) (b : ByteArray) : result p b = filter p.keep b := by
+  apply Array.toList_inj.mp
+  rw [filter, Array.toList_filter, unpack_toList, List.filter_map]
+  show ((List.filter p.bit ((List.range (b.size / 4)).map (wordAt b))).map UInt32.ofBitVec) = _
+  congr 1
+  apply List.filter_congr
+  intro x _
+  exact p.bit_eq h (UInt32.ofBitVec x)
+
+end Compact
+
+/-- The driver applies this to the function `f` it made for a filter: `h` is `Eq.refl f`, and the first two premises are
+evaluated by the kernel. -/
+theorem user_compact (p : Pred) (kn : String) (hg : p.good = true) (hc : (compactK kn p).check = true)
+    (f : ByteArray → Array UInt32) (h : f = Compact.filter p.keep) (name : String) : ComputesKept p kn f name := by
+  obtain rfl : f = result p := h.trans (funext fun b => (Compact.result_eq p hg b).symm)
+  exact compact_correct p kn hc name
+
 end LeanNative.Loop
+
+section
+open LeanNative.Loop LeanNative.Loop.Compact
+example : (compactK "v4_compact" (.dvd 3 0xAAAAAAAB)).check = true := Eq.refl true
+example : (Pred.dvd 3 0xAAAAAAAB).good = true := Eq.refl true
+example : (fun b : ByteArray => Compact.filter (fun x => x % 3 == 0) b) = Compact.filter (Pred.dvd 3 0xAAAAAAAB).keep := rfl
+end
+
+#print axioms LeanNative.Loop.user_compact
