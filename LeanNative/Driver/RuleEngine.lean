@@ -55,8 +55,8 @@ def exactRules : List Name := [`LeanNative.Rules.Matmul.rule]
 `engineCode`. -/
 def scalarRules : List Name := [`LeanNative.Rules.Search.rule]
 
-/-- Fast sides that also exist for a packed array: `reader … a = reader' … (pack a)`. -/
-def packReaders : List Name := [`LeanNative.Rules.Packed.fused_pack, `LeanNative.Rules.Matmul.rule_pack]
+/-- Fast sides that also exist for a packed array: `reader … a = reader' … (pack a)`. The first that fits is used. -/
+def packReaders : List Name := [`LeanNative.Rules.Packed.sum_pack, `LeanNative.Rules.Packed.fused_pack, `LeanNative.Rules.Matmul.rule_pack]
 
 /-- `a.filter p = filter p (pack a)`. Used only where a proved kernel then takes the place of the right side, see
 `filterCall?`. -/
@@ -1024,6 +1024,7 @@ partial def packReads (s : Packing) (keep : Array FVarId) (e : Expr) : MetaM (Op
       let .hit h ← tryRule s.program r e | continue
       if h.guard?.isSome then continue
       let some (expr, pf) ← packAll s keep h.fast | continue
+      say s!"packed arrays are read by {r}"
       hit.set true
       return some (.visit { expr, proof? := some (← mkEqTrans h.proof pf) })
     if s.useFilters then
