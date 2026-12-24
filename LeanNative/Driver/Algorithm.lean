@@ -141,14 +141,14 @@ def ETwoRoot (a : Array UInt32) : Array UInt32 :=
   return ⟨"parity-fold", pat, [(`ETwoRoot,n), (`ETwoParity,parity)],
     { abi := .slots, kernel := make (word (.var 0)) (KRules.lit bias) }, []⟩
 
-private def crcRule (n : Name) (body : Expr) : Option Rule := do
+private def crcRule (crc : Loop.K) (n : Name) (body : Expr) : Option Rule := do
   guard (body.isAppOf ``Complement.complement && body.appArg!.isAppOfArity ``Nat.fold 4)
   let .lam _ _ (.lam _ _ (.lam _ _ step _) _) _ := body.appArg!.getAppArgs[2]! | none
   let byte ← step.getAppFn.constName?
   let pat := "def EByte (c : UInt32) (b : UInt8) : UInt32 :=
   Nat.fold 8 (fun _ _ c => if c &&& 1 == 1 then (c >>> 1) ^^^ 0x82f63b78 else c >>> 1) (c ^^^ b.toUInt32)
 def ERoot (a : ByteArray) : UInt32 := ~~~(a.size.fold (fun i h c => EByte c a[i]) 0xffffffff)\n"
-  return ⟨"carryless-fold",pat,[(`EByte,byte),(`ERoot,n)],{abi := .crc, kernel := CrcFold.tailKernel},[]⟩
+  return ⟨"carryless-fold",pat,[(`EByte,byte),(`ERoot,n)],{abi := .crc, kernel := crc},[]⟩
 
 private def workers (p n : Name) := [(p,n),(p ++ `_f,n ++ `_f)]
 
@@ -362,6 +362,11 @@ def plans (base env : Environment) : IO (List Plan) := do
     IO.eprintln "[E2] not used for programs that change the compiler"
     return []
   let lanes := (← IO.getEnv "LEAN_NATIVE_E2_WALSH_LANES") == some "1"
+  -- UNPROVED experiment: 1 is the kernel with 8 vectors, another number the distance of two streams.
+  let crc := match (← IO.getEnv "LEAN_NATIVE_E2_CRC").bind (·.toNat?) with
+    | none | some 0 => CrcFold.tailKernel
+    | some 1 => CrcFold.eightKernel
+    | some d => CrcFold.streamKernel d
   let mut hits := []
   for (n,_) in (Compiler.LCNF.impureExt.getState env).toList do
     unless n.getPrefix.isAnonymous do continue
@@ -369,7 +374,7 @@ def plans (base env : Environment) : IO (List Plan) := do
     let .lam _ _ body _ := clean e | continue
     let some type := (env.find? n).map (·.type) | continue
     let some r := scan env n body <|> divisors n body <|> counts n body <|> search env type body <|> walsh lanes n body <|> queens env n body <|>
-      stencil env n body <|> streamRule env n body <|> product n body <|> crcRule n body | continue
+      stencil env n body <|> streamRule env n body <|> product n body <|> crcRule crc n body | continue
     unless (declRangeExt.find? env n).isSome do continue
     -- Only decimal literals and the closed element grammar above vary in the text.
     let (pat,msgs) ← Elab.process r.pattern base {}

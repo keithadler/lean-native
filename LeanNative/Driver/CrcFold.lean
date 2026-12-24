@@ -44,4 +44,73 @@ def tailByte : Stmt := .seq (.load .i8 3 (.inp 0) (q 1))
 def tailKernel : K :=
   let k := blockKernel fullBytes
   { k with body := .seq k.body (.for_ 1 fullBytes (q 0) (c 1) tailByte) }
+
+/-! ### Two streams
+
+One stream in address order is slow in memory that is not in the cache. In blocks of 16 KiB the vectors 0-3 fold the
+first half and the vectors 8-11 the second half; a fold over 8 KiB joins them. -/
+
+/-- `power (8*8192+63) <<< 32` and `power (8*8192-1) <<< 32`; as numbers, because a kernel is evaluated in proofs. -/
+def farLow := 0xb9c2ed3100000000
+def farHigh := 0x508c2ac800000000
+/-- `foldV` with the two constants given. -/
+def foldC (k l : Nat) (a b : V) : V :=
+  .bin .xor b (.bin .xor (.clmul false a (spl k)) (.clmul true a (spl l)))
+def step256 (r a : Nat) : Stmt :=
+  let ids := List.range 4
+  block ((ids.map fun i => Stmt.vload 8 .i64 (4+i) (.inp 0) (.bin .add (q 1) (c (r+64*i)))) ++
+    (ids.map fun i => set (a+i) (foldV 256 (v (a+i)) (v (4+i)))))
+def farBody := step256 8192 8
+def clear := block ((List.range 4).map fun i => set (8+i) (spl 0))
+def joinBody := block ((List.range 4).map fun i => set i (foldC farLow farHigh (v i) (v (8+i))))
+def wideBody : Stmt := .seq clear (.seq
+  (.for_ 1 (q 5) (.bin .add (q 5) (c 8192)) (c 256) (.seq (step256 0 0) farBody)) joinBody)
+/-- The end of the last whole block: 256 bytes and a multiple of 16 KiB. -/
+def wideBytes : Q := .bin .sub (q 0) (.bin .urem (.bin .sub (q 0) (c 256)) (c 16384))
+def wideKernel : K :=
+  let init : V := .shuffle [0,8,8,8,8,8,8,8] (spl 0xffffffff) (spl 0)
+  let main := block (((List.range 4).map fun i => Stmt.vload 8 .i64 i (.inp 0) (c (64*i))) ++ [
+      set 0 (.bin .xor (v 0) init),.for_ 5 (c 256) wideBytes (c 16384) wideBody,
+      .for_ 1 wideBytes fullBytes (c 256) (step256 0 0),
+      set 2 (foldV 128 (v 0) (v 2)),set 3 (foldV 128 (v 1) (v 3)),
+      set 3 (foldV 64 (v 2) (v 3)),set 3 (foldV 32 (v 3) (slide 4 (v 3))),
+      set 3 (foldV 16 (v 3) (slide 2 (v 3))),set 3 (reducePair (v 3)),.lane 8 .i64 2 (v 3) 1])
+  { tailKernel with body := .seq main (.for_ 1 fullBytes (q 0) (c 1) tailByte) }
+
+def base (r i : Nat) : Q := .bin .add (q 1) (c (r+64*i))
+/-- UNPROVED experiment: two streams `d` bytes apart in blocks of `2*d` bytes, before the loop of `tailKernel`.
+Vectors 0-3 are the stream of the prefix, 8-11 the one of the second half, 4-7 loads. -/
+def streamKernel (d : Nat) : K :=
+  let load := fun j i => Stmt.vload 8 .i64 j (.inp 0) i
+  let ids := List.range 4
+  let half := fun r a => (ids.map fun i => load (4+i) (base r i)) ++ (ids.map fun i => set (a+i) (foldV 256 (v (a+i)) (v (4+i))))
+  let wide := block ((ids.map fun i => set (8+i) (spl 0)) ++
+    [.for_ 1 (q 5) (.bin .add (q 5) (c d)) (c 256) (block (half 0 0 ++ half d 8))] ++
+    (ids.map fun i => set i (foldV d (v i) (v (8+i)))))
+  let rest : Q := .bin .sub (q 0) (c 256)
+  let mid : Q := .bin .sub (q 0) (.bin .urem rest (c (2*d)))
+  let init : V := .shuffle [0,8,8,8,8,8,8,8] (spl 0xffffffff) (spl 0)
+  { tailKernel with body := block ((ids.map fun i => load i (c (64*i))) ++ [
+      set 0 (.bin .xor (v 0) init),.for_ 5 (c 256) mid (c (2*d)) wide,
+      .for_ 1 mid fullBytes (c 256) (block (half 0 0)),
+      set 2 (foldV 128 (v 0) (v 2)),set 3 (foldV 128 (v 1) (v 3)),
+      set 3 (foldV 64 (v 2) (v 3)),set 3 (foldV 32 (v 3) (slide 4 (v 3))),
+      set 3 (foldV 16 (v 3) (slide 2 (v 3))),set 3 (reducePair (v 3)),.lane 8 .i64 2 (v 3) 1,
+      .for_ 1 fullBytes (q 0) (c 1) tailByte]) }
+/-- UNPROVED experiment: 8 vectors, 512 bytes per step. -/
+def eightKernel : K :=
+  let load := fun j i => Stmt.vload 8 .i64 j (.inp 0) i
+  let ids := List.range 4
+  let ids8 := List.range 8
+  let mid : Q := .bin .sub (q 0) (.bin .urem (q 0) (c 512))
+  let init : V := .shuffle [0,8,8,8,8,8,8,8] (spl 0xffffffff) (spl 0)
+  { tailKernel with body := block ((ids8.map fun i => load i (c (64*i))) ++ [
+      set 0 (.bin .xor (v 0) init),
+      .for_ 1 (c 512) mid (c 512) (block ((ids8.map fun i => load (8+i) (base 0 i)) ++ (ids8.map fun i => set i (foldV 512 (v i) (v (8+i))))))] ++
+      (ids.map fun i => set i (foldV 256 (v i) (v (4+i)))) ++ [
+      .for_ 1 mid fullBytes (c 256) (block ((ids.map fun i => load (4+i) (base 0 i)) ++ (ids.map fun i => set i (foldV 256 (v i) (v (4+i)))))),
+      set 2 (foldV 128 (v 0) (v 2)),set 3 (foldV 128 (v 1) (v 3)),
+      set 3 (foldV 64 (v 2) (v 3)),set 3 (foldV 32 (v 3) (slide 4 (v 3))),
+      set 3 (foldV 16 (v 3) (slide 2 (v 3))),set 3 (reducePair (v 3)),.lane 8 .i64 2 (v 3) 1,
+      .for_ 1 fullBytes (q 0) (c 1) tailByte]) }
 end LeanNative.CrcFold
