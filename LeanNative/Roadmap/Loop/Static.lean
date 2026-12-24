@@ -93,6 +93,10 @@ theorem lowerV_static {nl : Nat} {w : IntWidth} (e : VExp nl w) {vm : VMap} {n :
       (lowerV vm e (lowerV vm t (lowerV vm b (lowerV vm a n).n).n).n).op nl (i := 0)
       (n := (lowerV vm e (lowerV vm t (lowerV vm b (lowerV vm a n).n).n).n).n) (.lanes _ 0 _)
     exact ⟨Nat.le_trans h1.1 (Nat.le_trans h2.1 (Nat.le_trans h3.1 (Nat.le_trans h4.1 hc.1))), hc.2⟩
+  | clmul _ a b iha ihb =>
+    have ha := iha hb
+    have hb' := ihb (hb.mono ha.1)
+    exact ⟨Nat.le_trans ha.1 (Nat.le_trans hb'.1 (Nat.le_succ _)), .reg _ _ (Nat.lt_succ_self _)⟩
   | shuffle mask a b iha ihb =>
     have ha := iha hb
     have hb' := ihb (hb.mono ha.1)

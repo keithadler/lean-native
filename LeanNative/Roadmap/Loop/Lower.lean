@@ -165,7 +165,14 @@ def lowerVBin (op : VBin) (nl : Nat) (w : IntWidth) (a b : Operand) (n : Nat) : 
   | .smin => lowerSel .slt w w nl a b a b nl 0 (constLanes w 0 nl) n
   | .smax => lowerSel .slt w w nl a b b a nl 0 (constLanes w 0 nl) n
 
+def pclDecl : LLVMExtern := ⟨pclName,pclTy,[pclTy,pclTy,.int .i8],none,[]⟩
 def lowerV (vm : VMap) : {nl : Nat} → {w : IntWidth} → VExp nl w → Nat → ECode
+  | _, _, .clmul high a b, n =>
+    let ca := lowerV vm a n
+    let cb := lowerV vm b ca.n
+    let imm := Operand.constInt .i8 (if high then 17 else 0)
+    ⟨ca.is ++ (cb.is ++ [.call (some (rn cb.n)) pclTy pclName [(pclTy,ca.op),(pclTy,cb.op),(.int .i8,imm)]]),
+      reg cb.n,cb.n+1⟩
   | nl, w, .splat e, n =>
     let c := lowerE vm e n
     ⟨c.is ++ [.insertelement (rn c.n) 1 (.int w) (constLanes w 0 1) c.op .i64 (.constInt .i64 0),
