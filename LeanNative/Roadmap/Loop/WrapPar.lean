@@ -32,6 +32,7 @@ structure Desc.WrapsPar (d : Desc) (P : Par) : Prop where
   out : match d.ret with
     | .word _ => False
     | .bytes s | .words s => P.seq.out = .into s
+    | .upto _ => False
 
 /-- What the kinds of `P` ask of the values: slices end below `2^63`; the summaries of a reduction split,
 which `Splits.of_assoc` gives for an associative join. -/
@@ -125,6 +126,7 @@ theorem Desc.WrapsPar.contract (h : d.WrapsPar P) (hL : Par.Linked M P W)
   unfold Desc.size at hbuf ⊢
   cases hd : d.ret with
   | word w => rw [hd] at h3; exact h3.elim
+  | upto s => rw [hd] at h3; exact h3.elim
   | bytes s => rw [hd] at h3 hbuf; exact hbuf (hsize s h3)
   | words s => rw [hd] at h3 hbuf; exact hbuf (hsize s h3)
 

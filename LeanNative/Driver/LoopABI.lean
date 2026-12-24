@@ -16,6 +16,7 @@ private def exclusive := "lean_native_rt_is_exclusive_obj"
 
 def deps : List LLVMExtern := [
   Loop.pclDecl,
+  Loop.cmpDecl,
   ⟨"calloc",ptr,[u,u],none,[]⟩, ⟨"free",.void,[ptr],none,[]⟩, ⟨"memcpy",ptr,[ptr,ptr,u],none,[]⟩,
   ⟨mkArray,ptr,[ptr],none,[]⟩, ⟨mkBytes,ptr,[ptr],none,[]⟩,
   ⟨"lean_native_rt_dec_ref",.void,[ptr],none,[]⟩, ⟨exclusive,.int .i8,[ptr],none,[]⟩]

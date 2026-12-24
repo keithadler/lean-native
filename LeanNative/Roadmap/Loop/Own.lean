@@ -42,19 +42,31 @@ def Handed (m : ByteMem) (xs : List Arg) (vals : List LLVMVal) (p : BitVec 64) (
   Holds m p.toNat b ∧ (b.size ≠ 0 → ∃ k ∈ m.allocs, k.writable = true ∧ k.base ≤ p.toNat ∧
     p.toNat + b.size ≤ k.base + k.size ∧ ∀ q ∈ inputPtrs xs vals, ¬ In q.toNat k)
 
-theorem hand_enter {A : Allocator} {inp : Nat → ByteArray} {R : Nat} {m : ByteMem}
-    {ik : Nat → AllocBlock} {ip : Nat → BitVec 64} (hG : Geo.OK ⟨A, inp, R, m, fun _ => none, ik, ip⟩)
+/-- `Handed`, for a buffer whose content the machine does not know where it equals `q` (see `HoldsS`). -/
+def HandedS (q : Option ByteArray) (m : ByteMem) (xs : List Arg) (vals : List LLVMVal) (p : BitVec 64)
+    (b : ByteArray) : Prop :=
+  HoldsS q m p.toNat b ∧ (b.size ≠ 0 → ∃ k ∈ m.allocs, k.writable = true ∧ k.base ≤ p.toNat ∧
+    p.toNat + b.size ≤ k.base + k.size ∧ ∀ q ∈ inputPtrs xs vals, ¬ In q.toNat k)
+
+/-- `Fills` for such a buffer. -/
+def FillsS (q : Option ByteArray) (m : ByteMem) (b : ByteArray) (p : BitVec 64) (m' : ByteMem) : Prop :=
+  m'.allocs = m.allocs ∧
+  (∀ k ∈ m.allocs, ∀ a, In a k → ¬ (p.toNat ≤ a ∧ a < p.toNat + b.size) → m'.readByte a = m.readByte a) ∧
+  HoldsS q m' p.toNat b
+
+theorem hand_enter {q : Option ByteArray} {A : Allocator} {inp : Nat → ByteArray} {R : Nat} {m : ByteMem}
+    {ik : Nat → AllocBlock} {ip : Nat → BitVec 64} (hG : Geo.OK ⟨A, inp, R, m, fun _ => none, ik, ip, none⟩)
     {pm : Nat → Operand} {vm : VMap} {n n' : Nat} {st st' : ExecState} {s : St}
-    (hs : SRel ⟨A, inp, R, m, fun _ => none, ik, ip⟩ pm vm n st s) (hm : st.mem = m)
+    (hs : SRel ⟨A, inp, R, m, fun _ => none, ik, ip, none⟩ pm vm n st s) (hm : st.mem = m)
     (hf : Frame n st st') (hn : n ≤ n') {k : AllocBlock} {p : BitVec 64} {b : ByteArray}
     (hz : b.size < 2 ^ 63)
     (hk : b.size ≠ 0 → k ∈ m.allocs ∧ k.writable = true ∧ k.base ≤ p.toNat ∧
       p.toNat + b.size ≤ k.base + k.size ∧ ∀ j, (inp j).size ≠ 0 → k ≠ ik j)
-    (hb : Holds m p.toNat b)
+    (hb : HoldsS q m p.toNat b)
     (hc : Cleared m p.toNat 0 st'.mem) {o : Operand} (oo : Op n' o)
     (eo : evalOperand st' o = .ptr p) :
-    Geo.OK ⟨A, inp, R, st'.mem, lentLay k p.toNat b.size, ik, ip⟩ ∧
-    SRel ⟨A, inp, R, st'.mem, lentLay k p.toNat b.size, ik, ip⟩ (pushPtr pm 0 o) vm n' st'
+    Geo.OK ⟨A, inp, R, st'.mem, lentLay k p.toNat b.size, ik, ip, q⟩ ∧
+    SRel ⟨A, inp, R, st'.mem, lentLay k p.toNat b.size, ik, ip, q⟩ (pushPtr pm 0 o) vm n' st'
       { s with bufs := s.bufs.put 0 b, ok := s.ok && decide (b.size < 2 ^ 63) } := by
   have lay : ∀ {c r}, lentLay k p.toNat b.size c = some r →
       c = 0 ∧ b.size ≠ 0 ∧ r = ⟨k, p.toNat, b.size⟩ := fun {c r} h => by
@@ -82,7 +94,7 @@ theorem hand_enter {A : Allocator} {inp : Nat → ByteArray} {R : Nat} {m : Byte
     · refine ⟨rfl, fun {c r} h => ?_, fun {c} h => ?_, fun _ _ _ _ _ => rfl, ?_⟩
       · obtain ⟨rfl, _, rfl⟩ := lay h
         simp only [Bufs.get_put_same]
-        exact ⟨Nat.le_refl _, hz, fun i hi => (same _).trans (hb i hi)⟩
+        exact ⟨Nat.le_refl _, hz, hb.frame fun i _ => same _⟩
       · by_cases e : c = 0
         · subst e
           simp only [Bufs.get_put_same]
@@ -93,12 +105,13 @@ theorem hand_enter {A : Allocator} {inp : Nat → ByteArray} {R : Nat} {m : Byte
           exact hs.mi.none rfl
       · exact A.room_cells (hm ▸ hs.mi.room) hc.allocs hc.next
 
-theorem lower_on_runs (A : Allocator) (k : K) {xs : List Arg} {vals : List LLVMVal} {m : ByteMem}
+theorem lower_soft_runs (q : Option ByteArray) (A : Allocator) (k : K) {xs : List Arg} {vals : List LLVMVal} {m : ByteMem}
     (hm : WF m) (ha : ArgsRep m k.params xs vals) {b : ByteArray} (hb : (k.runOn xs b).ok = true)
     (hr : A.Room (k.runOn xs b).used m) {st : ExecState} (hst : st.mem = m) (ho : k.out.isInto = true)
-    {p : BitVec 64} (hl : Handed m xs vals p b) (hpl : k.body.check = true) :
+    {p : BitVec 64} (hl : HandedS q m xs vals p b) (hpl : k.body.check = true)
+    (hq : q = none ∨ k.body.inputsOnly = true) :
     ∃ st' m', bindArgs st (lower k).params (vals ++ [.ptr p, .bits .i64 0]) = some st' ∧
-      Fills m (.buf (k.denoteOn xs b)) p (BitVec.ofNat 64 b.size) m' ∧
+      FillsS q m (k.denoteOn xs b) p m' ∧
       Runs A.oracle (lower k) (retT k) (lowerItems k).items st' 0 (.returned (some (.ptr p)) m') := by
   obtain ⟨name, params, body, out⟩ := k
   cases out with
@@ -166,7 +179,7 @@ theorem lower_on_runs (A : Allocator) (k : K) {xs : List Arg} {vals : List LLVMV
       exact g5 _ (hip j hj) (e ▸ ⟨i3, by omega⟩)) hold hc
     (o := reg n0) (.reg n0 (by omega))
     (((Op.reg (n := n0 + 2) n0 (by omega)).eval f3).trans e2)
-  obtain ⟨st4, hs4, f4, run4⟩ := lowerS_ok body hpl hG' hs3 (by omega : 3 < 4) hok huse here.right
+  obtain ⟨st4, hs4, f4, run4⟩ := lowerS_ok body hpl hG' hq hs3 (by omega : 3 < 4) hok huse here.right
   have op : Op (n0 + 6) (reg n0) := .reg n0 (by omega)
   have e4 : evalOperand st4 (reg n0) = .ptr p :=
     (op.eval f4).trans (((Op.reg (n := n0 + 2) n0 (by omega)).eval f3).trans e2)
@@ -178,19 +191,36 @@ theorem lower_on_runs (A : Allocator) (k : K) {xs : List Arg} {vals : List LLVMV
   refine ⟨st2, st4.mem, ?_, ?_, hret⟩
   · show bindArgs st (lowerParams 0 params ++ _) _ = _
     rw [bindArgs_append h1]; rfl
-  · refine ⟨hs4.mi.allocs.trans hc.allocs, fun k' hk' a ha hn => ?_, _, rfl, ?_, ?_⟩
+  · refine ⟨hs4.mi.allocs.trans hc.allocs, fun k' hk' a ha hn => ?_, ?_⟩
     · refine (hs4.mi.kept k' (hc.allocs ▸ hk') a ha fun c r h => ?_).trans (hc.other a (by omega))
       have h : lentLay kb p.toNat b.size c = some r := h
       unfold lentLay at h
       split at h
-      · obtain rfl := Option.some.inj h; rw [zn] at hn; exact hn
+      · obtain rfl := Option.some.inj h
+        rw [K.denoteOn_size] at hn; exact hn
       · cases h
-    · rw [zn]; exact K.denoteOn_size k xs b
     · by_cases h0 : b.size = 0
       · intro i hi
         rw [K.denoteOn_size] at hi
         omega
       · exact (hs4.mi.priv (b := 0) (k := ⟨kb, p.toNat, b.size⟩) (ite_eq_left ⟨rfl, h0⟩)).2.2
+
+theorem lower_on_runs (A : Allocator) (k : K) {xs : List Arg} {vals : List LLVMVal} {m : ByteMem}
+    (hm : WF m) (ha : ArgsRep m k.params xs vals) {b : ByteArray} (hb : (k.runOn xs b).ok = true)
+    (hr : A.Room (k.runOn xs b).used m) {st : ExecState} (hst : st.mem = m) (ho : k.out.isInto = true)
+    {p : BitVec 64} (hl : Handed m xs vals p b) (hpl : k.body.check = true) :
+    ∃ st' m', bindArgs st (lower k).params (vals ++ [.ptr p, .bits .i64 0]) = some st' ∧
+      Fills m (.buf (k.denoteOn xs b)) p (BitVec.ofNat 64 b.size) m' ∧
+      Runs A.oracle (lower k) (retT k) (lowerItems k).items st' 0 (.returned (some (.ptr p)) m') := by
+  obtain ⟨st', m', h1, ⟨h2, h3, h4⟩, h5⟩ :=
+    lower_soft_runs none A k hm ha hb hr hst ho ⟨hl.1.soft, hl.2⟩ hpl (.inl rfl)
+  have hz : b.size < 2 ^ 63 := of_decide_eq_true (Bool.and_eq_true_iff.mp
+    ((exec_later (inputBuf xs) k.body (k.startOn xs b)).1 hb)).2
+  have zn : (BitVec.ofNat 64 b.size).toNat = b.size := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  refine ⟨st', m', h1, ⟨h2, fun k' hk' a ha hn => h3 k' hk' a ha ?_, _, rfl, ?_, h4.hard rfl⟩, h5⟩
+  · rw [K.denoteOn_size, ← zn]; exact hn
+  · rw [zn]; exact K.denoteOn_size k xs b
 
 /-- **Correctness of the consuming mode.** The buffer at `p` holds `b`. A call of `lower k` with `p` and
 the clear extent 0 returns `p`, leaves there what `k` makes of `b`, and changes nothing else: no block is
@@ -207,5 +237,64 @@ theorem lower_on_correct (A : Allocator) (k : K) (M : LLVMModule) (hc : k.check 
     (st := { mem := st.mem, globals := st.globals }) rfl ho hl (K.check_body hc)
   obtain ⟨F, h⟩ := Runs.call hc hM h1 h3
   exact ⟨F, m', h2, h⟩
+
+/-- `n` bytes `c`. -/
+def fillB (n : Nat) (c : UInt8) : ByteArray := ⟨Array.replicate n c⟩
+
+theorem fillB_size (n : Nat) (c : UInt8) : (fillB n c).size = n := Array.size_replicate
+
+theorem getB_fillB {n i : Nat} (c : UInt8) (hi : i < n) : getB (fillB n c) i = c := by
+  have h : i < (fillB n c).size := by rw [fillB_size]; exact hi
+  rw [getB, dite_eq_left h]
+  exact Array.getElem_replicate h
+
+/-- **A result buffer of unknown content.** The caller lends `z` bytes at `p`, and nothing is known about what they
+hold: they may even be undefined. The clear extent is 0, so nothing is cleared. `k` never reads the buffer
+(`inputsOnly`). Suppose that for every start content the run is in order and the bytes `i` with `D i` end as `r i`.
+Then a call returns `p`, those bytes are defined and are `r i`, and nothing outside the buffer has changed. The
+theorem says nothing about the other bytes. -/
+theorem lower_any_correct (A : Allocator) (k : K) (M : LLVMModule) (hc : k.check = true)
+    (hM : Hosts M k) {xs : List Arg} {vals : List LLVMVal} (st : ExecState) (hm : WF st.mem)
+    (ha : ArgsRep st.mem k.params xs vals) (ho : k.out.isInto = true) (hi : k.body.inputsOnly = true)
+    {p : BitVec 64} {z : Nat} (D : Nat → Prop) (r : Nat → UInt8)
+    (hl : z ≠ 0 → ∃ k ∈ st.mem.allocs, k.writable = true ∧ k.base ≤ p.toNat ∧
+      p.toNat + z ≤ k.base + k.size ∧ ∀ q ∈ inputPtrs xs vals, ¬ In q.toNat k)
+    (h : ∀ q : ByteArray, q.size = z → (k.runOn xs q).ok = true ∧ A.Room (k.runOn xs q).used st.mem ∧
+      ∀ i, i < z → D i → getB (k.denoteOn xs q) i = r i) :
+    ∃ F m', m'.allocs = st.mem.allocs ∧
+      (∀ k ∈ st.mem.allocs, ∀ a, In a k → ¬ (p.toNat ≤ a ∧ a < p.toNat + z) →
+        m'.readByte a = st.mem.readByte a) ∧
+      (∀ i, i < z → D i → m'.readByte (p.toNat + i) = .init (r i).toBitVec) ∧ ∀ f, F ≤ f → ∀ dst,
+      runCallWith M f st (some dst) .ccc k.out.ty k.name (vals ++ [.ptr p, .bits .i64 0]) A.oracle =
+        .inr (bindReg { st with mem := m' } dst (.ptr p)) := by
+  have run : ∀ q : ByteArray, q.size = z → ∃ F m', FillsS (some q) st.mem (k.denoteOn xs q) p m' ∧
+      ∀ f, F ≤ f → ∀ dst,
+        runCallWith M f st (some dst) .ccc k.out.ty k.name (vals ++ [.ptr p, .bits .i64 0]) A.oracle =
+          .inr (bindReg { st with mem := m' } dst (.ptr p)) := by
+    intro q hq
+    obtain ⟨h1, h2, _⟩ := h q hq
+    obtain ⟨st', m', g1, g2, g3⟩ := lower_soft_runs (some q) A k hm ha h1 h2
+      (st := { mem := st.mem, globals := st.globals }) rfl ho
+      ⟨fun i _ => .inr ⟨q, rfl, rfl⟩, by rw [hq]; exact hl⟩ (K.check_body hc) (.inr hi)
+    obtain ⟨F, g⟩ := Runs.call hc hM g1 g3
+    exact ⟨F, m', g2, g⟩
+  obtain ⟨F, m', ⟨h1, h2, _⟩, h4⟩ := run (fillB z 0) (fillB_size z 0)
+  rw [K.denoteOn_size, fillB_size] at h2
+  refine ⟨F, m', h1, h2, fun i hz hd => ?_, h4⟩
+  -- the run does not depend on the content we imagine, so imagine one that differs from the result here
+  obtain ⟨F', m2, ⟨_, _, g3⟩, g4⟩ := run (fillB z (r i + 1)) (fillB_size z _)
+  have e := (h4 (max F F') (Nat.le_max_left ..) "").symm.trans (g4 (max F F') (Nat.le_max_right ..) "")
+  have e : m' = m2 := congrArg ExecState.mem (Sum.inr.inj e)
+  subst e
+  have ri := (h _ (fillB_size z (r i + 1))).2.2 i hz hd
+  rcases g3 i (by rw [K.denoteOn_size, fillB_size]; exact hz) with g | ⟨d, g, g'⟩
+  · rw [g, ri]
+  · obtain rfl := Option.some.inj g
+    rw [ri, getB_fillB _ hz] at g'
+    have g' := congrArg UInt8.toNat g'
+    rw [UInt8.toNat_add] at g'
+    have := (r i).toNat_lt
+    have : (1 : UInt8).toNat = 1 := rfl
+    omega
 
 end LeanNative.Loop

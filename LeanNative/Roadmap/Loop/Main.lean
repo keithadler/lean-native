@@ -153,8 +153,8 @@ theorem enter_ok {A : Allocator} {m : ByteMem} {ps : List PTy} {xs : List Arg} {
     (hm : WF m) (h : ArgsRep m ps xs vs) {R : Nat} (hr : A.Room R m) {st : ExecState}
     (hst : st.mem = m) :
     ∃ st' ik ip, bindArgs st (lowerParams 0 ps) vs = some st' ∧
-      Geo.OK ⟨A, inputBuf xs, R, m, fun _ => none, ik, ip⟩ ∧
-      SRel ⟨A, inputBuf xs, R, m, fun _ => none, ik, ip⟩ (fun _ => .constNull)
+      Geo.OK ⟨A, inputBuf xs, R, m, fun _ => none, ik, ip, none⟩ ∧
+      SRel ⟨A, inputBuf xs, R, m, fun _ => none, ik, ip, none⟩ (fun _ => .constNull)
         (paramVars 0 ps fun v => v.1.zeroOp) (2 * ps.length) st' (argSt ps xs) ∧
       ∀ j, (inputBuf xs j).size ≠ 0 → ip j ∈ inputPtrs xs vs := by
   obtain ⟨st', h1, h2, _, h4, h5, h6, h7⟩ := bind_ok h (j := 0)
@@ -252,7 +252,7 @@ theorem lower_runs (A : Allocator) (k : K) {xs : List Arg} {vals : List LLVMVal}
     have here := here_lower k (l' := c.l) (by
       rw [hitems, labs_append, List.append_nil, labs_ins, List.append_nil]; exact sb.fresh)
     rw [hitems] at here
-    obtain ⟨st1, hs1, f1, run1⟩ := lowerS_ok body hpl hG hs (by omega : 0 < 1) hb (Nat.le_refl _) here
+    obtain ⟨st1, hs1, f1, run1⟩ := lowerS_ok body hpl hG (.inl rfl) hs (by omega : 0 < 1) hb (Nat.le_refl _) here
     obtain ⟨⟨st2, r2, e2, f2, m2⟩, le2, op2⟩ := lowerE_ok e hs1.vb hs1.vr
     refine ⟨st0, evalOperand st2 (lowerE c.vm e c.n).op, st2.mem, h1, And.symm ⟨?_, ?_⟩⟩
     · rw [hitems]
@@ -286,9 +286,9 @@ theorem lower_runs (A : Allocator) (k : K) {xs : List Arg} {vals : List LLVMVal}
       rw [hitems, labs_append, labs_ins]
       simp only [labs, List.append_nil, List.nil_append]; exact sb.fresh)
     rw [hitems] at here
-    obtain ⟨st3, hs3, f3, run3⟩ := lowerS_ok body hpl hG' hs2 (by omega : 0 < 1) hok huse
+    obtain ⟨st3, hs3, f3, run3⟩ := lowerS_ok body hpl hG' (.inl rfl) hs2 (by omega : 0 < 1) hok huse
       here.right.tail
-    have hlay : (Geo.push ⟨A, inputBuf xs, k.used xs, m, fun _ => none, ik, ip⟩ 0 (whole kb) m').lay 0 =
+    have hlay : (Geo.push ⟨A, inputBuf xs, k.used xs, m, fun _ => none, ik, ip, none⟩ 0 (whole kb) m').lay 0 =
         some (whole kb) := rfl
     have hp : Op c.n (reg r.n) ∧ evalOperand st3 (reg r.n) = .ptr (BitVec.ofNat 64 kb.base) :=
       hs3.pb hlay
@@ -300,7 +300,7 @@ theorem lower_runs (A : Allocator) (k : K) {xs : List Arg} {vals : List LLVMVal}
       have hd : k.denote xs = .buf ((body.exec (inputBuf xs) s1).bufs.get 0) := by
         rw [← hrun]; rfl
       rw [hp.2, hd]
-      refine ⟨fun k' hk' _ a ha => ?_, kb, rfl, hs3.mi.allocs.trans hal, hsane, hold, hheap, p1, p3⟩
+      refine ⟨fun k' hk' _ a ha => ?_, kb, rfl, hs3.mi.allocs.trans hal, hsane, hold, hheap, p1, p3.hard rfl⟩
       have hne : ∀ b r, (if b = 0 then some (whole kb) else none) = some r → ¬ r.Has a :=
         fun b r h => by
           split at h
@@ -410,7 +410,7 @@ theorem lower_into_runs (A : Allocator) (k : K) {xs : List Arg} {vals : List LLV
       exact g5 _ (hip j hj) (e ▸ ⟨i3, by omega⟩)) hc
     (o := reg n0) (.reg n0 (by omega))
     (((Op.reg (n := n0 + 2) n0 (by omega)).eval f3).trans e2)
-  obtain ⟨st4, hs4, f4, run4⟩ := lowerS_ok body hpl hG' hs3 (by omega : 3 < 4) hok huse here.right
+  obtain ⟨st4, hs4, f4, run4⟩ := lowerS_ok body hpl hG' (.inl rfl) hs3 (by omega : 3 < 4) hok huse here.right
   have op : Op (n0 + 6) (reg n0) := .reg n0 (by omega)
   have e4 : evalOperand st4 (reg n0) = .ptr p :=
     (op.eval f4).trans (((Op.reg (n := n0 + 2) n0 (by omega)).eval f3).trans e2)
@@ -438,7 +438,7 @@ theorem lower_into_runs (A : Allocator) (k : K) {xs : List Arg} {vals : List LLV
         simp only [s1, St.lend, Bufs.get_put_same, size_zeros] at hi
         omega
       · exact (hs4.mi.priv (b := 0) (k := ⟨kb, p.toNat, z.toNat⟩)
-          (ite_eq_left ⟨rfl, h0⟩)).2.2
+          (ite_eq_left ⟨rfl, h0⟩)).2.2.hard rfl
 
 /-- A module that contains `lower k` and leaves the allocator external. -/
 structure Hosts (M : LLVMModule) (k : K) : Prop where

@@ -23,11 +23,12 @@ open LeanNative.KRules (q)
 theorem Steps.callExt {M : LLVMModule} {O : Oracle} {st st' : ExecState} {dst : Option RegName} {ty : LLVMType} {g : GlobalSym}
     {args : List (LLVMType × Operand)} {vs : List LLVMVal} {e : Option ParamAttr}
     (ha : args.map (fun a => evalTypedOperand st a.1 a.2) = vs) (h : Calls M O st dst ty g vs st')
-    (ht : (ty == pclTy) = false := by first | rfl | simp [pclTy] | decide) :
+    (ht : (ty == pclTy) = false := by first | rfl | simp [pclTy] | decide)
+    (hu : (ty == cmpTy) = false := by first | rfl | simp [cmpTy] | decide) :
     Steps M O st [.call dst ty g args .ccc e] st' := by
   obtain ⟨F, h⟩ := h
   refine ⟨F, fun f hf => ?_⟩
-  simp only [execInstrsBy, stepInstrBy, ha, ht, Bool.and_false, Bool.false_and, Bool.false_eq_true, ite_false, RC, h f hf]
+  simp only [execInstrsBy, stepInstrBy, ha, ht, hu, Bool.and_false, Bool.false_and, Bool.false_eq_true, ite_false, RC, h f hf]
 
 /-- **Assumption**: `lean_native_rt_is_exclusive_obj`.
 * `ask`: for an object to which the caller has a reference, the call answers and changes nothing. If the
@@ -150,7 +151,7 @@ theorem own_fallback {v : Owned} {M : LLVMModule} (hL : v.Linked M) (O : Oracle)
     · rw [hg]
       show execBlockBy _ _ _ _ v.fallback = _
       simp only [execBlockBy, Owned.fallback, evalPhis, commitPhis, List.map_nil, List.foldl_nil, execInstrsBy,
-        stepInstrBy, hargs, show (ptrTy == pclTy) = false from rfl, Bool.and_false, Bool.false_and,
+        stepInstrBy, hargs, show (ptrTy == pclTy) = false from rfl, show (ptrTy == cmpTy) = false from rfl, Bool.and_false, Bool.false_and,
         Bool.false_eq_true, ite_false, RC, this]
       cases o with
       | returned rv => exact absurd rfl (h1 rv)
@@ -166,7 +167,7 @@ theorem own_fallback {v : Owned} {M : LLVMModule} (hL : v.Linked M) (O : Oracle)
     rw [hg]
     show execBlockBy _ _ _ _ v.fallback = _
     simp only [execBlockBy, Owned.fallback, evalPhis, commitPhis, List.map_nil, List.foldl_nil, execInstrsBy,
-      stepInstrBy, hargs, show (ptrTy == pclTy) = false from rfl, Bool.and_false, Bool.false_and,
+      stepInstrBy, hargs, show (ptrTy == pclTy) = false from rfl, show (ptrTy == cmpTy) = false from rfl, Bool.and_false, Bool.false_and,
       Bool.false_eq_true, ite_false, RC, this]
     have e : ∀ (t : ExecState), evalOperand t (.reg "old") = r →
         evalTypedOperand t ptrTy (.reg "old") = r := fun t h => h

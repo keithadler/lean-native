@@ -887,7 +887,24 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           let clean := Lean.Compiler.LCNF.passManagerExt.modifyState user fun (ns, m) =>
             (ns, { m with impurePasses := m.impurePasses.filter fun p => !Algorithm.passes.contains p.name })
           let ctx ← read
-          let env ← RuleEngine.run clean ctx.fileName ctx.fileMap (← resolveLeanSysroot) takenNames
+          let sysroot ← resolveLeanSysroot
+          let rules (useFilters : Bool) := RuleEngine.run clean ctx.fileName ctx.fileMap sysroot takenNames useFilters
+          let mut env ← rules base.isSome
+          let mut filters : List Algorithm.Plan := []
+          -- The rules proved that the user's function calls a function they made for the filter; the kernel gets a theorem
+          -- about that function.
+          for (n, p) in ← RuleEngine.filterFns.get do
+            let plan := Wrapped.filterPlan filters.length p
+            let sym := n.mangle "l_"
+            if let some q := Wrapped.proved? plan then
+              if ← Wrapped.certified env q n sym then
+                filters := filters ++ [(sym, plan)]
+                IO.eprintln s!"[route] {n}: R, then K, proved kernel {plan.kernel.name}"
+                continue
+            IO.eprintln s!"[route] {n}: no kernel, the rules run again without filters"
+            filters := []
+            env ← rules false
+            break
           let changed ← RuleEngine.replacedCode.get
           if let some n := takenNames.toList.find? changed.contains then
             Lean.throwError m!"[lean-native] the rules changed {n}, which a proved kernel replaces"
@@ -902,7 +919,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           -- A plan without a theorem is used only for a function the rules left as it was.
           let rest := names.filter fun n => !changed.contains n && borrows user n == borrows env n
           let rest := rest.map (·.mangle "l_")
-          pure (plans.filter fun p => taken.contains p.1 || (!Wrapped.isProved p.2 && rest.contains p.1),
+          pure (filters ++ plans.filter fun p => taken.contains p.1 || (!Wrapped.isProved p.2 && rest.contains p.1),
             trees.filter fun p => taken.contains p.sym)
         let syms := plans.map (·.1) ++ trees.map (·.sym)
         let (closedMod, recp, cOut) ← classify plans trees
@@ -1118,7 +1135,15 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         "}\n"
       )
       stockHasMain := (effectiveStockC.splitOn "\nint main(").length > 1 || effectiveStockC.startsWith "int main("
-      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", stockObj])
+      if cpuFlags.contains "-disable-cgp-select2branch" then
+        -- Rules on. clang joins four byte loads to a word load before it has merged equal addresses, and then never again:
+        -- packed arrays would be read as vectors of bytes. The first half of the pipeline (`-flto=thin`), written out and
+        -- followed by the whole one, joins them.
+        let half := (workDir / "stock.bc").toString
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-flto=thin", "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", half])
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag] ++ cpuFlags ++ #["-x", "ir", half, "-o", stockObj])
+      else
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", stockObj])
       if !stockHasMain then
         let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[mainWrapperPath, "-o", mainObj])
       linkInputs := if stockHasMain then #[stockObj] else #[mainObj, stockObj]

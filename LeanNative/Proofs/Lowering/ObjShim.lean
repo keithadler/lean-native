@@ -84,7 +84,7 @@ theorem rcInc_instrs_sim {oracle : Oracle} (hS : ShimOwn oracle) (mod_ : LLVMMod
       rw [List.replicate_succ, execInstrsBy]
       have hstep : stepInstrBy (fun s d c r g a => runCallWith mod_ (k + 1) s d c r g a oracle) st (incCall op cc) =
           .inr { st with mem := σ1 } := by
-        rw [incCall, stepInstrBy_call rfl]; simp only [List.map, hev0]
+        rw [incCall, stepInstrBy_call rfl rfl]; simp only [List.map, hev0]
         simp [runCallWith, intrinsicResult, hnf, horc]
       rw [hstep]
       exact hx

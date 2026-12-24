@@ -1,5 +1,6 @@
 import Lean
 import LeanNative.Driver.KRules
+import LeanNative.Driver.CompilerPasses
 import LeanNative.Driver.Wrapped
 import LeanNative.Driver.InPlace
 import LeanNative.Driver.CrcFold
@@ -353,15 +354,15 @@ def frontend (base : Environment) (src file : String) (modName : Name) : IO (Opt
   return if s.commandState.messages.hasErrors then none else some s.commandState.env
 
 /-- The compiler passes `frontend` adds. -/
-def passes : List Name := [`e2ExplicitBorrow, `e2OwnStream]
+def passes : List Name := Driver.CompilerPasses.ours
 
 /-- `workers`: the number of threads that was asked for. A plan gets it if the kernel has a version for threads and
 the theorem about it is accepted for the user's function. -/
 def plans (base env : Environment) (workers : Nat := 1) : IO (List Plan) := do
   Wrapped.requireLibrary
   -- Such a program can give a function other code than its definition, and the theorems are about the definition.
-  if env.constants.map₂.toList.any (·.2.type.isConstOf ``Lean.Compiler.LCNF.PassInstaller) then
-    IO.eprintln "[E2] not used for programs that change the compiler"
+  if let some why := Driver.CompilerPasses.changed? env then
+    IO.eprintln s!"[E2] not used for programs that change the compiler: {why}"
     return []
   let lanes := (← IO.getEnv "LEAN_NATIVE_E2_WALSH_LANES") == some "1"
   let mut hits := []

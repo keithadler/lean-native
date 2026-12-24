@@ -34,7 +34,11 @@ theorem stepInstrBy_ext {R R' : RunCall} (hR : CallExt R R') (st : ExecState) (i
     · rfl
     · rename_i hc
       rw [ite_eq_right hc] at h
-      exact hR _ _ _ _ _ _ h
+      split
+      · rfl
+      · rename_i hu
+        rw [ite_eq_right hu] at h
+        exact hR _ _ _ _ _ _ h
   | _ => rfl
 
 theorem execInstrsBy_ext {R R' : RunCall} (hR : CallExt R R') :

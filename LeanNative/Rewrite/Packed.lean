@@ -352,4 +352,166 @@ theorem fused_pack {f : α → β} {p : β → Bool} {g : β → γ} {op : δ �
   · rw [← hr, unpack_pack, Array.foldl_map]
     simp only [Word.of_to]
 
+/-! ## The same, when the fold adds words to a 64-bit sum
+
+Widening every word to 64 bits halves the number of elements per vector. Here the two halves of each word are added in
+32 bits, over blocks so short that neither sum can overflow, and only the sums of a block are widened. -/
+
+/-- What element `x` adds. As a function of its own for the reason given at `Stages.step`. -/
+@[specialize] def addend (f : α → β) (p : β → Bool) (g : β → γ) (w : γ → UInt32) (x : α) : UInt32 :=
+  let y := f x
+  if p y then w (g y) else 0
+
+@[specialize] def sumHalves (f : α → β) (p : β → Bool) (g : β → γ) (w : γ → UInt32) (b : ByteArray) (n : USize)
+    (hn : 4 * n.toNat ≤ b.size) (hs : b.size < USize.size) (i : USize) (lo hi : UInt32) : UInt64 :=
+  if h : i < n then
+    let x := addend f p g w (Word.ofWord (rd b i (by have := USize.lt_iff_toNat_lt.mp h; omega) hs))
+    sumHalves f p g w b n hn hs (i + 1) (lo + (x &&& 0xffff)) (hi + (x >>> 16))
+  else lo.toUInt64 + (hi.toUInt64 <<< 16)
+termination_by n.toNat - i.toNat
+decreasing_by
+  have h1 := USize.lt_iff_toNat_lt.mp h
+  have h2 := n.toNat_lt_size
+  have h3 : (i + 1).toNat = i.toNat + 1 := by
+    rw [USize.toNat_add, USize.toNat_one]; exact Nat.mod_eq_of_lt (by unfold USize.size at h2; omega)
+  omega
+
+theorem block_toNat : (16384 : USize).toNat = 16384 := by
+  show (USize.ofNat 16384).toNat = 16384
+  rw [USize.toNat_ofNat']; rcases System.Platform.numBits_eq with e | e <;> rw [e] <;> rfl
+
+theorem block_add {n i : USize} (hi : i.toNat ≤ n.toNat) (h : 16384 < n - i) :
+    (i + 16384).toNat = i.toNat + 16384 ∧ i.toNat + 16384 < n.toNat := by
+  have h1 := USize.lt_iff_toNat_lt.mp h
+  rw [USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.mpr hi), block_toNat] at h1
+  have h2 := n.toNat_lt_size
+  unfold USize.size at h2
+  exact ⟨by rw [USize.toNat_add, block_toNat]; exact Nat.mod_eq_of_lt (by omega), by omega⟩
+
+@[specialize] def sumBlocks (f : α → β) (p : β → Bool) (g : β → γ) (w : γ → UInt32) (b : ByteArray) (n : USize)
+    (hn : 4 * n.toNat ≤ b.size) (hs : b.size < USize.size) (i : USize) (hi : i.toNat ≤ n.toNat) (acc : UInt64) : UInt64 :=
+  if h : 16384 < n - i then
+    sumBlocks f p g w b n hn hs (i + 16384) (by have := block_add hi h; omega)
+      (acc + sumHalves f p g w b (i + 16384) (by have := block_add hi h; omega) hs i 0 0)
+  else acc + sumHalves f p g w b n hn hs i 0 0
+termination_by n.toNat - i.toNat
+decreasing_by have := block_add hi h; omega
+
+@[inline] def sum (f : α → β) (p : β → Bool) (g : β → γ) (w : γ → UInt32) (b0 : UInt64) (b : ByteArray) : UInt64 :=
+  if h : b.usize.toNat = b.size then
+    sumBlocks f p g w b (b.usize / 4) (by rw [quarter h]; omega) (h ▸ b.usize.toNat_lt_size) 0
+      (by rw [USize.toNat_zero]; exact Nat.zero_le _) b0
+  else (unpack b).foldl (fun acc v => Stages.step f p g (fun acc x => acc + (w x).toUInt64) acc (Word.ofWord v)) b0
+
+omit [Word α] in
+theorem step_add (f : α → β) (p : β → Bool) (g : β → γ) (w : γ → UInt32) (acc : UInt64) (x : α) :
+    Stages.step f p g (fun acc x => acc + (w x).toUInt64) acc x = acc + (addend f p g w x).toUInt64 := by
+  unfold Stages.step addend
+  dsimp only
+  split
+  · rfl
+  · simp
+
+/-- Low and high half, added to sums that have room for them. -/
+theorem halves_add (lo hi x : UInt32) (h1 : lo.toNat + 65535 < 2 ^ 32) (h2 : hi.toNat + 65535 < 2 ^ 32) :
+    (lo + (x &&& 0xffff)).toNat = lo.toNat + x.toNat % 65536 ∧ (hi + (x >>> 16)).toNat = hi.toNat + x.toNat / 65536 ∧
+    (lo + (x &&& 0xffff)).toUInt64 + ((hi + (x >>> 16)).toUInt64 <<< 16) =
+      lo.toUInt64 + (hi.toUInt64 <<< 16) + x.toUInt64 := by
+  have hx := x.toNat_lt
+  have e1 : (x &&& 0xffff).toNat = x.toNat % 65536 := by
+    rw [UInt32.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod x.toNat 16
+  have e2 : (x >>> 16).toNat = x.toNat / 65536 := by
+    rw [UInt32.toNat_shiftRight]; exact Nat.shiftRight_eq_div_pow x.toNat 16
+  have a1 : (lo + (x &&& 0xffff)).toNat = lo.toNat + x.toNat % 65536 := by
+    rw [UInt32.toNat_add, e1]; exact Nat.mod_eq_of_lt (by omega)
+  have a2 : (hi + (x >>> 16)).toNat = hi.toNat + x.toNat / 65536 := by
+    rw [UInt32.toNat_add, e2]; exact Nat.mod_eq_of_lt (by omega)
+  refine ⟨a1, a2, ?_⟩
+  have s (y : UInt32) : (y.toUInt64 <<< 16).toNat = y.toNat * 65536 := by
+    have := y.toNat_lt
+    rw [UInt64.toNat_shiftLeft, UInt32.toNat_toUInt64]
+    show y.toNat <<< 16 % 2 ^ 64 = _
+    rw [Nat.shiftLeft_eq]; exact Nat.mod_eq_of_lt (by omega)
+  apply UInt64.toNat_inj.mp
+  simp only [UInt64.toNat_add, s, UInt32.toNat_toUInt64, a1, a2]
+  omega
+
+theorem sumHalves_eq (f : α → β) (p : β → Bool) (g : β → γ) (w : γ → UInt32) (b : ByteArray) (n : USize)
+    (hn : 4 * n.toNat ≤ b.size) (hs : b.size < USize.size) (i : USize) (lo hi : UInt32)
+    (h1 : lo.toNat + (n.toNat - i.toNat) * 65535 < 2 ^ 32) (h2 : hi.toNat + (n.toNat - i.toNat) * 65535 < 2 ^ 32) :
+    sumHalves f p g w b n hn hs i lo hi =
+      fusedLoop f p g (fun acc x => acc + (w x).toUInt64) b n hn hs i (lo.toUInt64 + (hi.toUInt64 <<< 16)) := by
+  fun_induction sumHalves f p g w b n hn hs i lo hi with
+  | case1 i lo hi h x ih =>
+    have h3 := USize.lt_iff_toNat_lt.mp h
+    have h4 := n.toNat_lt_size
+    have h5 : (i + 1).toNat = i.toNat + 1 := by
+      rw [USize.toNat_add, USize.toNat_one]; exact Nat.mod_eq_of_lt (by unfold USize.size at h4; omega)
+    have ⟨a1, a2, a3⟩ := halves_add lo hi x (by omega) (by omega)
+    have hx := x.toNat_lt
+    rw [ih (by rw [a1, h5]; omega) (by rw [a2, h5]; omega), a3, fusedLoop.eq_def (i := i), dite_eq_left h, step_add]
+  | case2 i lo hi h => rw [fusedLoop, dite_eq_right h]
+
+theorem fusedLoop_add (f : α → β) (p : β → Bool) (g : β → γ) (w : γ → UInt32) (b : ByteArray) (n : USize)
+    (hn : 4 * n.toNat ≤ b.size) (hs : b.size < USize.size) (i : USize) (acc : UInt64) :
+    ∀ c, fusedLoop f p g (fun acc x => acc + (w x).toUInt64) b n hn hs i (c + acc) =
+      c + fusedLoop f p g (fun acc x => acc + (w x).toUInt64) b n hn hs i acc := by
+  fun_induction fusedLoop f p g (fun acc x => acc + (w x).toUInt64) b n hn hs i acc with
+  | case1 i acc h ih =>
+    intro c
+    rw [fusedLoop, dite_eq_left h, ← ih c, step_add, step_add, UInt64.add_assoc]
+  | case2 i acc h => intro c; rw [fusedLoop, dite_eq_right h]
+
+/-- A loop up to `n` is one up to `m` and then one from there. -/
+theorem fusedLoop_split (f : α → β) (p : β → Bool) (g : β → γ) (op : δ → γ → δ) (b : ByteArray) (n m : USize)
+    (hn : 4 * n.toNat ≤ b.size) (hm : 4 * m.toNat ≤ b.size) (hs : b.size < USize.size) (hmn : m.toNat ≤ n.toNat)
+    (i : USize) (acc : δ) (hi : i.toNat ≤ m.toNat) :
+    fusedLoop f p g op b n hn hs i acc = fusedLoop f p g op b n hn hs m (fusedLoop f p g op b m hm hs i acc) := by
+  fun_induction fusedLoop f p g op b m hm hs i acc with
+  | case1 i acc h ih =>
+    have h3 := USize.lt_iff_toNat_lt.mp h
+    have h4 := m.toNat_lt_size
+    have h5 : (i + 1).toNat = i.toNat + 1 := by
+      rw [USize.toNat_add, USize.toNat_one]; exact Nat.mod_eq_of_lt (by unfold USize.size at h4; omega)
+    rw [← ih (by omega), fusedLoop.eq_def (i := i), dite_eq_left (USize.lt_iff_toNat_lt.mpr (by omega))]
+  | case2 i acc h =>
+    have h3 := mt USize.lt_iff_toNat_lt.mpr h
+    rw [USize.toNat_inj.mp (show i.toNat = m.toNat by omega)]
+
+theorem sumBlocks_eq (f : α → β) (p : β → Bool) (g : β → γ) (w : γ → UInt32) (b : ByteArray) (n : USize)
+    (hn : 4 * n.toNat ≤ b.size) (hs : b.size < USize.size) (i : USize) (hi : i.toNat ≤ n.toNat) (acc : UInt64) :
+    sumBlocks f p g w b n hn hs i hi acc = fusedLoop f p g (fun acc x => acc + (w x).toUInt64) b n hn hs i acc := by
+  have z : (0 : UInt32).toUInt64 + ((0 : UInt32).toUInt64 <<< 16) = 0 := rfl
+  have z' : (0 : UInt32).toNat = 0 := rfl
+  fun_induction sumBlocks f p g w b n hn hs i hi acc with
+  | case1 i hi acc h ih =>
+    have ⟨e, l⟩ := block_add hi h
+    rw [ih, sumHalves_eq _ _ _ _ _ _ _ _ _ _ _ (by rw [e, z']; omega) (by rw [e, z']; omega), z, ← fusedLoop_add,
+      UInt64.add_zero, ← fusedLoop_split _ _ _ _ _ _ _ _ _ _ (by omega) _ _ (by omega)]
+  | case2 i hi acc h =>
+    have h1 := mt USize.lt_iff_toNat_lt.mpr h
+    rw [USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.mpr hi), block_toNat] at h1
+    rw [sumHalves_eq _ _ _ _ _ _ _ _ _ _ _ (by rw [z']; omega) (by rw [z']; omega), z, ← fusedLoop_add, UInt64.add_zero]
+
+/-- `fused_pack` for a fold that adds 32-bit words to a 64-bit sum. -/
+theorem sum_pack {f : α → β} {p : β → Bool} {g : β → γ} {w : γ → UInt32} {b0 : UInt64} {a : Array α} :
+    Stages.fused f p g (fun acc x => acc + (w x).toUInt64) b0 a = sum f p g w b0 (pack a) := by
+  rw [fused_pack]
+  unfold sum
+  split
+  · rename_i h
+    rw [sumBlocks_eq, fused, dite_eq_left h]
+  · rename_i h
+    rw [fused, dite_eq_right h]
+
+/-- A filter of a packed array. Only for the driver (`FilterKernel.lean`), which puts a proved kernel in the place of the
+function it makes from this: what stock Lean compiles here is slow and serves arrays of `2 ^ 60` bytes and more.
+`LeanNative.Loop.Compact.filter` has the same text. -/
+@[noinline] def filter (p : UInt32 → Bool) (b : ByteArray) : Array UInt32 := (unpack b).filter p
+
+theorem filter_pack {p : UInt32 → Bool} {a : Array UInt32} : a.filter p = filter p (pack a) := by
+  rw [filter, unpack_pack]
+  show _ = (a.map id).filter p
+  rw [Array.map_id]
+
 end LeanNative.Rules.Packed

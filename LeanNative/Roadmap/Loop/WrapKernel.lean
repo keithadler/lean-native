@@ -28,6 +28,7 @@ structure Desc.Wraps (d : Desc) (k : K) : Prop where
   out : match d.ret with
     | .word w => ∃ e, k.out = .word w e
     | .bytes s | .words s => k.out = .into s
+    | .upto _ => False
 
 /-- **The obligation for a guard.** -/
 def Desc.Safe (d : Desc) (k : K) (xs : List Arg) (need : Nat) : Prop :=
@@ -66,6 +67,7 @@ theorem Desc.Wraps.contract {d : Desc} {k : K} (h : d.Wraps k) {A : Allocator} {
     have := a2 f hf dst
     rw [show k.out.ty = .int w by rw [he]; rfl] at this
     rw [h1]; exact this
+  | upto s => rw [hd] at h4; exact h4.elim
   | bytes s =>
     rw [hd] at h4 hbuf
     have h5 : k.out = .into s := h4

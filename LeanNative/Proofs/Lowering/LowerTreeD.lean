@@ -254,7 +254,7 @@ theorem treeD_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn
         have hE' := call_env (d := dst) (ty := ty) (mem' := mem') hE h1 h6 h7 hvl hvn
         have hx' : execInstrsBy R σ0 (acc ++ [.call (some (varReg dst st.nextTmp)) (llvmTypeOfLNIR ty) f argPairs]) =
             .inr (bindReg { σ with mem := mem' } (varReg dst st.nextTmp) lv) := by
-          rw [execInstrsBy_append, hx]; simp only [execInstrsBy, stepInstrBy_call (llvmTypeOfLNIR_ne_pcl ty)]; rw [hR]
+          rw [execInstrsBy_append, hx]; simp only [execInstrsBy, stepInstrBy_call (llvmTypeOfLNIR_ne_pcl ty) (llvmTypeOfLNIR_ne_cmp ty)]; rw [hR]
         obtain ⟨blk, lv', mem'', v', ty', a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ :=
           ih lbl _ _ k st' _ h Q σ0 _ hk hl' hx' hE' (hk' v h hQm) hF (h4.trans hL) (h5.trans hX)
             ((hV.congr h6 h7).bind htp)

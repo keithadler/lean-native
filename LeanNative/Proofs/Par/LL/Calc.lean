@@ -96,11 +96,13 @@ theorem Steps.cons {i : LLVMInstr} {r : List LLVMInstr} {s t u : ExecState}
 theorem Steps.call {st st' : ExecState} {dst : Option RegName} {ty : LLVMType} {g : GlobalSym}
     {args : List (LLVMType × Operand)} {vs : List LLVMVal}
     (ha : args.map (fun a => evalTypedOperand st a.1 a.2) = vs) (h : Calls M O st dst ty g vs st')
-    (ht : (ty == pclTy) = false := by rfl) :
+    -- the evaluator runs the carry-less multiply itself
+    (ht : (ty == pclTy) = false := by first | rfl | simp [pclTy] | decide)
+    (hu : (ty == cmpTy) = false := by first | rfl | simp [cmpTy] | decide) :
     Steps M O st [.call dst ty g args] st' := by
   obtain ⟨F, h⟩ := h
   refine ⟨F, fun f hf => ?_⟩
-  simp only [execInstrsBy, stepInstrBy_call ht, ha, RC, h f hf]
+  simp only [execInstrsBy, stepInstrBy_call ht hu, ha, RC, h f hf]
 
 theorem Calls.fn {fn : LLVMFn} {st s : ExecState} {dst : Option RegName} {ty : LLVMType}
     {args : List LLVMVal} {entry : LLVMBlock} {rest : List LLVMBlock} {rv : Option LLVMVal}

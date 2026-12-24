@@ -29,7 +29,7 @@ def Desc.hit (d : Desc) (xs : List Arg) : Bool := truth (d.test.eval (d.env xs))
 def Desc.size (d : Desc) (xs : List Arg) : BitVec 64 :=
   match d.ret with
   | .word _ => 0
-  | .bytes s | .words s => s.eval (d.env xs)
+  | .bytes s | .words s | .upto s => s.eval (d.env xs)
 
 /-- `M` contains the wrapper; the original function has a name of its own; the functions of the runtime
 are external. -/
@@ -207,7 +207,8 @@ theorem wrap_fallback {d : Desc} {M : LLVMModule} (hL : d.Linked M) (O : Oracle)
   have hargs : (sameArgs 0 d.params).map
       (fun a => evalTypedOperand { s' with prevBlock := some "entry" } a.1 a.2) = vs :=
     sameArgs_eval ha hE.regs
-  have ht : (d.ret.ll == pclTy) = false := by rcases d.ret with w | _ | _ <;> rfl
+  have ht : (d.ret.ll == pclTy) = false := by rcases d.ret with w | _ | _ | _ <;> rfl
+  have hu : (d.ret.ll == cmpTy) = false := by rcases d.ret with w | _ | _ | _ <;> rfl
   rcases call_shape M O (f + 1) d.ret.ll d.ret.ll_ne_void d.old vs st.mem st.globals with
     ⟨o, h1, h2⟩ | ⟨v, m', h2⟩
   · have := h2 { s' with prevBlock := some "entry" } "old" hE.mem hE.globals
@@ -217,7 +218,7 @@ theorem wrap_fallback {d : Desc} {M : LLVMModule} (hL : d.Linked M) (O : Oracle)
     · rw [hg]
       show execBlockBy _ _ _ _ d.fallback = _
       simp only [execBlockBy, Desc.fallback, evalPhis, commitPhis, List.map_nil, List.foldl_nil, execInstrsBy,
-        stepInstrBy_call ht, hargs, RC, this]
+        stepInstrBy_call ht hu, hargs, RC, this]
       cases o with
       | returned rv => exact absurd rfl (h1 rv)
       | ub => rfl
@@ -232,11 +233,12 @@ theorem wrap_fallback {d : Desc} {M : LLVMModule} (hL : d.Linked M) (O : Oracle)
     rw [hg]
     show execBlockBy _ _ _ _ d.fallback = _
     simp only [execBlockBy, Desc.fallback, evalPhis, commitPhis, List.map_nil, List.foldl_nil, execInstrsBy,
-      stepInstrBy_call ht, hargs, RC, this]
+      stepInstrBy_call ht hu, hargs, RC, this]
     have e : ∀ (t : ExecState), evalOperand t (.reg "old") = v →
         evalTypedOperand t d.ret.ll (.reg "old") = v := fun t h => by
-      rcases d.ret with w | _ | _
+      rcases d.ret with w | _ | _ | _
       · exact (show evalTypedOperand t (.int w) (.reg "old") = evalOperand t (.reg "old") from rfl).trans h
+      · exact h
       · exact h
       · exact h
     rw [e _ (by simp [evalOperand])]

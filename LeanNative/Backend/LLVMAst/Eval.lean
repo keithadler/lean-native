@@ -854,6 +854,11 @@ def stepInstrBy
       | some v, some dst => .inr (bindReg st dst v)
       | some _, none => .inr st
       | none, _ => .inl (.ub "unsupported pclmulqdq.512 operands")
+    else if callee == cmpName && retTy == cmpTy && cc == .ccc then
+      match evalCmp argVals, dst? with
+      | some v, some dst => .inr (bindReg st dst v)
+      | some _, none => .inr st
+      | none, _ => .inl (.ub "unsupported vector.compress operands")
     else runCall st dst? cc retTy callee argVals
   | .atomicrmw dst op ptrOp ty valOp _ord align _ =>
     match ty with

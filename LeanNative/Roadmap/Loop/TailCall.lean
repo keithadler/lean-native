@@ -19,7 +19,7 @@ theorem tail_call {M : LLVMModule} {O : Oracle} {k f : Nat} {fn : LLVMFn} {st s 
       match rc s' (some x) .ccc ptrTy g (ops.map (fun a => evalTypedOperand s' a.1 a.2)) with
       | .inl o => .inl o
       | .inr t => .inr t := fun rc => by
-    simp only [execInstrsBy, stepInstrBy, show (ptrTy == pclTy) = false from rfl, Bool.and_false, Bool.false_and,
+    simp only [execInstrsBy, stepInstrBy, show (ptrTy == pclTy) = false from rfl, show (ptrTy == cmpTy) = false from rfl, Bool.and_false, Bool.false_and,
       Bool.false_eq_true, ite_false]
     rfl
   have h' := (execInstrs_append (RC M O k) is [.call (some x) ptrTy g ops] _ _ h).trans (e _)

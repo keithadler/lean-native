@@ -160,7 +160,11 @@ theorem stepInstrBy_mono
     · rfl
     · rename_i hc
       rw [ite_eq_right hc] at hfin
-      exact hrc st dst? cc retTy callee (args.map fun pair => evalTypedOperand st pair.fst pair.snd) hfin
+      split
+      · rfl
+      · rename_i hu
+        rw [ite_eq_right hu] at hfin
+        exact hrc st dst? cc retTy callee (args.map fun pair => evalTypedOperand st pair.fst pair.snd) hfin
   | _ => rfl
 
 theorem execInstrsBy_mono
