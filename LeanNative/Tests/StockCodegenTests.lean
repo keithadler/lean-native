@@ -26,6 +26,16 @@ open Lean Compiler LCNF
     if d.name == `sumSquares then return { d with value := .code (.return d.params[0]!.fvarId) } else return d)
 "
 
+/-- A pass is put into the compiler's state while `sumSquares` is compiled, and taken out again. It changes
+    every declaration whose name starts with `target`. -/
+private def restored (target : String) := "import Lean
+open Lean Compiler LCNF
+run_cmd modifyEnv fun env => passManagerExt.setState env ([], { builtinPassManager with
+  monoPasses := builtinPassManager.monoPasses.push <| .mkPerDeclaration `changes .mono fun d =>
+    if (toString d.name).startsWith \"" ++ target ++ "\" then
+      return { d with value := .code (.return (d.params.find? (·.type.isConstOf ``UInt64)).get!.fvarId) } else return d })
+" ++ fn ++ "run_cmd modifyEnv fun env => passManagerExt.setState env ([], builtinPassManager)\n"
+
 private def folder := "import Lean
 open Lean Compiler LCNF Simp
 def subFolder : ConstantFold.Folder := fun args => return some (.const ``UInt64.sub [] args)
@@ -46,8 +56,10 @@ private def refused (reason : String) := s!"\"dataflow_parallel_refused\":\"{rea
     what the receipt of a build with workers says)` -/
 private def programs : List (String × String × Nat × String × String) :=
   [ ("Plain", "import Lean\n" ++ fn ++ main', 1, "30\n", "\"dataflow_parallel\":[{")
-  , ("Pass", pass ++ fn ++ main', 0, "5\n", refused "compiler_passes")
-  , ("Folder", folder ++ fn ++ main', 0, "18446744073709551586\n", refused "compiler_passes")
+  , ("Pass", pass ++ fn ++ main', 0, "5\n", refused "recognition")
+  , ("PassRestored", restored "sumSquares" ++ main', 0, "5\n", refused "recognition")
+  , ("HelperRestored", restored "List.foldl" ++ main', 0, "0\n", refused "recognition")
+  , ("Folder", folder ++ fn ++ main', 0, "18446744073709551586\n", refused "recognition")
   , ("Csimp", csimp ++ main', 0, "replaced\n30\n", refused "recognition")
   , ("LocalCsimp", localCsimp ++ main', 0, "replaced\n30\n", refused "recognition") ]
 
@@ -80,6 +92,12 @@ private def exercise (dir : System.FilePath) : IO Unit := do
     let run ← IO.Process.output { cmd := path out, args := #["5"] }
     unless run.stderr ++ run.stdout == expected do
       failed.modify (s!"{label}: printed {repr (run.stderr ++ run.stdout)}, stock prints {repr expected}" :: ·)
+  let compile (mod : String) (src : String) : IO Unit := do
+    IO.FS.writeFile (path s!"{mod}.lean") src
+    let r ← IO.Process.output {
+      cmd := lean, env := env, cwd := some dir
+      args := #["-o", path s!"{mod}.olean", s!"{mod}.lean"] }
+    unless r.exitCode == 0 do throw <| IO.userError s!"{mod}: {r.stdout}{r.stderr}"
   for (name, src, rewritten, expected, receipt) in programs do
     IO.FS.writeFile (path s!"{name}.lean") src
     let r ← build [path s!"{name}.lean"] name
@@ -93,20 +111,24 @@ private def exercise (dir : System.FilePath) : IO Unit := do
     if w.exitCode != 0 then
       failed.modify (s!"{name} with workers: build failed: {w.stderr.take 600}" :: ·)
     else printsAs s!"{name} with workers" s!"{name}4" expected
+  -- The stored code of `PassRestored` has a variable whose number the compiler hands out again.
+  for (name, src, rewritten, expected, _) in programs do
+    if name == "Plain" || name.endsWith "Restored" then
+      let mod := name ++ "Olean"
+      compile mod src
+      let r ← build ["--from-olean", mod] mod
+      counted mod r rewritten
+      if r.exitCode != 0 then
+        failed.modify (s!"{mod}: build failed: {r.stderr.take 600}" :: ·)
+      else printsAs mod mod expected
   for (name, dep, rest, rewritten) in imported do
-    let compile (mod : String) (src : String) : IO Unit := do
-      IO.FS.writeFile (path s!"{mod}.lean") src
-      let r ← IO.Process.output {
-        cmd := lean, env := env, cwd := some dir
-        args := #["-o", path s!"{mod}.olean", s!"{mod}.lean"] }
-      unless r.exitCode == 0 do throw <| IO.userError s!"{mod}: {r.stdout}{r.stderr}"
     compile s!"{name}Dep" dep
     compile name (s!"import {name}Dep\n" ++ rest)
     counted name (← build [path s!"{name}.lean"] name) rewritten
     counted s!"{name} --from-olean" (← build ["--from-olean", name] name) rewritten
     if name == "OverPass" then
       let w ← build [path s!"{name}.lean", "--dataflow-workers=4"] name
-      unless w.stderr.contains "built sequentially (compiler_passes)" do
+      unless w.stderr.contains "built sequentially (recognition)" do
         failed.modify (s!"{name} with workers: {w.stderr.take 600}" :: ·)
       counted s!"{name} with workers" w 0
   unless (← failed.get).isEmpty do

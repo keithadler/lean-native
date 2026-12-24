@@ -217,12 +217,12 @@ def runSelfTest : IO UInt32 := do
 def withValidatedIngest {α β : Type} (srcPath : String) (fromOlean? : Option Lean.Name)
     (modName : Lean.Name) (ingestName? : Option String) (mutate : LNIR0.Module → LNIR0.Module)
     (prep : String → Lean.CoreM β)
-    (act : String → String → β → LNIR0.Module → List (String × String) → Lean.CoreM α) :
+    (act : String → String → β → LNIR0.Module → List (String × String) → Lean.CoreM α) (refuse := true) :
     IO (Except (List String) α) := do
   let run (validationStarted : IO.Ref Bool) (label pkgPfx : String) : Lean.CoreM (Except (List String) α) := do
     let pre ← prep pkgPfx
     validationStarted.set true
-    let (m, fbs, rejected) ← IngestValidate.ingestValidatedModule (ingestName?.getD label) pkgPfx mutate
+    let (m, fbs, rejected) ← IngestValidate.ingestValidatedModule (ingestName?.getD label) pkgPfx mutate refuse
     unless rejected.isEmpty do return .error rejected
     return .ok (← act label pkgPfx pre m fbs)
   withIngestInput srcPath (some (fromOlean?.getD .anonymous))
@@ -276,9 +276,9 @@ def planValidated (srcPath : String) (fromOlean? : Option Lean.Name) (modName : 
     (fun pkgPfx => do
       let _ ← Lean.Compiler.LCNF.emitC modName
       Census.unsafePolicySyms pkgPfx)
-    fun label _ unsafeSyms m fbs => do
+    (refuse := mode != .lakeLlvm) (act := fun label _ unsafeSyms m fbs => do
       let (_, recp) ← classifyFromIngested label m fbs mode TargetArch.hostDefault ltoMode
-      return { (recp.withPolicy unsafeSyms) with moduleName := modName.toString }
+      return { (recp.withPolicy unsafeSyms) with moduleName := modName.toString })
 
 /-- `backend-plan --program <R>`: the built-in Wave 1 row program, written once to a private
     directory and validated + planned in one pass as module `Wave1.<R>`. -/
