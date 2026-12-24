@@ -11,7 +11,8 @@ Definitions only, for the driver; the proofs are in `TreeWalkAll.lean`, the theo
 * `share` gives back one reference to an object with more owners and returns a rewritten copy; a persistent object
   (count 0) is copied and stays as it is.
 * `copy` makes the copy. A new object is an empty byte array of the runtime (`mkBytes`), whose block has the 24 bytes
-  of a constructor object with two fields; `copy` writes the two header bytes and the fields.
+  of a constructor object with two fields; `copy` writes the rest of the header (the size of the object, the number of
+  fields, the constructor) and the fields.
 * `check` looks for negative counts, that is, for objects that other threads may use. Their counts need atomic
   instructions, so if there is one, `top` calls `old`, the function as Lean compiled it, and nothing has been written.
 
@@ -89,12 +90,14 @@ def copyEntry : LLVMBlock := ⟨"entry", [], leafTest 1 0, .condBr (reg 3) "leaf
 def q : Nat := (w.code 16).n
 def copyLeaf : LLVMBlock :=
   ⟨"leaf", [], get 16 0 8 (.int .i32) ++ ((w.code 16).is ++ (make w.q ++ (put (w.q + 2) (w.q + 1) 6 (.int .i8) (.constInt .i8 0) ++
-    (put (w.q + 3) (w.q + 1) 7 (.int .i8) (.constInt .i8 0) ++ put (w.q + 4) (w.q + 1) 8 (.int .i32) (w.code 16).op)))),
+    (put (w.q + 3) (w.q + 1) 7 (.int .i8) (.constInt .i8 0) ++ (put (w.q + 4) (w.q + 1) 8 (.int .i32) (w.code 16).op ++
+    put (w.q + 5) (w.q + 1) 4 (.int .i16) (.constInt .i16 16)))))),
     .ret (some (ptrTy, reg (w.q + 1)))⟩
 def copyNode : LLVMBlock :=
   ⟨"node", [], get 4 0 8 ptrTy ++ ([.call (some (rn 6)) ptrTy w.copy [(ptrTy, reg 5)]] ++ (get 7 0 16 ptrTy ++
     ([.call (some (rn 9)) ptrTy w.copy [(ptrTy, reg 8)]] ++ (make 10 ++ (put 12 11 6 (.int .i8) (.constInt .i8 2) ++
-    (put 13 11 7 (.int .i8) (reg 2) ++ (put 14 11 8 ptrTy (reg 6) ++ put 15 11 16 ptrTy (reg 9)))))))),
+    (put 13 11 7 (.int .i8) (reg 2) ++ (put 14 11 8 ptrTy (reg 6) ++ (put 15 11 16 ptrTy (reg 9) ++
+    put (w.q + 6) 11 4 (.int .i16) (.constInt .i16 24))))))))),
     .ret (some (ptrTy, reg 11))⟩
 
 def copyFn : LLVMFn :=

@@ -1,6 +1,6 @@
 import LeanNative.Driver.Wrapped
 import LeanNative.IR.LCNFIngest
-import LeanNative.Roadmap.Loop.TreeDesc
+import LeanNative.Roadmap.Loop.TreeOnceDesc
 
 /-!
 # Functions on trees that become one walk in place
@@ -11,8 +11,12 @@ or swap the children, and for compositions and repetitions of passes. If all swa
 leaves, and the functions of `Roadmap/Loop/TreeDesc.lean` compute it.
 
 * `find` proposes: `Meta` reads the definitions and builds a proof term from the lemmas of `Roadmap/Loop/TreeUser.lean`.
-* `certify` sends `f._native : ComputesTrees f._tree f <symbol> <data>` to the kernel of Lean, about the user's `f`, on
+  If the function on the data has an inverse (`invert`), the theorem is about the one walk of `TreeOnceDesc.lean`.
+* `certify` sends `f._native : ComputesTrees f._tree f <symbol> <data>` (or `ComputesTreesOnce`, `ComputesTreesAlone`) to the kernel of Lean, about the user's `f`, on
   a fresh import of the program's imports and of the library. Without this theorem nothing is changed.
+* There is no copying walk by default: a tree with a shared object goes to the function that Lean compiled, and the theorem
+  (`ComputesTreesAlone`) assumes nothing about the runtime. `LEAN_NATIVE_TREE_COPY=1` allows the copying walk for experiments;
+  its theorems have the premise `Makes` about the allocation of a byte array.
 * `place` puts the functions into the module. `Walk.placed` of the module that is printed is the premise of the theorem.
 -/
 
@@ -21,7 +25,7 @@ namespace LeanNative.TreeRule
 open Lean Meta LeanNative.Backend.LLVMAst LeanNative.Driver
 open LeanNative.IR
 open LeanNative.Loop (BinOp Exp ssaCheck)
-open LeanNative.Loop.Tree.Two.Checked (Walk)
+open LeanNative.Loop.Tree.Two.Checked (Walk Front invert)
 
 /-- The function of the runtime that the copying walk calls. -/
 def alloc : List LLVMExtern := [⟨Loop.mkBytes, .ptr 0, [.ptr 0], none, []⟩]
@@ -41,17 +45,28 @@ def Data.exp : Data → Exp .i32
   | .lit n => .lit (BitVec.ofNat 32 n)
   | .bin op a b => .bin op a.exp b.exp
 
+/-- `Data.exp` backwards. -/
+def Data.ofExp? {w : Backend.TargetIR.IntWidth} : Exp w → Option Data
+  | .var 0 => some .var
+  | .lit v => some (.lit v.toNat)
+  | .bin op a b => return .bin op (← ofExp? a) (← ofExp? b)
+  | _ => none
+
 structure Plan where
   name : Name
   sym : String
   data : List Data
+  /-- The inverse, for one walk with a way back. -/
+  inv : Option (List (Exp .i32))
+  /-- Without the copying walk: trees with shared objects go to the original function. -/
+  alone : Bool := false
 
 /-- The expressions of a program are not longer than this in total. -/
 def maxData : Nat := 2000
 
 /-! ## The terms of the library. It is not in the environment here, the kernel checks them later. -/
 
-def library : Name := `LeanNative.Roadmap.Loop.TreeUser
+def library : Name := `LeanNative.Roadmap.Loop.TreeOnce
 private def two (n : Name) : Expr := mkConst (`LeanNative.Loop.Tree.Two ++ n)
 private def lib (n : Name) (args : Array Expr) : Expr := mkAppN (two (`Checked ++ n)) args
 private def u32 : Expr := mkConst ``UInt32
@@ -238,7 +253,7 @@ partial def passes (S : Shape) (tree x body : Expr) (fuel : Nat := 100) : MetaM 
 /-! ## The theorem -/
 
 /-- The definition of `f._tree` and the theorem `f._native`. -/
-def theorem? (S : Shape) (f : Name) (sym : String) : MetaM (Plan × Array ConstantInfo) := do
+def theorem? (S : Shape) (f : Name) (sym : String) (once alone : Bool) : MetaM (Plan × Array ConstantInfo) := do
   let U := mkConst S.type
   let treeName := f ++ `_tree
   let thm := f ++ `_native
@@ -249,14 +264,24 @@ def theorem? (S : Shape) (f : Name) (sym : String) : MetaM (Plan × Array Consta
   if r.data.isEmpty then throwError "the function does nothing"
   let args := #[U, tree, mkConst f, mkStrLit sym, quoteList r.data]
   let defn ← mkDefinitionValInferringUnsafe treeName [] (.forallE `x U (two `Tree) .default) S.tree .abbrev
-  return ({ name := f, sym, data := r.data },
-    #[.defnInfo defn, .thmInfo { name := thm, levelParams := [], type := lib `ComputesTrees args, value := lib `user_trees (args.push r.proof) }])
+  let inv := if once then invert (r.data.map Data.exp) else none
+  if alone && inv.isNone then throwError "the data have no inverse"
+  let (stmt, lemma) := if alone then (`ComputesTreesAlone, `user_trees_alone) else (`ComputesTreesOnce, `user_trees_once)
+  let (type, value) ← match inv with
+    | none => pure (lib `ComputesTrees args, lib `user_trees (args.push r.proof))
+    | some es =>
+      let some ds := es.mapM Data.ofExp? | throwError "the inverse has an unexpected form"
+      let q := quoteList ds
+      let args := args.push q
+      let opt := mkApp (mkConst ``Option [0]) (mkApp (mkConst ``List [0]) expTy)
+      pure (lib stmt args, lib lemma (args ++ #[r.proof, mkApp2 (mkConst ``Eq.refl [1]) opt (mkApp2 (mkConst ``Option.some [0]) (mkApp (mkConst ``List [0]) expTy) q)]))
+  return ({ name := f, sym, data := r.data, inv, alone }, #[.defnInfo defn, .thmInfo { name := thm, levelParams := [], type, value }])
 
 /-- Prove it with the kernel, or throw. -/
-def certify (build sysroot : System.FilePath) (S : Shape) (f : Name) (sym : String) : CoreM Plan := do
+def certify (build sysroot : System.FilePath) (S : Shape) (f : Name) (sym : String) (once alone : Bool) : CoreM Plan := do
   let t0 ← IO.monoMsNow
   let env ← getEnv
-  let (plan, new) ← (theorem? S f sym).run'
+  let (plan, new) ← (theorem? S f sym once alone).run'
   if let some why ← RuleEngine.checkCone (← RuleEngine.Program.ofEnv env sysroot) [mkConst f] then throwError "{why}"
   let dirs := Wrapped.libraryDirs build
   for m in env.header.moduleNames do
@@ -270,7 +295,7 @@ def certify (build sysroot : System.FilePath) (S : Shape) (f : Name) (sym : Stri
   let axs ← ofExcept (Wrapped.axiomsOf k thm)
   for a in axs do
     unless RuleEngine.allowedAxioms.contains a do throwError "the proof depends on the axiom {a}"
-  IO.eprintln s!"[E8] theorem {thm} : ComputesTrees {f}._tree {f} {repr sym} <{(plan.data.map Data.size).sum} operations and operands> -- accepted by the kernel, axioms {axs}, {(← IO.monoMsNow) - t0} ms"
+  IO.eprintln s!"[E8] theorem {thm} : {if alone then "ComputesTreesAlone" else if plan.inv.isSome then "ComputesTreesOnce" else "ComputesTrees"} {f}._tree {f} {repr sym} <{(plan.data.map Data.size).sum} operations and operands> -- accepted by the kernel, axioms {axs}, {(← IO.monoMsNow) - t0} ms"
   return plan
 
 /-- The functions of the program that become a walk. `taken`: symbols another rule replaces. -/
@@ -279,6 +304,7 @@ def plans (env : Environment) (taken : List String) : IO (List Plan) := do
   let root := (← searchPathRef.get).getLast!
   let sysroot := (root.parent.bind (·.parent)).getD root
   let build ← Wrapped.buildDir
+  let alone := (← IO.getEnv "LEAN_NATIVE_TREE_COPY") != some "1"
   let mut hits := []
   for (f, _) in (Compiler.LCNF.impureExt.getState env).toList do
     unless (declRangeExt.find? env f).isSome do continue
@@ -299,7 +325,10 @@ def plans (env : Environment) (taken : List String) : IO (List Plan) := do
       let keep (e : Exception) : CoreM (Option Plan) := do
         IO.eprintln s!"[E8] {f}: original function kept, {(← e.toMessageData.toString).replace "\n" " "}"
         return none
-      tryCatchRuntimeEx (some <$> certify build sysroot S f sym) keep
+      tryCatchRuntimeEx (some <$> certify build sysroot S f sym true alone) fun e => do
+        if alone then return ← keep e
+        IO.eprintln s!"[E8] {f}: not one walk, {(← e.toMessageData.toString).replace "\n" " "}"
+        tryCatchRuntimeEx (some <$> certify build sysroot S f sym false false) keep
     let (r, _) ← act.toIO { fileName := "<E8>", fileMap := default, maxHeartbeats := 400000000, maxRecDepth := 10000 } { env }
     hits := r.toList ++ hits
   return hits
@@ -312,10 +341,50 @@ private def ownCalls (sym old : String) (fn : LLVMFn) : LLVMFn :=
       | .call d t g as => .call d t (if g == sym then old else g) as
       | i => i } }
 
+/-- The functions for one plan: `Walk` for any data, `Front` for data with an inverse. -/
+inductive Tree where
+  | walk (w : Walk)
+  | once (d : Front)
+  | alone (d : Front)
+
+namespace Tree
+
+def inner : Tree → Walk
+  | walk w => w
+  | once d => d.walk
+  | alone d => d.walk
+def top : Tree → String
+  | walk w => w.top
+  | once d => d.top
+  | alone d => d.top
+def fns : Tree → List LLVMFn
+  | walk w => w.fns
+  | once d => d.fns
+  | alone d => d.fnsAlone
+def topFn : Tree → LLVMFn
+  | walk w => w.topFn
+  | once d => d.topFn
+  | alone d => d.topFn
+def names : Tree → List String
+  | walk w => w.old :: w.names
+  | once d => d.walk.old :: d.names
+  | alone d => d.walk.old :: d.namesAlone
+def fresh : Tree → LLVMModule → Bool
+  | walk w => w.fresh
+  | once d => d.fresh
+  | alone d => d.freshAlone
+/-- The premise of the theorem. -/
+def placed : Tree → LLVMModule → Bool
+  | walk w => w.placed
+  | once d => d.placed
+  | alone d => d.placedAlone
+
+end Tree
+
 /-- Put the walks into `M`: the new module, the walks, and a line for each plan. The original function gets a new name
 and calls itself by this name. -/
 def place (m : LNIR0.Module) (plans : List Plan) (used : List String) (M : LLVMModule) :
-    LLVMModule × List Walk × List String := Id.run do
+    LLVMModule × List Tree × List String := Id.run do
   let mut M := M
   let mut used := used
   let mut walks := []
@@ -323,7 +392,7 @@ def place (m : LNIR0.Module) (plans : List Plan) (used : List String) (M : LLVMM
   for p in plans do
     let new (used : List String) (base : String) : String :=
       ((List.range (used.length + 1)).map fun i => if i == 0 then base else s!"{base}_{i}").find? (!used.contains ·) |>.getD base
-    let r : Except String (Walk × LLVMModule) := do
+    let r : Except String (Tree × LLVMModule) := do
       let some d := m.decls.find? (·.name == p.sym) | throw "it is not compiled here"
       let some fn := M.fns.find? (·.name == p.sym) | throw "it is not compiled here"
       let check := new used ("tree_check_" ++ p.sym)
@@ -331,23 +400,35 @@ def place (m : LNIR0.Module) (plans : List Plan) (used : List String) (M : LLVMM
       let copy := new (check :: own :: used) ("tree_copy_" ++ p.sym)
       let share := new (check :: own :: copy :: used) ("tree_share_" ++ p.sym)
       let old := new (check :: own :: copy :: share :: used) ("e2_fallback_" ++ p.sym)
+      let used := check :: own :: copy :: share :: old :: used
       let w : Walk := { top := p.sym, check, own, copy, share, old, data := p.data.map Data.exp }
+      let t : Tree := match p.inv with
+        | none => .walk w
+        | some inv =>
+          let slow := new used ("tree_slow_" ++ p.sym)
+          let try_ := new (slow :: used) ("tree_try_" ++ p.sym)
+          let undo := new (slow :: try_ :: used) ("tree_undo_" ++ p.sym)
+          if p.alone then .alone (.alone p.sym try_ undo old w.data inv) else .once { top := p.sym, try_, undo, walk := { w with top := slow }, inv }
       unless d.params.map (·.borrow) == [false] do throw "borrowed parameter"
-      let t := w.topFn
-      unless t.params == fn.params.map ({ · with name := Loop.rn 0 }) && t.retTy == fn.retTy && t.cc == fn.cc && t.retExtAttr == fn.retExtAttr do
+      let f := t.topFn
+      unless f.params == fn.params.map ({ · with name := Loop.rn 0 }) && f.retTy == fn.retTy && f.cc == fn.cc && f.retExtAttr == fn.retExtAttr do
         throw "signature"
       let others := { M with fns := M.fns.filter (·.name != p.sym) }
-      unless w.fresh others do throw "Walk.fresh"
-      unless w.fns.all ssaCheck do throw "ssaCheck"
-      return (w, { M with fns := w.fns ++ [ownCalls p.sym old fn] ++ others.fns,
-                            externs := M.externs ++ alloc.filter (fun e => !M.externs.any (·.name == e.name)) })
+      unless t.fresh others do throw "fresh"
+      unless t.fns.all ssaCheck do throw "ssaCheck"
+      return (t, { M with fns := t.fns ++ [ownCalls p.sym old fn] ++ others.fns,
+                            externs := M.externs ++ alloc.filter (fun e => !p.alone && !M.externs.any (·.name == e.name)) })
     match r with
     | .error why => notes := s!"{p.name}: original function kept, {why}" :: notes
-    | .ok (w, M') =>
+    | .ok (t, M') =>
       M := M'
-      used := [w.check, w.own, w.copy, w.share, w.old] ++ used
-      walks := w :: walks
-      notes := s!"{p.name}: tree walk {w.own}, original {w.old}; passed Walk.fresh, ssaCheck, Walk.placed" :: notes
+      used := t.names ++ used
+      walks := t :: walks
+      let how := match t with
+        | .walk w => s!"tree walk {w.own}"
+        | .once d => s!"one tree walk {d.try_}, way back {d.undo}, else {d.walk.top}"
+        | .alone d => s!"one tree walk {d.try_}, way back {d.undo}, else the original"
+      notes := s!"{p.name}: {how}, original {t.inner.old}; passed fresh, ssaCheck, placed" :: notes
   return (M, walks, notes)
 
 end LeanNative.TreeRule

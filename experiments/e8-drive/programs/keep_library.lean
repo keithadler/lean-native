@@ -11,7 +11,7 @@ def view : Term → UInt64 × List Term
   | .times l r => (3, [l, r])
 def LeanNative.Loop.Tree.Two.Checked.ComputesTrees : Nat := 3
 def step : Term → Term
-  | .leaf v => .leaf (v * 3 + 1)
+  | .leaf v => .leaf (v * 6 + 1)
   | .plus l r => .plus (step r) (step l)
   | .times l r => .times (step l) (step r)
 def run (t : Term) : Term := Nat.fold 6 (fun _ _ t => step t) t

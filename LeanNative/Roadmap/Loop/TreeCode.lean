@@ -94,37 +94,45 @@ theorem Writes.of_fresh {n s is s'} (p : Ptr) (h : Fresh' n s is s') : Writes M 
 theorem Writes.wf {n s is s' p} (h : Writes M O n s is s' p) (hm : WF s.mem) : WF s'.mem := hm.same h.allocs
 
 /-- Write one field. -/
-theorem store_ok {s : ExecState} {p sz fs i t v} {o a : Operand} {n : Nat} (hm : WF s.mem) (hc : Obj s.mem p sz fs) (ha : evalOperand s a = .ptr (offset p i))
+theorem store_hdr {s : ExecState} {p sz fs i t v} {o a : Operand} {n : Nat} (hm : WF s.mem) (hc : Obj s.mem p sz fs) (ha : evalOperand s a = .ptr (offset p i))
     (hv : evalTypedOperand s t o = v) (hu : Fit t v) (h0 : 0 < t.byteSize) (hi : i + t.byteSize ≤ sz) {gs : List Field}
     (hg : ∀ g ∈ gs, g = (i, t, v) ∨ g ∈ fs ∧ (g.1 + g.2.1.byteSize ≤ i ∨ i + t.byteSize ≤ g.1)) :
-    ∃ s', Writes M O n s [.store false t o a 1] s' p ∧ Obj s'.mem p sz gs := by
+    ∃ s', Writes M O n s [.store false t o a 1] s' p ∧ Obj s'.mem p sz gs ∧ (i + t.byteSize ≤ 4 ∨ 8 ≤ i → Hdr s.mem s'.mem) := by
   have al := store_allocs s.mem (offset p i) t v
   refine ⟨{ s with mem := storeTypedVal s.mem (offset p i) t v }, ⟨.one fun rc => ?_, .refl _ _, hc.touch hm hu h0 hi, al.1, al.2⟩,
-    hc.set hm hu h0 hi hg⟩
+    hc.set hm hu h0 hi hg, hc.hdr hm hu h0 hi⟩
   rw [step_storeT rc s t ha (hc.acc hm h0 hi true), hv]
+
+theorem put_hdr {s : ExecState} {n j : Nat} {p sz fs i t v} {o : Operand} (hm : WF s.mem) (h : evalOperand s (reg j) = .ptr p)
+    (hc : Obj s.mem p sz fs) (hv : ∀ s', Frame n s s' → evalTypedOperand s' t o = v) (hu : Fit t v) (hs : i < 2 ^ 63)
+    (h0 : 0 < t.byteSize) (hi : i + t.byteSize ≤ sz) {gs : List Field}
+    (hg : ∀ g ∈ gs, g = (i, t, v) ∨ g ∈ fs ∧ (g.1 + g.2.1.byteSize ≤ i ∨ i + t.byteSize ≤ g.1)) :
+    ∃ s', Writes M O n s (put n j i t o) s' p ∧ Obj s'.mem p sz gs ∧ (i + t.byteSize ≤ 4 ∨ 8 ≤ i → Hdr s.mem s'.mem) := by
+  have f1 : Fresh' n s [gep n (reg j) (c64 i)] (bindReg s (rn n) (.ptr (offset p i))) := .one (Nat.le_refl _) fun rc => gep_const rc s n hs h
+  obtain ⟨s', w, ob⟩ := store_hdr (M := M) (O := O) (n := n) (s := bindReg s (rn n) (.ptr (offset p i))) hm hc (eval_reg_bind _ _ _) (hv _ f1.frame) hu h0 hi hg
+  exact ⟨s', (Writes.of_fresh p f1).append w (Nat.le_refl _), ob⟩
 
 theorem put_ok {s : ExecState} {n j : Nat} {p sz fs i t v} {o : Operand} (hm : WF s.mem) (h : evalOperand s (reg j) = .ptr p)
     (hc : Obj s.mem p sz fs) (hv : ∀ s', Frame n s s' → evalTypedOperand s' t o = v) (hu : Fit t v) (hs : i < 2 ^ 63)
     (h0 : 0 < t.byteSize) (hi : i + t.byteSize ≤ sz) {gs : List Field}
     (hg : ∀ g ∈ gs, g = (i, t, v) ∨ g ∈ fs ∧ (g.1 + g.2.1.byteSize ≤ i ∨ i + t.byteSize ≤ g.1)) :
     ∃ s', Writes M O n s (put n j i t o) s' p ∧ Obj s'.mem p sz gs := by
-  have f1 : Fresh' n s [gep n (reg j) (c64 i)] (bindReg s (rn n) (.ptr (offset p i))) := .one (Nat.le_refl _) fun rc => gep_const rc s n hs h
-  obtain ⟨s', w, ob⟩ := store_ok (M := M) (O := O) (n := n) (s := bindReg s (rn n) (.ptr (offset p i))) hm hc (eval_reg_bind _ _ _) (hv _ f1.frame) hu h0 hi hg
-  exact ⟨s', (Writes.of_fresh p f1).append w (Nat.le_refl _), ob⟩
+  obtain ⟨s', w, ob, _⟩ := put_hdr (M := M) (O := O) hm h hc hv hu hs h0 hi hg
+  exact ⟨s', w, ob⟩
 
 theorem rewrite_ok (w : Walk) {s : ExecState} {n j : Nat} {p : Ptr} {c v : BitVec 32} (hm : WF s.mem)
     (hc : LeafC s.mem p c v) (h1 : evalOperand s (reg j) = .ptr p) :
-    ∃ s', Writes M O n s (w.rewrite n j) s' p ∧ LeafC s'.mem p c (w.g v) := by
+    ∃ s', Writes M O n s (w.rewrite n j) s' p ∧ LeafC s'.mem p c (w.g v) ∧ Hdr s.mem s'.mem := by
   obtain ⟨s1, f1, a1, a2⟩ := field_ok (n := n) hm h1 hc (f := (8, .int .i32, .bits .i32 v)) (by simp) (show 8 < 2 ^ 63 by decide)
   have er := chain_ok w.data (n := n + 2) (.reg _ (by omega)) a2
   obtain ⟨s2, f2, b2⟩ := er.fresh
   have g := f1.append f2 (by omega)
-  obtain ⟨s3, w3, o3⟩ := store_ok (M := M) (O := O) (n := n + 2) (s := s2) (i := 8) (g.mem ▸ hm) (g.mem ▸ hc) (frame_reg f2.frame (by omega) a1)
+  obtain ⟨s3, w3, o3, z3⟩ := store_hdr (M := M) (O := O) (n := n + 2) (s := s2) (i := 8) (g.mem ▸ hm) (g.mem ▸ hc) (frame_reg f2.frame (by omega) a1)
     ((er.op.typed s2 .i32).trans b2) (.int .i32 _) (by decide) (by decide)
     (gs := [(0, .int .i32, .bits .i32 c), (6, .int .i8, .bits .i8 0#8), (7, .int .i8, .bits .i8 0#8), (8, .int .i32, .bits .i32 (w.g v))]) (fun g hg => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hg
       rcases hg with rfl | rfl | rfl | rfl <;> simp [LLVMType.byteSize, IntWidth.byteSize]; rfl)
-  exact ⟨s3, (Writes.of_fresh p f1).append ((Writes.of_fresh p f2).append w3 (Nat.le_refl _)) (by omega), o3⟩
+  exact ⟨s3, (Writes.of_fresh p f1).append ((Writes.of_fresh p f2).append w3 (Nat.le_refl _)) (by omega), o3, g.mem ▸ z3 (.inr (by decide))⟩
 
 /-! ## A new object -/
 
@@ -166,6 +174,8 @@ theorem make_ok {A : Allocator} (mk : Makes A mkBytes 1 248 1) (hf : fnOf M mkBy
     show loadVal m2 (offset q 0) _ = _
     rw [offset_zero]
     exact count_one (hb ▸ c8.rc)
+
+theorem _root_.LeanNative.Loop.Tree.Two.Obj.sub {m p sz fs gs} (h : Obj m p sz fs) (hg : ∀ g ∈ gs, g ∈ fs) : Obj m p sz gs := ⟨h.live, fun g h' => h.fld g (hg g h')⟩
 
 theorem Obj.less {m p sz sz' fs} (h : Obj m p sz fs) (hs : sz' ≤ sz) (hf : ∀ f ∈ fs, f.1 + f.2.1.byteSize ≤ sz') : Obj m p sz' fs := by
   obtain ⟨k, k1, k2, k3, k4⟩ := h.live

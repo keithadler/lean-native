@@ -80,15 +80,22 @@ theorem copy_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) (t : Tree) : Co
       (fun s' f' => (er.op.typed s' .i32).trans ((er.op.eval ((fr4.trans w56.frame (by omega)).trans f' (show w.q ≤ w.q + 4 by omega))).trans b3))
       (.int .i32 _) (by decide) (by decide) (by decide) (gs := [(0, .int .i32, .bits .i32 1#32), (6, .int .i8, .bits .i8 0#8), (7, .int .i8, .bits .i8 0#8), (8, .int .i32, .bits .i32 (w.g v))])
       (by simp [LLVMType.byteSize, IntWidth.byteSize])
-    have w57 := w56.append w7 (by omega)
-    have run : Steps M A.oracle t1 w.copyLeaf.body s7 :=
-      (Steps.of_all f2.run).append ((Steps.of_all f3.run).append (e4.append (w5.steps.append (w6.steps.append w7.steps))))
-    refine ⟨q, s7.mem, _, Calls.fn (st := st) (dst := some (rn d)) (ty := ptrTy) (args := [.ptr p]) (fn := w.copyFn) (entry := Walk.copyEntry)
-      (s := start st p) (rv := some (.ptr q)) (m := s7.mem) hL.copyName hL.copy rfl rfl rfl ?_,
-      Copied.one hh new (tc4.trans w57.touch nofun fun _ => id) (w57.wf wf4) (Obj.less o7 (by decide) (by simp [LLVMType.byteSize, IntWidth.byteSize]))
+    have w57' := w56.append w7 (by omega)
+    obtain ⟨s8, w8, o8⟩ := put_ok (M := M) (O := A.oracle) (n := w.q + 5) (i := 4) (t := .int .i16) (o := .constInt .i16 16) (v := .bits .i16 16#16) (w57'.wf wf4)
+      (frame_reg w57'.frame (by omega) a4) o7
+      (fun _ _ => rfl) (.int .i16 _) (by decide) (by decide) (by decide)
+      (gs := [(4, .int .i16, .bits .i16 16#16), (0, .int .i32, .bits .i32 1#32), (6, .int .i8, .bits .i8 0#8), (7, .int .i8, .bits .i8 0#8), (8, .int .i32, .bits .i32 (w.g v))])
+      (by simp [LLVMType.byteSize, IntWidth.byteSize])
+    have w57 := w57'.append w8 (by omega)
+    have o9 : Obj s8.mem q 16 _ := Obj.less o8 (by decide) (by simp [LLVMType.byteSize, IntWidth.byteSize])
+    have run : Steps M A.oracle t1 w.copyLeaf.body s8 :=
+      (Steps.of_all f2.run).append ((Steps.of_all f3.run).append (e4.append (w5.steps.append (w6.steps.append (w7.steps.append w8.steps)))))
+    refine ⟨q, s8.mem, _, Calls.fn (st := st) (dst := some (rn d)) (ty := ptrTy) (args := [.ptr p]) (fn := w.copyFn) (entry := Walk.copyEntry)
+      (s := start st p) (rv := some (.ptr q)) (m := s8.mem) hL.copyName hL.copy rfl rfl rfl ?_,
+      Copied.one hh new (tc4.trans w57.touch nofun fun _ => id) (w57.wf wf4) (o9.sub fun _ => List.mem_cons_of_mem _) (.inl (o9.sub (by simp)))
         (A.room_cells rm4 w57.allocs w57.next)⟩
     refine Ends.cond (b' := w.copyLeaf) rfl (.of_all f1.run) b1 rfl rfl (Ends.ret rfl run fun _ _ => ?_)
-    exact congrArg (fun x => CalleeRes.returned (some x) s7.mem) (frame_reg w57.frame (by omega) a4)
+    exact congrArg (fun x => CalleeRes.returned (some x) s8.mem) (frame_reg w57.frame (by omega) a4)
   | node k l r il ir =>
     intro L H R p st hh hd room d
     cases hd with
@@ -141,15 +148,22 @@ theorem copy_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) (t : Tree) : Co
       (fun s' f' => frame_reg (w79.frame.trans f' (by omega)) (by omega) y6) (.ptr _) (by decide) (by decide) (by decide)
       (gs := [(0, .int .i32, .bits .i32 1#32), (6, .int .i8, .bits .i8 2#8), (7, .int .i8, .bits .i8 k), (8, ptrTy, .ptr ra), (16, ptrTy, .ptr rb)])
       (by simp [LLVMType.byteSize, IntWidth.byteSize, ptrTy])
-    have w7a := w79.append w10 (by omega)
-    have run : Steps M A.oracle t1 w.copyNode.body s10 :=
+    have w7a' := w79.append w10 (by omega)
+    have lq : 18 ≤ w.q := code_le w 16
+    obtain ⟨s11, w11, o11⟩ := put_ok (M := M) (O := A.oracle) (n := w.q + 6) (i := 4) (t := .int .i16) (o := .constInt .i16 24) (v := .bits .i16 24#16) (w7a'.wf wf6)
+      (frame_reg w7a'.frame (by omega) a6) o10
+      (fun _ _ => rfl) (.int .i16 _) (by decide) (by decide) (by decide)
+      (gs := [(4, .int .i16, .bits .i16 24#16), (0, .int .i32, .bits .i32 1#32), (6, .int .i8, .bits .i8 2#8), (7, .int .i8, .bits .i8 k), (8, ptrTy, .ptr ra), (16, ptrTy, .ptr rb)])
+      (by simp [LLVMType.byteSize, IntWidth.byteSize, ptrTy])
+    have w7a := w7a'.append w11 (by omega)
+    have run : Steps M A.oracle t1 w.copyNode.body s11 :=
       (Steps.of_all f2.run).append (e3.append ((Steps.of_all f4.run).append (e5.append (e6.append
-        (w7.steps.append (w8.steps.append (w9.steps.append w10.steps)))))))
-    refine ⟨q, s10.mem, _, Calls.fn (st := st) (dst := some (rn d)) (ty := ptrTy) (args := [.ptr p]) (fn := w.copyFn) (entry := Walk.copyEntry)
-      (s := start st p) (rv := some (.ptr q)) (m := s10.mem) hL.copyName hL.copy rfl rfl rfl ?_,
-      Copied.node co co' hk new (tc6.trans w7a.touch nofun fun _ => id) (w7a.wf wf6) o10 (A.room_cells rm6 w7a.allocs w7a.next)⟩
+        (w7.steps.append (w8.steps.append (w9.steps.append (w10.steps.append w11.steps))))))))
+    refine ⟨q, s11.mem, _, Calls.fn (st := st) (dst := some (rn d)) (ty := ptrTy) (args := [.ptr p]) (fn := w.copyFn) (entry := Walk.copyEntry)
+      (s := start st p) (rv := some (.ptr q)) (m := s11.mem) hL.copyName hL.copy rfl rfl rfl ?_,
+      Copied.node co co' hk new (tc6.trans w7a.touch nofun fun _ => id) (w7a.wf wf6) (o11.sub fun _ => List.mem_cons_of_mem _) (.inr (o11.sub (by simp))) (A.room_cells rm6 w7a.allocs w7a.next)⟩
     refine Ends.cond (b' := w.copyNode) rfl (.of_all f1.run) b1 rfl rfl (Ends.ret rfl run fun _ _ => ?_)
-    exact congrArg (fun x => CalleeRes.returned (some x) s10.mem) (frame_reg w7a.frame (by omega) a6)
+    exact congrArg (fun x => CalleeRes.returned (some x) s11.mem) (frame_reg w7a.frame (by omega) a6)
 
 /-! ## One reference to a shared object -/
 
@@ -161,12 +175,16 @@ theorem Den.root {n : Bool} {L t p} (h : Den n L t p) : ∃ c x, ⟨p, c, x⟩ �
 /-- Write the count. -/
 theorem putCount_ok {s : ExecState} {n j : Nat} {p : Ptr} {c c' : BitVec 32} {x : Cont} {o : Operand} (hm : WF s.mem) (h : evalOperand s (reg j) = .ptr p)
     (hc : (⟨p, c, x⟩ : Slot).Is s.mem) (hv : ∀ s', Frame n s s' → evalTypedOperand s' (.int .i32) o = .bits .i32 c') :
-    ∃ s', Writes M O n s (put n j 0 (.int .i32) o) s' p ∧ (⟨p, c', x⟩ : Slot).Is s'.mem := by
+    ∃ s', Writes M O n s (put n j 0 (.int .i32) o) s' p ∧ (⟨p, c', x⟩ : Slot).Is s'.mem ∧ Hdr s.mem s'.mem := by
   cases x with
   | leaf v =>
-    exact put_ok hm h (show LeafC s.mem p c v from hc) hv (.int .i32 _) (by decide) (by decide) (by decide) (by simp [LLVMType.byteSize, IntWidth.byteSize])
+    obtain ⟨s', w, ob, z⟩ := put_hdr (M := M) (O := O) (i := 0) hm h (show LeafC s.mem p c v from hc) hv (.int .i32 _) (by decide) (by decide) (by decide)
+      (gs := [(0, .int .i32, .bits .i32 c'), (6, .int .i8, .bits .i8 0#8), (7, .int .i8, .bits .i8 0#8), (8, .int .i32, .bits .i32 v)]) (by simp [LLVMType.byteSize, IntWidth.byteSize])
+    exact ⟨s', w, ob, z (.inl (by decide))⟩
   | node k a b =>
-    exact put_ok hm h (show NodeC s.mem p c k a b from hc) hv (.int .i32 _) (by decide) (by decide) (by decide) (by simp [LLVMType.byteSize, IntWidth.byteSize])
+    obtain ⟨s', w, ob, z⟩ := put_hdr (M := M) (O := O) (i := 0) hm h (show NodeC s.mem p c k a b from hc) hv (.int .i32 _) (by decide) (by decide) (by decide)
+      (gs := [(0, .int .i32, .bits .i32 c'), (6, .int .i8, .bits .i8 2#8), (7, .int .i8, .bits .i8 k), (8, ptrTy, .ptr a), (16, ptrTy, .ptr b)]) (by simp [LLVMType.byteSize, IntWidth.byteSize])
+    exact ⟨s', w, ob, z (.inl (by decide))⟩
 
 theorem share_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) {t : Tree} {L : List Slot} {H : List Ptr} {R : Nat} {p : Ptr} {st : ExecState}
     (hh : Heap st.mem L (p :: H)) (hd : Den true L t p) (room : A.Room (R + 56 * size t) st.mem) (d : Nat) :
@@ -194,7 +212,7 @@ theorem share_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) {t : Tree} {L 
       (s := start st p) (rv := some (.ptr r)) (m := m') hL.shareName hL.share rfl rfl rfl h
   by_cases h2 : c = 0#32
   · rw [show (c == 0#32) = true from beq_iff_eq.mpr h2] at b3
-    obtain ⟨L', dn⟩ := co.done hx (hc rfl) (.inl ⟨h2, h2⟩) (Touch.refl _ _) co.heap.wf ho co.room
+    obtain ⟨L', dn⟩ := co.done hx (hc rfl) (.inl ⟨h2, h2⟩) (Touch.refl _ _) (Hdr.refl _) co.heap.wf ho co.room
     have en : Ends M A.oracle w.shareFn (start st p) w.shareEntry (.returned (some (.ptr r)) s3.mem) :=
       Ends.cond (b' := Walk.shareDone) rfl run b3 rfl rfl (Ends.ret (st' := { s3 with prevBlock := some "entry" }) rfl (.nil _) fun _ _ =>
         congrArg (fun x => CalleeRes.returned (some x) s3.mem) (frame_reg (s' := s3) g3.frame (by omega) r1))
@@ -205,13 +223,13 @@ theorem share_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) {t : Tree} {L 
     obtain ⟨s4, f4, b4⟩ := er.fresh
     have le : 5 ≤ Walk.lessCode.n := er.le
     have m4 : s4.mem = m1 := f4.mem.trans m3
-    obtain ⟨s5, w5, o5⟩ := putCount_ok (M := M) (O := A.oracle) (n := Walk.lessCode.n) (s := s4) (j := 0) (c' := c - 1#32) (o := Walk.lessCode.op) (m4 ▸ co.heap.wf)
+    obtain ⟨s5, w5, o5, z5⟩ := putCount_ok (M := M) (O := A.oracle) (n := Walk.lessCode.n) (s := s4) (j := 0) (c' := c - 1#32) (o := Walk.lessCode.op) (m4 ▸ co.heap.wf)
       (frame_reg f4.frame (by omega) (frame_reg (s' := s3) g3.frame (by omega) a1)) (m4 ▸ ho)
       (fun s' f' => (er.op.typed s' .i32).trans ((er.op.eval f').trans b4))
     have hm5 := w5.wf (m4 ▸ co.heap.wf)
     have tc := w5.touch
-    rw [m4] at tc
-    obtain ⟨L', dn⟩ := co.done hx (hc rfl) (.inr ⟨h2, rfl⟩) tc hm5 o5 (A.room_cells co.room (w5.allocs.trans (by rw [m4])) (w5.next.trans (by rw [m4])))
+    rw [m4] at tc z5
+    obtain ⟨L', dn⟩ := co.done hx (hc rfl) (.inr ⟨h2, rfl⟩) tc z5 hm5 o5 (A.room_cells co.room (w5.allocs.trans (by rw [m4])) (w5.next.trans (by rw [m4])))
     refine ⟨r, s5.mem, L', fin (Ends.cond (b' := Walk.shareLess) rfl run b3 rfl rfl (Ends.jump (b' := Walk.shareDone) rfl ((Steps.of_all f4.run).append w5.steps) rfl rfl
       (Ends.ret (st' := { s5 with prevBlock := some "less" }) rfl (.nil _) fun _ _ => ?_))), dn⟩
     exact congrArg (fun x => CalleeRes.returned (some x) s5.mem)
@@ -234,17 +252,17 @@ theorem Den.look {n : Bool} {m : ByteMem} {L H t p} (h : Den n L t p) (hh : Heap
 theorem other_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) {t : Tree} {L : List Slot} {H : List Ptr} {R n j l i sz : Nat} {c p : Ptr}
     {s : ExecState} {fs : List Field} {gs : Ptr → List Field} (hh : Heap s.mem L (c :: H)) (hd : Den true L t c)
     (room : A.Room (R + 56 * size t) s.mem) (hj : evalOperand s (reg j) = .ptr c) (hl : evalOperand s (reg l) = .ptr (offset p i)) (hln : l < n)
-    (ob : Obj s.mem p sz fs) (hp : p ∉ keys L) (hi : i + 8 ≤ sz)
+    (ob : Obj s.mem p sz fs) (hp : p ∉ keys L) (hi : i + 8 ≤ sz) (h8 : 8 ≤ i)
     (hg : ∀ r, ∀ g ∈ gs r, g = (i, ptrTy, .ptr r) ∨ g ∈ fs ∧ (g.1 + g.2.1.byteSize ≤ i ∨ i + 8 ≤ g.1)) :
     ∃ r s' m1 L', Steps M A.oracle s (w.other n j l) s' ∧ Frame n s s' ∧ Done A s.mem L H c (t.map w.g) R m1 L' r ∧
-      Touch [p] m1 s'.mem ∧ WF s'.mem ∧ A.Room R s'.mem ∧ Obj s'.mem p sz (gs r) := by
+      Touch [p] m1 s'.mem ∧ WF s'.mem ∧ A.Room R s'.mem ∧ Obj s'.mem p sz (gs r) ∧ Hdr m1 s'.mem := by
   obtain ⟨r, m1, L', ca, dn⟩ := share_ok mk hL hh hd room n
   let s1 := bindReg { s with mem := m1 } (rn n) (.ptr r)
   have e1 : Steps M A.oracle s [.call (some (rn n)) ptrTy w.share [(ptrTy, reg j)]] s1 := Steps.call (vs := [.ptr c]) (congrArg (· :: []) hj) ca
-  obtain ⟨s2, w2, o2⟩ := store_ok (M := M) (O := A.oracle) (n := n) (s := s1) (i := i) (t := ptrTy) (o := reg n) (a := reg l) dn.heap.wf (ob.congr hh.wf dn.touch hp)
+  obtain ⟨s2, w2, o2, z2⟩ := store_hdr (M := M) (O := A.oracle) (n := n) (s := s1) (i := i) (t := ptrTy) (o := reg n) (a := reg l) dn.heap.wf (ob.congr hh.wf dn.touch hp)
     (past (t := { s with mem := m1 }) hl hln) (eval_reg_bind _ _ _) (.ptr r) (by decide) hi (hg r)
   exact ⟨r, s2, m1, L', e1.append w2.steps, (Frame.bind { s with mem := m1 } (.ptr r) (Nat.le_refl _)).trans w2.frame (Nat.le_refl _), dn, w2.touch,
-    w2.wf dn.heap.wf, A.room_cells dn.room w2.allocs w2.next, o2⟩
+    w2.wf dn.heap.wf, A.room_cells dn.room w2.allocs w2.next, o2, z2 (.inr h8)⟩
 
 /-- `own`, entered at the loop with a node that has the count 1. -/
 def OwnOk (w : Walk) (M : LLVMModule) (A : Allocator) (t : Tree) : Prop :=
@@ -282,8 +300,8 @@ theorem leafKid_ok {v : BitVec 32} {L : List Slot} {H : List Ptr} {R n j : Nat} 
   cases hd with
   | @leaf _ x _ hm _ =>
   obtain rfl : x = 1#32 := h1 _ hm rfl
-  obtain ⟨s', wr, o⟩ := rewrite_ok (M := M) (O := A.oracle) w (n := n) hh.wf (show LeafC s.mem c 1#32 v from hh.is _ hm) hj
-  obtain ⟨L', dn⟩ := Done.leaf (A := A) (R := R) (v' := w.g v) hh hm wr.touch (wr.wf hh.wf) o (A.room_cells room wr.allocs wr.next)
+  obtain ⟨s', wr, o, z⟩ := rewrite_ok (M := M) (O := A.oracle) w (n := n) hh.wf (show LeafC s.mem c 1#32 v from hh.is _ hm) hj
+  obtain ⟨L', dn⟩ := Done.leaf (A := A) (R := R) (v' := w.g v) hh hm wr.touch z (wr.wf hh.wf) o (A.room_cells room wr.allocs wr.next)
   exact ⟨s', L', wr.steps, wr.frame, dn⟩
 
 theorem not_eq {k : BitVec 8} (h : k ≠ 0#8) {o : LLVMVal} (e : o = .bits .i1 (BitVec.ofBool (k == 0#8))) : o = .bits .i1 (BitVec.ofBool false) := by
@@ -311,7 +329,7 @@ theorem own_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) (t : Tree) : Own
     have sz : size (.node k l r) = size l + size r + 1 := rfl
     -- the first child
     have left : ∃ (s2 : ExecState) (a' : Ptr) (m1 : ByteMem) (L2 : List Slot), Done A s.mem L1 (b :: H) a (l.map w.g) (R + 56 * size r) m1 L2 a' ∧
-        Touch [p] m1 s2.mem ∧ WF s2.mem ∧ A.Room (R + 56 * size r) s2.mem ∧ NodeC s2.mem p 1#32 k a' b ∧ evalOperand s2 (reg 1) = .ptr p ∧
+        Touch [p] m1 s2.mem ∧ Hdr m1 s2.mem ∧ WF s2.mem ∧ A.Room (R + 56 * size r) s2.mem ∧ NodeC s2.mem p 1#32 k a' b ∧ evalOperand s2 (reg 1) = .ptr p ∧
         ∀ res, Ends M A.oracle w.ownFn s2 w.ownRight res → Ends M A.oracle w.ownFn s (Walk.ownLoop []) res := by
       obtain ⟨_, _, ca, oa, ca1, ca2, ca3⟩ := da.look hh1
       obtain ⟨s1, f1, q1, a1, b1⟩ := kidCount_ok (n := 2) (i := 8) hh.wf r1 hc (c := a) (by simp) (by decide) oa ca1
@@ -331,7 +349,7 @@ theorem own_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) (t : Tree) : Own
           obtain ⟨s3, L2, e3, fr3, dn⟩ := leafKid_ok (w := w) (M := M) (A := A) (R := R + 56 * size r) (n := 9) (s := t2) (m2 ▸ hh1) da ca3
             (by rw [m2]; exact A.room_mono rm (by omega)) a2
           rw [m2] at dn
-          exact ⟨{ s3 with prevBlock := some "leaf" }, a, s3.mem, L2, dn, Touch.refl _ _, dn.heap.wf, dn.room, hc.congr hh.wf dn.touch hq,
+          exact ⟨{ s3 with prevBlock := some "leaf" }, a, s3.mem, L2, dn, Touch.refl _ _, Hdr.refl _, dn.heap.wf, dn.room, hc.congr hh.wf dn.touch hq,
             frame_reg (s' := s3) fr3 (by omega) c2, fun res h =>
               Ends.cond (b' := Walk.ownLeft1) rfl (.of_all f1.run) b1 rfl rfl
                 (Ends.cond (b' := w.ownLeaf) rfl (.of_all f2.run) b2 rfl rfl (Ends.jump rfl e3 rfl rfl h))⟩
@@ -339,20 +357,20 @@ theorem own_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) (t : Tree) : Own
           have hk' : k' ≠ 0#8 := by cases da; assumption
           obtain ⟨m3, L2, cl, dn⟩ := own_call hL il (st := t2) (R := R + 56 * size r) (m2 ▸ hh1) da hk' ca3 (m2 ▸ rm)
           rw [m2] at dn
-          exact ⟨{ t2 with mem := m3, prevBlock := some "node" }, a, m3, L2, dn, Touch.refl _ _, dn.heap.wf, dn.room, hc.congr hh.wf dn.touch hq,
+          exact ⟨{ t2 with mem := m3, prevBlock := some "node" }, a, m3, L2, dn, Touch.refl _ _, Hdr.refl _, dn.heap.wf, dn.room, hc.congr hh.wf dn.touch hq,
             c2, fun res h =>
               Ends.cond (b' := Walk.ownLeft1) rfl (.of_all f1.run) b1 rfl rfl
                 (Ends.cond (b' := w.ownNode) rfl (.of_all f2.run) (not_eq hk' b2) rfl rfl
                   (Ends.jump (st' := { t2 with mem := m3 }) rfl (Steps.call (st := t2) (args := [(ptrTy, reg 3)]) (vs := [.ptr a])
                     (congrArg (fun x => [x]) a2) cl) rfl rfl h))⟩
-      · obtain ⟨a', s3, m3, L2, e3, fr3, dn, t3, wf3, rm3, o3⟩ := other_ok mk hL (n := w.a) (j := 3) (l := 2) (i := 8) (s := t1) (R := R + 56 * size r) (m1 ▸ hh1) da
-          (m1 ▸ rm) a1 q1 (by omega) (m1 ▸ hc) hq (by decide)
+      · obtain ⟨a', s3, m3, L2, e3, fr3, dn, t3, wf3, rm3, o3, z3⟩ := other_ok mk hL (n := w.a) (j := 3) (l := 2) (i := 8) (s := t1) (R := R + 56 * size r) (m1 ▸ hh1) da
+          (m1 ▸ rm) a1 q1 (by omega) (m1 ▸ hc) hq (by decide) (by decide)
           (gs := fun a' => [(0, .int .i32, .bits .i32 1#32), (6, .int .i8, .bits .i8 2#8), (7, .int .i8, .bits .i8 k), (8, ptrTy, .ptr a'), (16, ptrTy, .ptr b)])
           (by simp [LLVMType.byteSize, IntWidth.byteSize, ptrTy])
         rw [m1] at dn
-        exact ⟨{ s3 with prevBlock := some "left2" }, a', m3, L2, dn, t3, wf3, rm3, o3, frame_reg (s' := s3) fr3 (by omega) c1, fun res h =>
+        exact ⟨{ s3 with prevBlock := some "left2" }, a', m3, L2, dn, t3, z3, wf3, rm3, o3, frame_reg (s' := s3) fr3 (by omega) c1, fun res h =>
           Ends.cond (b' := w.ownLeft2) rfl (.of_all f1.run) (not_one ho b1) rfl rfl (Ends.jump rfl e3 rfl rfl h)⟩
-    obtain ⟨s2, a', m1, L2, d1, t1, wf2, rm2, hc2, c2, go⟩ := left
+    obtain ⟨s2, a', m1, L2, d1, t1, z1, wf2, rm2, hc2, c2, go⟩ := left
     -- the last child
     have hq2 : p ∉ keys L2 := fun h => (d1.new p h).elim hq fun h => h lp
     have hh2 : Heap s2.mem L2 (b :: a' :: H) := (d1.heap.move t1 wf2 fun x hx => List.mem_singleton.mp hx ▸ hq2).perm (.refl _) (.swap ..)
@@ -365,7 +383,7 @@ theorem own_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) (t : Tree) : Own
     -- with the last child in place
     have done : ∀ {m' L3}, Done A s2.mem L2 (a' :: H) b (r.map w.g) R m' L3 b →
         ∃ L', Done A s.mem L H p ((Tree.node k l r).map w.g) R m' L' p := fun {m' L3} d2 =>
-      ⟨_, Done.node hm hp hq h0 hk d1 t1 d2 (Touch.refl _ _) d2.heap.wf (hc2.congr wf2 d2.touch hq2) d2.room lp⟩
+      ⟨_, Done.node hm hp hq h0 hk d1 t1 z1 wf2 d2 (Touch.refl _ _) (Hdr.refl _) d2.heap.wf (hc2.congr wf2 d2.touch hq2) d2.room lp⟩
     by_cases ho : cb = 1#32
     · subst ho
       obtain ⟨s4, f4, _, b4⟩ := leafTest_ok (n := w.a + 5) (s := t3) (j := w.a + 2) (m3 ▸ wf2) a3 (m3 ▸ ob) cb2
@@ -392,13 +410,13 @@ theorem own_ok (mk : Makes A mkBytes 1 248 1) (hL : w.Linked M) (t : Tree) : Own
         obtain ⟨L', dn⟩ := done d2
         exact ⟨m6, L', go _ (Ends.cond (b' := w.ownRight1) rfl (.of_all f3.run) b3 rfl rfl
           (Ends.cond (b' := Walk.ownLoop w.ownPhis) rfl (.of_all f4.run) (not_eq hk' b4) rfl rfl (Ends.phis (ph.symm ▸ en)))), dn⟩
-    · obtain ⟨b', s5, m5, L3, e5, _, d2, t5, wf5, rm5, o5⟩ := other_ok mk hL (n := (w.code (w.a + 8)).n) (j := w.a + 2) (l := w.a + 1) (i := 16) (s := t3) (R := R) (m3 ▸ hh2) db2
-        (m3 ▸ rm2) a3 q3 (by have := code_le w (w.a + 8); omega) (m3 ▸ hc2) hq2 (by decide)
+    · obtain ⟨b', s5, m5, L3, e5, _, d2, t5, wf5, rm5, o5, z5⟩ := other_ok mk hL (n := (w.code (w.a + 8)).n) (j := w.a + 2) (l := w.a + 1) (i := 16) (s := t3) (R := R) (m3 ▸ hh2) db2
+        (m3 ▸ rm2) a3 q3 (by have := code_le w (w.a + 8); omega) (m3 ▸ hc2) hq2 (by decide) (by decide)
         (gs := fun b' => [(0, .int .i32, .bits .i32 1#32), (6, .int .i8, .bits .i8 2#8), (7, .int .i8, .bits .i8 k), (8, ptrTy, .ptr a'), (16, ptrTy, .ptr b')])
         (by simp [LLVMType.byteSize, IntWidth.byteSize, ptrTy])
       rw [m3] at d2
       exact ⟨s5.mem, _, go _ (Ends.cond (b' := w.ownRight2) rfl (.of_all f3.run) (not_one ho b3) rfl rfl (Ends.ret rfl e5 fun _ _ => rfl)),
-        Done.node hm hp hq h0 hk d1 t1 d2 t5 wf5 o5 rm5 lp⟩
+        Done.node hm hp hq h0 hk d1 t1 z1 wf2 d2 t5 z5 wf5 o5 rm5 lp⟩
 
 /-! ## The check -/
 

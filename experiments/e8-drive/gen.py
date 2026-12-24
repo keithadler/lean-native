@@ -118,10 +118,75 @@ w("keep_instance","`+` is another operation","namespace N\nlocal instance (prior
 w("keep_axiom","the definition uses an axiom","axiom ax : (2 : UInt32) = 2 ∧ 1 = 1\ndef h (v : UInt32) : UInt32 := ax.casesOn fun _ _ => v\n"+step(a=S,leaf="(h v) * 5")+ONE)
 w("keep_big","the data are too large",step(leaf="v * 3 + 1")+"def run (t : Term) : Term := Nat.fold 6000 (fun _ _ t => step t) t\ndef big := run\n".replace("6000","2002"))
 w("keep_taken","the name of the theorem is taken",step()+FOLD+"theorem run._native : 1 = 1 := rfl\n")
-w("keep_library","the program defines a name of the library","def LeanNative.Loop.Tree.Two.Checked.ComputesTrees : Nat := 3\n"+step()+FOLD)
+w("walk_library","the program defines a name of the library","def LeanNative.Loop.Tree.Two.Checked.ComputesTreesOnce : Nat := 3\n"+step()+FOLD)
+w("keep_library","the program defines a name of the library","def LeanNative.Loop.Tree.Two.Checked.ComputesTrees : Nat := 3\n"+step("v * 6 + 1")+FOLD)
 w("keep_id","nothing to do","def run (t : Term) : Term := t\n")
 w("keep_parameter","a type with a parameter",step().replace("Term →","T →").replace("→ Term","→ T")+FOLD.replace(": Term",": T"),"T",term=TERM.replace("Term where","Term (α : Type) where").replace("UInt32","α").replace(": Term)",": Term α)")+"abbrev T := Term UInt32\n")
 w("keep_order","the leaf is the second constructor",step()+FOLD,term="inductive Term where\n  | plus (l r : Term)\n  | leaf (v : UInt32)\n  | times (l r : Term)\n")
 w("keep_ternary","three children",step(a=S)+"  | .three a b c => .three (step a) (step b) (step c)\n"+ONE,term=TERM+"  | three (a b c : Term)\n",mk=MK+"  | .three a b c => (4, [a, b, c])\n")
 w("keep_extra","data in a node",step(a=S).replace(".times l r => .times",".times l r k => .times").replace(".times (step l) (step r)",".times (step l) (step r) (k + 1)")+ONE,term=TERM.replace("times (l r : Term)","times (l r : Term) (k : UInt8)"),
   mk=MK.replace("else .times l r","else .times l r x.toUInt8").replace(".times l r => (3,",".times l r k => (3 + k.toUInt64,"))
+# ---- the walk with a way back
+w("walk_inverse","each operation with an inverse, with the number on either side",step("0x7fffffff - (((5 - (-(~~~ ((3 + (v + 0x80000001)) - 77)))) ^^^ 0xdeadbeef) * 0xfffffffb)",a=S,b="(X r) (X l)")+
+"def last : Term → Term\n  | .leaf v => .leaf (0x01000193 * (0xff00ff ^^^ v))\n  | .plus l r => .plus (last l) (last r)\n  | .times l r => .times (last r) (last l)\ndef run (t : Term) : Term := last (step t)\n")
+w("walk_even","no inverse: the counts are checked before the walk",step("v * 6 + 1")+FOLD)
+LATE="""
+/-- the object `x` at the place `i` (in preorder) of a full tree of depth `d`, all else has one owner -/
+def place (x : TY) : Nat → Nat → UInt64 → TY
+  | _, 0, _ => x
+  | 0, _ + 1, s => mk0 s
+  | d + 1, i + 1, s =>
+    let n := 2 ^ (d + 1) - 1
+    if i < n then mk2 s (place x d i (s * 5 + 1)) (place x d n (s * 7 + 2)) else mk2 s (place x d n (s * 5 + 1)) (place x d (i - n) (s * 7 + 2))
+partial def digest (h : UInt64) : List TY → UInt64
+  | [] => h
+  | t :: ts => let (k, us) := view t; digest ((h ^^^ k) * 0x100000001b3) (us ++ ts)
+def constantLeaf : TY := mk0 11
+def constantNode : TY := mk2 1 (mk0 21) (mk2 2 (mk0 22) (mk0 23))
+@[noinline] def object (leaf : Bool) (s : UInt64) : TY := if leaf then mk0 s else mk2 s (mk0 (s + 1)) (mk2 (s + 1) (mk0 (s + 2)) (mk0 (s + 3)))
+/-- an object that another thread has seen: its count is negative -/
+@[noinline] def threaded (x : TY) : TY := let a := Task.spawn fun _ => digest 7 [x]; if a.get == 0 then mk0 0 else x
+@[noinline] def go (x : TY) (d i : Nat) (s : UInt64) : UInt64 × UInt64 :=
+  let r := digest 7 [run (place x d i s)]; (r, digest 7 [x])
+def main : IO Unit := do
+  for d in [0:6] do for i in [0:2 ^ (d + 1)] do for leaf in [true, false] do
+    let s := (d * 100 + i).toUInt64
+    let k := go (if leaf then constantLeaf else constantNode) d i s
+    IO.println s!"{d} {i} {leaf} constant {k} shared {go (object leaf s) d i s} threads {go (threaded (object leaf s)) d i s}"
+"""
+for n,l in(("walk_late","v * 3 + 1"),("walk_late_even","v * 2 + 1")):
+    (out/f"{n}.lean").write_text("/-! one object with the count 0, with two owners or with a negative count at each place of a tree -/\n"+(TERM+MK+step(l)+FOLD+LATE).replace("TY","Term"))
+(out/"walk_sizes.lean").write_text(r'''/-! a copied tree goes through functions of the runtime that read the size in the object header (`m_cs_sz`) -/
+inductive Term where
+  | leaf (v : UInt32)
+  | plus (l r : Term)
+  | times (l r : Term)
+def step : Term → Term
+  | .leaf v => .leaf (v * 3 + 1)
+  | .plus l r => .plus (step r) (step l)
+  | .times l r => .times (step r) (step l)
+@[noinline] def run (t : Term) : Term := step (step t)
+def full : Nat → UInt32 → Term
+  | 0, s => .leaf (s % 8)
+  | d + 1, s => if s &&& 4 == 0 then .plus (full d (s * 5 + 1)) (full d (s * 7 + 3)) else .times (full d (s * 5 + 1)) (full d (s * 7 + 3))
+def sum : Term → UInt64
+  | .leaf v => v.toUInt64 + 7
+  | .plus l r => 31 * sum l + sum r
+  | .times l r => 33 * sum l + sum r + 1
+@[noinline] def sumOf (t : Term) : UInt64 := sum t
+@[noinline] unsafe def addrs (t : Term) (seen : Array USize) : Array USize :=
+  let a := ptrAddrUnsafe t
+  if seen.contains a then seen else
+  match t with
+  | .leaf _ => seen.push a
+  | .plus l r | .times l r => addrs r (addrs l (seen.push a))
+/-- the number of different objects -/
+unsafe def objectsImpl (t : Term) : Nat := (addrs t #[]).size
+@[implemented_by objectsImpl] opaque objects (t : Term) : Nat
+def main : IO Unit := do
+  for d in [0:9] do
+    let t := full d 3
+    let r := run t               -- `t` is used again: a copy
+    let u := ShareCommon.shareCommon' r
+    IO.println s!"{d} input {sumOf t} result {sumOf r} shared {sumOf u} objects {objects r} {objects u}"
+''')
