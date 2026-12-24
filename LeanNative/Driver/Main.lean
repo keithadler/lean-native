@@ -71,7 +71,7 @@ def runWave1Rows (workDir : System.FilePath) : IO Bool := do
     IO.FS.writeFile src row.source
     -- Each `importModules` clears the flag, so enable it again before every elaboration.
     unsafe Lean.enableInitializersExecution
-    let (mod, recp, stockC) ← classifyAndEmitSource src .hybrid TargetArch.hostDefault "off"
+    let (mod, recp, stockC, _) ← classifyAndEmitSource src .hybrid TargetArch.hostDefault "off"
     let (_, llPath, _) ← buildExecutableFromClassified mod recp stockC bin TargetArch.hostDefault "-O2" "off"
     let ll ← IO.FS.readFile llPath
     let out ← IO.Process.output { cmd := bin, args := #[] }
@@ -95,7 +95,7 @@ private def runNatCountdown (workDir : System.FilePath) : IO Bool := do
      "def main (args : List String) : IO Unit := do\n" ++
      "  for arg in args do IO.println (count arg.toNat! 9)\n")
   unsafe Lean.enableInitializersExecution
-  let (mod, recp, stockC) ← classifyAndEmitSource src .hybrid TargetArch.hostDefault "off"
+  let (mod, recp, stockC, _) ← classifyAndEmitSource src .hybrid TargetArch.hostDefault "off"
   let guarded := mod.decls.any fun d => d.name == "l_count" && match d.body with
     | .call _ _ "lean_native_rt_is_scalar" _ _ => true
     | _ => false
@@ -158,7 +158,7 @@ def runSelfTest : IO UInt32 := do
     else
       unsafe Lean.enableInitializersExecution
       let hybBin := (workDir / "hello_hyb").toString
-      let (hybMod, hybRec, stockC) ← classifyAndEmitSource srcFile .hybrid TargetArch.hostDefault "off"
+      let (hybMod, hybRec, stockC, _) ← classifyAndEmitSource srcFile .hybrid TargetArch.hostDefault "off"
       let _ ← buildExecutableFromClassified hybMod hybRec stockC hybBin TargetArch.hostDefault "-O2" "off"
       let runOut ← IO.Process.output { cmd := hybBin, args := #[] }
       -- Adversarial sentinel link test: override `l_callerPure` in `lnir.o` to return `777` and verify
@@ -445,7 +445,7 @@ def runMain (args : List String) : IO UInt32 := do
       let arch := TargetArch.hostDefault
       let enableDataflow := rest.contains "--enable-dataflow"
       let start ← IO.monoMsNow
-      let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
+      let (nativeMod, recp, stockC, arrayLoops) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
         (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow)
       let (preLL?, cacheStats) ←
         if nativeMod.decls.isEmpty then
@@ -454,7 +454,7 @@ def runMain (args : List String) : IO UInt32 := do
           match ← ArtifactCache.emitCachedModuleLLVMExtAttr? nativeMod arch ltoMode with
           | some (txt, st) => pure (some txt, st)
           | none => throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
-      let _ ← buildExecutableFromClassified nativeMod recp stockC outBin arch optFlag ltoMode preLL?
+      let _ ← buildExecutableFromClassified nativeMod recp stockC outBin arch optFlag ltoMode preLL? arrayLoops
       let targetDigest ← computeTargetDigest srcPath fromOlean?
       let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag enableDataflow
       let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp cacheStats stage4Out
