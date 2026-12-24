@@ -101,7 +101,7 @@ def is_refused(b, plain, name):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[3], help="built repository")
+    ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2], help="built repository")
     repo = ap.parse_args().repo.resolve()
     with tempfile.TemporaryDirectory(prefix="threads-check-") as tmp:
         work = Path(tmp)

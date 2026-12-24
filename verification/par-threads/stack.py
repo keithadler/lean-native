@@ -30,7 +30,7 @@ def damage (ll : LLVMModule) : LLVMModule :=
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[3], help="built repository")
+    ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2], help="built repository")
     repo = ap.parse_args().repo.resolve()
     with tempfile.TemporaryDirectory(prefix="stack-check-") as tmp:
         work = Path(tmp)
