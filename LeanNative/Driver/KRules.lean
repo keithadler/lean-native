@@ -64,47 +64,42 @@ structure Stream where
 
 def stream (s : Stream) : K :=
   let ids := List.range 16
-  let lane := q 4
-  let pos := q 3 + lane*64
-  let counter : D := .conv false .i32 (pos >>> 6)
-  let init := fun i => if i == 12 then counter + lit s.start else (Exp.var (40+i) : D)
-  let word := fun i => (Exp.var (10+i) : D)
-  let addr := fun i => (lit (64*i) + 4*lane : Q)
+  let vec := fun i => (VExp.var i : VExp 16 .i32)
+  let set := fun i e => Stmt.vset 16 .i32 i e
+  let counter : D := .conv false .i32 (q 3 >>> 6)
+  let laneId := fun j => (VExp.splat (lit j) : VExp 1 .i32)
+  let two := fun j => (VExp.shuffle [0,1] (laneId j) (laneId (j+1)) : VExp 2 .i32)
+  let four := fun j => (VExp.shuffle (List.range 4) (two j) (two (j+2)) : VExp 4 .i32)
+  let eight := fun j => (VExp.shuffle (List.range 8) (four j) (four (j+4)) : VExp 8 .i32)
+  let index := VExp.shuffle ids (eight 0) (eight 8) (n := 16)
+  let init := fun i => if i == 12 then VExp.bin .add (.splat (counter + lit s.start)) index
+    else .splat (.var (40+i))
   let prepare := ids.flatMap fun i =>
     if i < 4 then [Stmt.set .i32 (40+i) (lit (s.constants[i]?.getD 0))]
     else if i == 12 then [] else
     [Stmt.load .i64 6 (.inp (if i < 12 then 0 else 1)) (lit (8*(if i < 12 then i-4 else i-13))),
      .set .i32 (40+i) (slot 6)]
-  let lanes := fun body => Stmt.for_ 4 0 16 1 (block body)
-  let add := fun i j => Stmt.set .i32 (10+i) (word i + word j)
+  let add := fun i j => set i (.bin .add (vec i) (vec j))
   let rotate := fun i j r =>
-    let x := word i ^^^ word j
-    Stmt.set .i32 (10+i) ((x <<< lit r) ||| (x >>> lit (32-r)))
+    let x := VExp.bin .xor (vec i) (vec j)
+    set i (.bin .or_ (.bin .shl x (.splat (lit r))) (.bin .lshr x (.splat (lit (32-r)))))
   let mix := s.schedule.flatMap fun row => match row, s.rotations with
     | [a,b,c,d], [r,t,u,v] => [add a b, rotate d a r, add c d, rotate b c t,
       add a b, rotate d a u, add c d, rotate b c v]
     | _,_ => []
-  let step := lanes ((ids.map fun i => Stmt.load .i32 (10+i) (.priv 1) (addr i)) ++ mix ++
-    (ids.map fun i => Stmt.store .i32 1 (addr i) (word i)))
-  let feed := lanes (ids.flatMap fun i =>
-    [Stmt.load .i32 7 (.priv 1) (addr i), .store .i32 1 (addr i) ((.var 7 : D) + init i)])
   -- Exchange one row-index bit with the corresponding column bit per stage.
-  let vec := fun i => (VExp.var i : VExp 16 .i32)
   let transpose := (List.range 4).flatMap fun stage => ids.map fun i =>
     let bit := 2^stage
     let first := i - i % (2*bit) + i % bit
     let mask := ids.map fun j => j - (j &&& bit) + (i &&& bit) + 16*((j/bit)%2)
     Stmt.vset 16 .i32 (16*(stage+1)+i) (.shuffle mask (vec (16*stage+first)) (vec (16*stage+first+bit)))
-  let finish := block ((ids.map fun i => Stmt.vload 16 .i32 i (.priv 1) (lit (64*i))) ++ transpose ++
+  let finish := block ((ids.map fun i => set i (.bin .add (vec i) (init i))) ++ transpose ++
     (ids.flatMap fun i =>
       let off := q 3 + lit (64*i)
       [Stmt.vload 16 .i32 80 (.inp 2) off, .vstore 16 .i32 0 off (.bin .xor (vec (64+i)) (vec 80))]))
   { name := "e2_stream", params := [.bytes,.bytes,.bytes], out := .into (q 2)
-    -- Give every vector phi a register input: the text parser does not
-    -- accept aggregate constants. These dead loads vanish under DCE.
-    body := .alloc 1 1024 (block (prepare ++ (List.range 81).map (fun i => Stmt.vload 16 .i32 i (.priv 1) 0) ++ [.for_ 3 0 (q 2) 1024 (block [
-      lanes (ids.map fun i => Stmt.store .i32 1 (addr i) (init i)),
-      .for_ 5 0 (lit s.rounds) 1 step, feed, finish])])) }
+    body := block (prepare ++ [.for_ 3 0 (q 2) 1024 (block [
+      block (ids.map fun i => set i (init i)), .for_ 5 0 (lit s.rounds) 1 (block mix), finish])]) }
 
 def saveFrame (depth : Nat) := block ((List.range 4).map fun j =>
   .store .i64 1 (lit ((4*depth+j)*8)) (q (j+1)))
