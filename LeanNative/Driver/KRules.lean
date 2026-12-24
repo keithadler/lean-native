@@ -62,7 +62,7 @@ structure Stream where
   rounds : Nat
   start : Nat
 
-def stream (s : Stream) : K :=
+def streamParts (s : Stream) : Stmt × Stmt :=
   let ids := List.range 16
   let vec := fun i => (VExp.var i : VExp 16 .i32)
   let set := fun i e => Stmt.vset 16 .i32 i e
@@ -93,13 +93,9 @@ def stream (s : Stream) : K :=
     let first := i - i % (2*bit) + i % bit
     let mask := ids.map fun j => j - (j &&& bit) + (i &&& bit) + 16*((j/bit)%2)
     Stmt.vset 16 .i32 (16*(stage+1)+i) (.shuffle mask (vec (16*stage+first)) (vec (16*stage+first+bit)))
-  let finish := block ((ids.map fun i => set i (.bin .add (vec i) (init i))) ++ transpose ++
-    (ids.flatMap fun i =>
-      let off := q 3 + lit (64*i)
-      [Stmt.vload 16 .i32 80 (.inp 2) off, .vstore 16 .i32 0 off (.bin .xor (vec (64+i)) (vec 80))]))
-  { name := "e2_stream", params := [.bytes,.bytes,.bytes], out := .into (q 2)
-    body := block (prepare ++ [.for_ 3 0 (q 2) 1024 (block [
-      block (ids.map fun i => set i (init i)), .for_ 5 0 (lit s.rounds) 1 (block mix), finish])]) }
+  let finish := block ((ids.map fun i => set i (.bin .add (vec i) (init i))) ++ transpose)
+  (block prepare, block [block (ids.map fun i => set i (init i)),
+    .for_ 5 0 (lit s.rounds) 1 (block mix), finish])
 
 def saveFrame (depth : Nat) := block ((List.range 4).map fun j =>
   .store .i64 1 (lit ((4*depth+j)*8)) (q (j+1)))
@@ -226,7 +222,7 @@ def binary : K :=
       .set .i8 3 ((Exp.var 3 : Exp .i8) ||| .var 2)]
     out := .word .i64 (.conv false .i64 (.var 3 : Exp .i8)) }
 
-private def planes (inputs : List Q) (alive : Q) (a b : Nat) : Stmt × Q := Id.run do
+def planes (inputs : List Q) (alive : Q) (a b : Nat) : Stmt × Q := Id.run do
   let mut code := []
   let mut column := inputs
   let mut id := 30
@@ -248,7 +244,7 @@ private def planes (inputs : List Q) (alive : Q) (a b : Nat) : Stmt × Q := Id.r
     column := next
   return (block code, birth ||| keep)
 
-private def cell (src dst above row below x : Q) (a b : Nat) (single : Bool) : Stmt :=
+def cell (src dst above row below x : Q) (a b : Nat) (single : Bool) : Stmt :=
   let rows := [above,row,below].zipIdx
   let loads := rows.flatMap fun (y,j) =>
     let pos := y+x
@@ -264,25 +260,25 @@ private def cell (src dst above row below x : Q) (a b : Nat) (single : Bool) : S
 
 -- 8*i + 7*(7-i) = 49+i. For expansion separate the two endpoint
 -- bits from the middle six to prevent a carry from positions 7 and 49.
-private def transpose : Q := lit 0x0002040810204081
-private def offsets : V :=
+def transpose : Q := lit 0x0002040810204081
+def offsets : V :=
   let pair := fun i => (VExp.shuffle [0,1] (.splat (n := 1) (lit i)) (.splat (lit (i+8))) : VExp 2 .i64)
   let half := fun i => (VExp.shuffle (List.range 4) (pair i) (pair (i+16)) : VExp 4 .i64)
   .shuffle (List.range 8) (half 0) (half 32)
 
-private def pack (index pos : Q) : Stmt :=
+def pack (index pos : Q) : Stmt :=
   let swapped := fun j => VExp.shuffle ((List.range 8).map (· ^^^ j)) (v 81) (v 81) (n := 8)
   let bytes := VExp.bin .lshr (.bin .mul (v 80) (.splat transpose)) (spl 49)
   block [.vload 8 .i64 80 (.inp 1) (64*index), put 81 (.bin .shl (.bin .and_ bytes (spl 255)) offsets),
     put 81 (.bin .or_ (v 81) (swapped 4)), put 81 (.bin .or_ (v 81) (swapped 2)),
     .lane 8 .i64 21 (.bin .or_ (v 81) (swapped 1)) 0, .store .i64 1 (8*pos) (q 21)]
-private def unpack (src pos index : Q) : Stmt :=
+def unpack (src pos index : Q) : Stmt :=
   let middle := VExp.bin .and_ (.bin .mul (.bin .and_ (v 82) (spl 126)) (.splat transpose)) (spl 0x1010101010100)
   let ends := VExp.bin .or_ (.bin .and_ (v 82) (spl 1)) (.bin .shl (.bin .and_ (v 82) (spl 128)) (spl 49))
   block [.load .i64 21 (.priv 1) (src+8*pos),put 82 (.bin .lshr (.splat (q 21)) offsets),
     .vstore 8 .i64 0 (64*index) (.bin .or_ middle ends)]
 
-private def vectorCell (src dst above row below x : Q) (a b : Nat) (single : Bool) : Stmt := Id.run do
+def vectorCell (src dst above row below x : Q) (a b : Nat) (single : Bool) : Stmt := Id.run do
   let mut code := []
   let mut col := []
   for (y,j) in [above,row,below].zipIdx do

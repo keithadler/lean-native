@@ -1,4 +1,4 @@
-import LeanNative.Driver.KRules
+import LeanNative.Driver.InPlace
 
 namespace LeanNative.LoopABI
 open Backend.LLVMAst Backend.TargetIR KRules
@@ -52,7 +52,17 @@ def wrap (plan : Plan) (fn : LLVMFn) (old : String) (owned : Bool) : Option LLVM
       .and_ "rem" .i64 n (c 1023), .icmp "whole" .eq u (r "rem") (c 0),
       .icmp "small" .ult u n (c (2^63)), .and_ "ok" .i1 (r "whole") (r "small")],
       .condBr (r "ok") "fast" "fallback"⟩
-    let fast : LLVMBlock := ⟨"fast",[],[
+    -- Experimental alias ABI: last operand is the clear extent, zero only
+    -- for a checked full overwrite. This call is outside lower_into_correct.
+    let reuse := owned && InPlace.check plan.kernel
+    let dispatch := if reuse then [LLVMBlock.mk "fast" [] [
+      .call (some "unique") (.int .i8) exclusive [(ptr,a)],
+      .icmp "one" .eq (.int .i8) (r "unique") (.constInt .i8 1)] (.condBr (r "one") "inplace" "fresh"),
+      LLVMBlock.mk "inplace" [] [gep "ik" args[0]!.2 24, gep "inonce" args[1]!.2 24,
+        .call (some "same") ptr plan.kernel.name
+          [(ptr,r "ik"),(u,c 64),(ptr,r "inonce"),(u,c 24),(ptr,r "src"),(u,n),(ptr,r "src"),(u,c 0)]]
+        (.ret (some (ptr,a)))] else []
+    let fast : LLVMBlock := ⟨if reuse then "fresh" else "fast",[],[
       gep "key" args[0]!.2 24, gep "nonce" args[1]!.2 24,
       .shl "twice" .none .i64 n (c 1), .or_ "tag" .i64 (r "twice") (c 1),
       .inttoptr "cap" .i64 (r "tag") 0, .call (some "new") ptr mkBytes [(ptr,r "cap")],
@@ -60,7 +70,7 @@ def wrap (plan : Plan) (fn : LLVMFn) (old : String) (owned : Bool) : Option LLVM
         [(ptr,r "key"),(u,c 64),(ptr,r "nonce"),(u,c 24),(ptr,r "src"),(u,n),(ptr,r "dst"),(u,n)],
       gep "newsz" (r "new") 8, .store false u n (r "newsz") 8] ++
       (if owned then [release a] else []), .ret (some (ptr,r "new"))⟩
-    return { fn with blocks := [entry,fallback,fast] }
+    return { fn with blocks := [entry,fallback] ++ dispatch ++ [fast] }
   let slots := slotView a
   let input := [(ptr,r "src"),(u,r "len")]
   if plan.abi == .scan then

@@ -351,7 +351,7 @@ def withImportedOlean {α : Type} (modName : Lean.Name)
 
 /-- Elaborate `filePath` and execute `act` inside `CoreM`. -/
 def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `Main)
-    (act : Lean.CoreM α) : IO α := do
+    (act : Lean.CoreM α) (e2Base : Option Lean.Environment := none) : IO α := do
   let sysroot ← resolveLeanSysroot
   let extra ← oleanSearchDirs
   Lean.initSearchPath sysroot extra
@@ -359,7 +359,9 @@ def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `
   unsafe Lean.enableInitializersExecution
   let src ← IO.FS.readFile filePath
   let opts : Lean.Options := {}
-  let some env ← Lean.Elab.runFrontend src opts filePath modName
+  let some env ← (match e2Base with
+    | some base => Algorithm.frontend base src filePath modName
+    | none => Lean.Elab.runFrontend src opts filePath modName)
     | throw <| IO.userError s!"[lean-native] elaboration failed for {filePath}"
   let ctx : Lean.Core.Context := { fileName := filePath, fileMap := src.toFileMap, options := opts }
   Prod.fst <$> act.toIO ctx { env := env }
@@ -704,7 +706,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
     fun effectiveSrcPath => do
       let base ← if mode == .hybrid && (← IO.getEnv "LEAN_NATIVE_E2") == some "1" then
         some <$> Algorithm.patternBase (← resolveLeanSysroot) else pure none
-      withElaboratedFile effectiveSrcPath `Main do
+      withElaboratedFile effectiveSrcPath `Main (e2Base := base) do
         if mode == .lnir then
           let env ← Lean.getEnv
           if env.header.imports.any (fun imp => imp.module != `Init) then
