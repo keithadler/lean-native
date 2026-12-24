@@ -1,3 +1,4 @@
+import LeanNative.Driver.TreeReuse
 import Lean
 import LeanNative.Rewrite.Rules
 
@@ -491,11 +492,31 @@ structure Search where
   refusals : Array String := #[]
   matchNs : Nat := 0
 
+/-- The name the report gives to the rule whose theorem is generated, see `TreeFusion`. -/
+def treeRule : Name := `LeanNative.Driver.TreeFusion
+
+/-- `LEAN_NATIVE_E8` selects the parts of the tree experiment: `a` fusion, `b` reuse in place, `ab` both (default), `none`. -/
+def e8 (part : String) : BaseIO Bool := do
+  match ← IO.getEnv "LEAN_NATIVE_E8" with
+  | none | some "" | some "ab" => return true
+  | some v => return v == part
+
 /-- Look for rule instances in `body` from the outside in and return `(new body, proof of body = new body)`.
 Guards stay with the term they belong to: `if guard then fast else term`. -/
-def rewriteBody (p : Program) (body : Expr) (st : IO.Ref Search) : MetaM (Option (Expr × Expr)) := do
+def rewriteBody (p : Program) (f : Name) (body : Expr) (st : IO.Ref Search) : MetaM (Option (Expr × Expr)) := do
   let pre (e : Expr) : SimpM Simp.Step := do
     if e.hasLooseBVars || !e.isApp then return .continue
+    if ← e8 "a" then
+      let env ← getEnv
+      -- not the reduction settings of the simplifier
+      match ← (withNewMCtxDepth (withConfig (fun _ => {}) (TreeFusion.fuse? f e)) : MetaM _) with
+      | none => pure ()
+      | some (.error why) =>
+        setEnv env
+        st.modify fun s => { s with refusals := s.refusals.push s!"fusion of structural maps: {why}" }
+      | some (.ok h) =>
+        st.modify fun s => { s with hits := s.hits.push { rule := treeRule, guard? := none, fast := h.fast, proof := h.proof } }
+        return .done { expr := h.fast, proof? := some h.proof }
     for r in ruleTable do
       unless (← getEnv).contains r do continue
       match ← (tryRule p r e : MetaM Outcome) with
@@ -523,18 +544,18 @@ def rewriteBody (p : Program) (body : Expr) (st : IO.Ref Search) : MetaM (Option
 
 /-- The same below leading `let`s. The matcher sees their values (`expose`), so steps with names of their own match as
 well; a `let` whose variable is no longer used is dropped by the compiler. -/
-partial def rewriteSteps (p : Program) (body : Expr) (st : IO.Ref Search) : MetaM (Option (Expr × Expr)) := do
+partial def rewriteSteps (p : Program) (f : Name) (body : Expr) (st : IO.Ref Search) : MetaM (Option (Expr × Expr)) := do
   match body with
-  | .mdata _ b => rewriteSteps p b st
+  | .mdata _ b => rewriteSteps p f b st
   | .letE n t v b _ =>
-    let v' ← rewriteBody p v st
+    let v' ← rewriteBody p f v st
     withLetDecl n t v fun x => do
       let b := b.instantiate1 x
-      match v', ← rewriteSteps p b st with
+      match v', ← rewriteSteps p f b st with
       | none, none => return none
       | none, some (new, pf) => return some (← mkLetFVars #[x] new (usedLetOnly := false), ← mkLetFVars #[x] pf (usedLetOnly := false))
-      | some _, _ => rewriteBody p (← mkLetFVars #[x] b (usedLetOnly := false)) st
-  | _ => rewriteBody p body st
+      | some _, _ => rewriteBody p f (← mkLetFVars #[x] b (usedLetOnly := false)) st
+  | _ => rewriteBody p f body st
 
 def say (s : String) : IO Unit := IO.eprintln s!"[lean-native] rules: {s}"
 
@@ -550,7 +571,7 @@ def processDecl (p : Program) (f : Name) : CoreM (Option (Array Name)) := do
   let t0 ← IO.monoNanosNow
   let ok ← try
     Meta.MetaM.run' <| lambdaTelescope info.value fun xs body => do
-      let some (new, pf) ← rewriteSteps p body st | return false
+      let some (new, pf) ← rewriteSteps p f body st | return false
       let hits := (← st.get).hits
       let us := info.levelParams.map mkLevelParam
       let fast := f ++ `_fast
@@ -618,7 +639,7 @@ def bringLibrary (lib : Environment) : CoreM Unit := do
   if (← getEnv).constants.map₂.toList.any (fun (n, _) => (`LeanNative.Rules).isPrefixOf n) then
     throwError "the program has constants in the namespace of the rules library"
   -- depth first, dependencies before users
-  let mut todo : List (Name × Bool) := (`LeanNative.Rules.guarded :: libraryRoots ++ wordInstances).map (·, false)
+  let mut todo : List (Name × Bool) := (`LeanNative.Rules.guarded :: libraryRoots ++ TreeFusion.lemmas ++ wordInstances).map (·, false)
   let mut seen : NameSet := {}
   let mut order : Array Name := #[]
   while true do
@@ -1336,6 +1357,34 @@ initialize engineCode : IO.Ref NameSet ← IO.mkRef {}
 /-- Functions of the program whose compiled code calls a new version after the last run. -/
 initialize replacedCode : IO.Ref NameSet ← IO.mkRef {}
 
+/-- Structural maps to run in place: functions of the program, and those `TreeFusion` made for the functions in `done`. -/
+def reusePlans (p : Program) (names done : Array Name) : CoreM (Array TreeReuse.Plan) := do
+  unless ← e8 "b" do return #[]
+  let mut all := names
+  for f in done do
+    let mut k := 1
+    while (← getEnv).contains (f ++ Name.mkSimple s!"_fusion{k}" ++ `map_eq) do
+      all := all.push (f ++ Name.mkSimple s!"_fusion{k}" ++ `map)
+      k := k + 1
+  let mut plans := #[]
+  for f in all do
+    let env ← getEnv
+    if p.taken.contains f || (f.isInternalDetail && names.contains f) then continue
+    try
+      match ← Meta.MetaM.run' (TreeReuse.plan? f) with
+      | .error why =>
+        setEnv env
+        if let some why := why then say s!"{f}: not run in place, {why}"
+      | .ok plan =>
+        if let some why ← checkCone p (mkConst f :: plan.thms.toList.map mkConst) then
+          setEnv env
+          say s!"{f}: not run in place, {why}"
+        else plans := plans.push plan
+    catch e =>
+      setEnv env
+      say s!"{f}: not run in place, {← e.toMessageData.toString}"
+  return plans
+
 /-- Apply the rules to a finished program, except to the functions in `taken`. On any failure the result is `env`. -/
 def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : System.FilePath) (taken : NameSet := {}) :
     IO Environment := do
@@ -1361,7 +1410,8 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
       let some rules ← processDecl p f | continue
       done := done.push f
       unless rules.all scalarRules.contains do vector := f :: vector
-    if done.isEmpty then
+    let plans ← reusePlans p names done
+    if done.isEmpty && plans.isEmpty then
       setEnv env
       return
     let s : Packing := { program := p, done, readers := ← IO.mkRef {}, builders := ← IO.mkRef {} }
@@ -1370,7 +1420,7 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
     let t2 ← IO.monoMsNow
     -- if a stored fact was used, its proof is checked as well
     let own := match ← p.trust.get with | some (.ok own) => own | _ => #[]
-    discard <| recheck (done.map (· ++ `_eq_fast) ++ direct.map (· ++ `_eq_direct) ++ own)
+    discard <| recheck (done.map (· ++ `_eq_fast) ++ direct.map (· ++ `_eq_direct) ++ plans.flatMap (·.thms) ++ own)
     let t3 ← IO.monoMsNow
     for f in done do
       if direct.contains f then continue
@@ -1381,8 +1431,18 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
       catch e => say s!"{f}: not replaced, {← e.toMessageData.toString}"
     vector := direct.toList ++ vector
     done := done ++ direct.filter (!done.contains ·)
+    let mut inPlace : List Name := []
+    for q in plans do
+      let env ← getEnv
+      try
+        inPlace := q.fn :: (← TreeReuse.install q).toList ++ inPlace
+        replacedCode.modify (·.insert q.fn)
+        say s!"{q.fn}: trees with a single owner are changed in place"
+      catch e => setEnv env; say s!"{q.fn}: not run in place, {← e.toMessageData.toString}"
     dropUnused env
     lend done p.taken
+    done := done ++ inPlace
+    vector := inPlace ++ vector
     let stock := Compiler.LCNF.impureExt.getState env
     let all := Compiler.LCNF.impureExt.getState (← getEnv)
     let mut todo := vector
