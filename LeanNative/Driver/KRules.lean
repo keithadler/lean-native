@@ -62,7 +62,7 @@ structure Stream where
   rounds : Nat
   start : Nat
 
-def stream (s : Stream) : K :=
+def streamParts (s : Stream) : Stmt × Stmt :=
   let ids := List.range 16
   let vec := fun i => (VExp.var i : VExp 16 .i32)
   let set := fun i e => Stmt.vset 16 .i32 i e
@@ -93,13 +93,9 @@ def stream (s : Stream) : K :=
     let first := i - i % (2*bit) + i % bit
     let mask := ids.map fun j => j - (j &&& bit) + (i &&& bit) + 16*((j/bit)%2)
     Stmt.vset 16 .i32 (16*(stage+1)+i) (.shuffle mask (vec (16*stage+first)) (vec (16*stage+first+bit)))
-  let finish := block ((ids.map fun i => set i (.bin .add (vec i) (init i))) ++ transpose ++
-    (ids.flatMap fun i =>
-      let off := q 3 + lit (64*i)
-      [Stmt.vload 16 .i32 80 (.inp 2) off, .vstore 16 .i32 0 off (.bin .xor (vec (64+i)) (vec 80))]))
-  { name := "e2_stream", params := [.bytes,.bytes,.bytes], out := .into (q 2)
-    body := block (prepare ++ [.for_ 3 0 (q 2) 1024 (block [
-      block (ids.map fun i => set i (init i)), .for_ 5 0 (lit s.rounds) 1 (block mix), finish])]) }
+  let finish := block ((ids.map fun i => set i (.bin .add (vec i) (init i))) ++ transpose)
+  (block prepare, block [block (ids.map fun i => set i (init i)),
+    .for_ 5 0 (lit s.rounds) 1 (block mix), finish])
 
 def saveFrame (depth : Nat) := block ((List.range 4).map fun j =>
   .store .i64 1 (lit ((4*depth+j)*8)) (q (j+1)))

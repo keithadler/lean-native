@@ -1,5 +1,5 @@
 import Lean
-import LeanNative.Driver.KRules
+import LeanNative.Driver.InPlace
 
 namespace LeanNative.Algorithm
 open Lean
@@ -258,6 +258,39 @@ def patternBase (sysroot : System.FilePath) : IO Environment := do
     return base.setMainModule `E2Patterns
   finally
     searchPathRef.set saved
+
+open Lean.Compiler.LCNF in
+def ownStream (base : Environment) (borrowed : IO.Ref NameSet) : Pass := Pass.mkPerDeclaration `e2OwnStream .impure fun d => do
+  let env ← getEnv
+  unless d.params.size == 3 && d.params[2]!.borrow && d.name.getPrefix.isAnonymous do return d
+  if (← borrowed.get).contains d.name then return d
+  let some e := value env d.name | return d
+  let .lam _ _ body _ := clean e | return d
+  let some r := streamRule env d.name body | return d
+  let (pat,msgs) ← Elab.process r.pattern base {}
+  if msgs.hasErrors || !same env pat r.names r.aliases then return d
+  let p ← d.params[2]!.updateBorrow false
+  let d := { d with params := d.params.set! 2 p }
+  d.saveImpure
+  IO.eprintln s!"[E2] owned message {d.name}"
+  return d
+
+open Lean.Compiler.LCNF in
+def frontend (base : Environment) (src file : String) (modName : Name) : IO (Option Environment) := do
+  let ctx := Parser.mkInputContext src file
+  let (header,state,msgs) ← Parser.parseHeader ctx
+  let (env,msgs) ← Elab.processHeader header {} msgs ctx (mainModule := modName)
+  let borrowed ← IO.mkRef ({} : NameSet)
+  let remember := Pass.mkPerDeclaration `e2ExplicitBorrow .impure fun d => do
+    if d.params.size == 3 && d.params[2]!.borrow then borrowed.modify (·.insert d.name)
+    return d
+  let env := passManagerExt.modifyState env fun (names,m) =>
+    let ps := m.impurePasses.flatMap fun p => if p.name == `inferBorrow then #[remember,p,ownStream base borrowed] else #[p]
+    (names,{m with impurePasses := ps})
+  let s ← Elab.IO.processCommands ctx state (Elab.Command.mkState env msgs {})
+  for msg in s.commandState.messages.toList do
+    IO.eprintln (← msg.toString)
+  return if s.commandState.messages.hasErrors then none else some s.commandState.env
 
 def plans (base env : Environment) : IO (List Plan) := do
   let lanes := (← IO.getEnv "LEAN_NATIVE_E2_WALSH_LANES") == some "1"
