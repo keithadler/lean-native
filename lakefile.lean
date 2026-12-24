@@ -129,5 +129,6 @@ lean_lib «Wave3DogfoodTests» where
 lean_exe «lean-native» where
   root := `LeanNative.Driver.Main
   supportInterpreter := true
-  -- imported by the driver when it runs (`Driver/Wrapped.lean`), not linked
-  needs := #[`+LeanNative.Roadmap.Loop.WrapUser, `+LeanNative.Roadmap.Loop.WrapUserMatmul]
+  -- `LEAN_NATIVE_E2=1` also needs `lake build LeanNative.Roadmap.Loop.WrapUser LeanNative.Roadmap.Loop.WrapUserMatmul`:
+  -- the driver imports them when it runs, and stops with an error if one is missing. `needs` has no effect here, the
+  -- modules belong to a library.

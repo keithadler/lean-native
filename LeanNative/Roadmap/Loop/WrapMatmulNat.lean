@@ -25,28 +25,6 @@ theorem matmulPlaced_in {M : LLVMModule} {name word back old : String} (h : matm
   simp only [matmulPlaced, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
-/-- The pointer that stands for the small number `n`. -/
-def tagged (n : Nat) : Ptr := BitVec.ofNat 64 (2 * n + 1)
-
-theorem tagged_bit (n : Nat) : tagged n &&& 1#64 = 1#64 := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and]
-  show (2 * n + 1) % 2 ^ 64 &&& 1 = 1
-  rw [Nat.and_one_is_mod]; omega
-
-theorem tagged_shr {n : Nat} (h : n < 2 ^ 63) : tagged n >>> 1 = BitVec.ofNat 64 n := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  show (2 * n + 1) % 2 ^ 64 / 2 ^ 1 = n % 2 ^ 64
-  omega
-
-theorem tagged_shl {n : Nat} (h : n < 2 ^ 63) : BitVec.ofNat 64 n <<< 1 ||| 1#64 = tagged n := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_or, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-  show (n % 2 ^ 64 * 2 ^ 1) % 2 ^ 64 ||| 1 = (2 * n + 1) % 2 ^ 64
-  have e : (n % 2 ^ 64 * 2 ^ 1) % 2 ^ 64 = 2 ^ 1 * n := by omega
-  rw [e, ← Nat.two_pow_add_eq_or_of_lt (i := 1) (by decide) n]; omega
-
 /-- **A call of `name` with a small number `n` and the arrays `a`, `b`.** If both arrays have `n * n`
 elements and `4 ≤ n < 2 ^ 20`, the call returns a new object with the value `matmul n a b`, and everything else
 stays as it was. Otherwise the call is the call of `old` with the same arguments. -/

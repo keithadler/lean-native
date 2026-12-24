@@ -3,10 +3,10 @@ import LeanNative.Roadmap.Loop.MaxSubK
 /-!
 # `maxlanesK`: the largest contiguous sum with 16 lanes
 
-The payload is cut into chunks of at most 16256 elements. In a chunk, 16 contiguous segments of
+The payload is cut into chunks of at most 130048 elements. In a chunk, 16 contiguous segments of
 equal length advance together, one in each 32-bit lane. A lane keeps the sum of its segment, its best
-prefix, its best suffix and its best part, and the bits of all `x + 2 ^ 20`. If those bits show that
-every element is in `[-2 ^ 20, 2 ^ 20)`, no lane wrapped around, and the 16 summaries are joined to
+prefix, its best suffix and its best part, and the bits of all `x + 2 ^ 17`. If those bits show that
+every element is in `[-2 ^ 17, 2 ^ 17)`, no lane wrapped around, and the 16 summaries are joined to
 the state of the scan. If not, the state stays as it is. In both cases the loop of `maxsubK` does the
 elements of the chunk that are left (after a failed test: all of them).
 
@@ -25,7 +25,14 @@ abbrev L16 := VExp 16 .i32
 
 def vs (x : Nat) (e : L16) : Stmt := .vset 16 .i32 x e
 def lit16 (n : Nat) : L16 := .splat (.lit (BitVec.ofNat 32 n))
-def vmax (a b : L16) : L16 := .bin .smax a b
+
+/-- The larger of `x` and 0. `smax` is lowered lane by lane, and clang 23 does not put the lanes together
+again; these operations stay vector operations. -/
+def relu (x : L16) : L16 :=
+  .bin .and_ x (.bin .xor (.bin .ashr x (lit16 31)) (lit16 (2 ^ 32 - 1)))
+
+/-- The larger of `a` and `b`, if `a - b` does not wrap around. -/
+def vmax (a b : L16) : L16 := .bin .add b (relu (.bin .sub a b))
 
 /-- Lanes `2 t` and `2 t + 1`: element `t` of `a` and of `b`, for a half `h` of the slots. -/
 def halves (h : Nat) : List Nat := (List.range 16).map fun l => l / 2 * 2 + h + l % 2 * 16
@@ -65,9 +72,9 @@ def transpose : Stmt := block (crossing.map shuf)
 
 /-- One step of the scan in every lane, with the elements in `x`. -/
 def laneStep (x : Nat) : Stmt :=
-  block [vs 4 (.bin .or_ (w32 4) (.bin .add (w32 x) (lit16 (2 ^ 20)))),
+  block [vs 4 (.bin .or_ (w32 4) (.bin .add (w32 x) (lit16 (2 ^ 17)))),
     vs 0 (.bin .add (w32 0) (w32 x)), vs 1 (vmax (w32 1) (w32 0)),
-    vs 2 (vmax (lit16 0) (.bin .add (w32 2) (w32 x))), vs 3 (vmax (w32 3) (w32 2))]
+    vs 2 (relu (.bin .add (w32 2) (w32 x))), vs 3 (vmax (w32 3) (w32 2))]
 
 def round : Stmt :=
   .seq (block ((List.range 8).map pair)) (.seq transpose
@@ -96,20 +103,22 @@ def joins : Stmt :=
 
 def lanes : Stmt := .for_ 7 (c64 0) (v64 6) (c64 8) round
 
-/-- The end of the chunk and the length of its segments, a multiple of 8. -/
+/-- The end of the chunk and the length of its segments, a multiple of 8. The segments are a little shorter than
+possible: at a distance of 2 ^ k elements all 16 would use the same lines of the first cache. -/
 def bounds : Stmt :=
-  block [set 10 (.sel (.cmp .ult (v64 1) (v64 11 + c64 16256)) (v64 1) (v64 11 + c64 16256)),
-    set 6 (.bin .shl (.bin .lshr (v64 10 - v64 11) (c64 7)) (c64 3)), set 8 (v64 11)]
+  block [set 10 (.sel (.cmp .ult (v64 1) (v64 11 + c64 130048)) (v64 1) (v64 11 + c64 130048)),
+    set 6 (.bin .shl (.bin .lshr (v64 10 - v64 11) (c64 7) - .bin .lshr (v64 10 - v64 11) (c64 14)) (c64 3)),
+    set 8 (v64 11)]
 
 def chunk : Stmt :=
   .seq bounds (.seq clear (.seq lanes (.seq bits (.seq
-    (.ite (.cmp .ult (v32 0) (.lit (BitVec.ofNat 32 (2 ^ 21)))) joins .skip)
+    (.ite (.cmp .ult (v32 0) (.lit (BitVec.ofNat 32 (2 ^ 18)))) joins .skip)
     (.for_ 2 (v64 8) (v64 10) (c64 1) step)))))
 
 def maxlanesK : K where
   name := "k1_max_subarray_lanes"
   params := [.bytes]
-  body := .seq (set 1 (.bin .lshr (v64 0) (c64 3))) (.for_ 11 (c64 0) (v64 1) (c64 16256) chunk)
+  body := .seq (set 1 (.bin .lshr (v64 0) (c64 3))) (.for_ 11 (c64 0) (v64 1) (c64 130048) chunk)
   out := .word .i64 (v64 3)
 
 end LeanNative.Loop.MaxSub

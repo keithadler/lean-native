@@ -763,16 +763,16 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
     let old := unusedSym used ("e2_fallback_" ++ sym)
     if let some q := Wrapped.proved? k then
       let shared := programs.any fun p : Loop.K => Loop.lower p == Loop.lower q.kernel
-      let next := if shared then [] else [q.kernel]
+      let next := if shared then [] else q.kernels
       let others := { ll with fns := (next ++ programs).map Loop.lower ++ wrappers ++ fns.filter (·.name != sym) }
-      match if !shared && used.contains q.kernel.name then .error "kernel name taken"
-          else Wrapped.wrapper? q (unusedSym (old :: used)) fn old owned (d.params.map (·.borrow)) others with
+      match if !shared && q.kernels.any (used.contains ·.name) then .error "kernel name taken"
+          else Wrapped.wrapper? q fn old owned (d.params.map (·.borrow)) (unusedSym (old :: used)) arch others with
       | .error why => notes := s!"{sym}: original function kept, {why}" :: notes
       | .ok w =>
         used := old :: (next.map (·.name) ++ w.fns.map (·.name) ++ used)
         programs := next ++ programs
         wrappers := w.fns ++ wrappers
-        placed := w :: placed
+        placed := (w, q.kernel) :: placed
         fns := fns.map fun f => if f.name == sym then { f with name := old } else f
         notes := s!"{sym}: wrap d around {q.kernel.name}, original {old}; passed Desc.fresh, ssaCheck, Desc.placed, printer round trip" :: notes
       continue
@@ -791,11 +791,11 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
     fns := fns.map fun f => if f.name == sym then { f with name := old } else f
   guard (programs.all (·.check))
   let kernels := programs.map Loop.lower
-  let added := LoopABI.deps.filter fun e => !ll.externs.any (·.name == e.name) && (wrappers ++ kernels).any fun f => f.blocks.any fun b =>
+  let added := (LoopABI.deps ++ Wrapped.externs).filter fun e => !ll.externs.any (·.name == e.name) && (wrappers ++ kernels).any fun f => f.blocks.any fun b =>
     b.body.any fun ins => match ins with | .call _ _ name .. => name == e.name | _ => false
   let some out := (Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
     externs := ll.externs ++ added
-    fns := kernels ++ wrappers ++ fns }).filter fun out => placed.all (·.placed out)
+    fns := kernels ++ wrappers ++ fns }).filter fun out => placed.all fun (w, k) => w.placed k out
     | do
       guard (!placed.isEmpty)
       let (txt, _) ← emitPlan m arch (plans.filter (!Wrapped.isProved ·.2)) stockC

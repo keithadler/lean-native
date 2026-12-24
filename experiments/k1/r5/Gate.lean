@@ -15,7 +15,8 @@ unsafe def main (args : List String) : IO UInt32 := do
   if st.commandState.messages.hasErrors then
     for m in st.commandState.messages.toList do IO.println (← m.toString)
     IO.println "ELABORATION ERROR"; return 2
-  let some q := Wrapped.table[if kind == "walsh" then 0 else if kind == "queens" then 1 else 2]? | return 2
+  let some q := Wrapped.table.find? (·.lib == if kind == "walsh" then `LeanNative.Loop.user_walsh
+      else if kind == "queens" then `LeanNative.Loop.user_queens else `LeanNative.Loop.E3.user_matmul) | return 2
   let f := f.toName
   let act : CoreM Unit := try
       Wrapped.certify build root q f (f.mangle "l_"); IO.println s!"ACCEPTED {f}"

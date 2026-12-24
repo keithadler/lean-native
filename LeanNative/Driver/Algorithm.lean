@@ -84,8 +84,40 @@ def ETwoRoot (a : Array Int32) : Int64 :=
   let word ← element (clean wide.appArg!) "x"
   let f ← reify (clean wide.appArg!)
   guard (word.contains "x")
+  -- The plain sum has a kernel whose wrapper is proved (`Wrapped.table`).
+  let kernel := if term == "a[j]" && init == 0 then Loop.MaxSub.maxlanesK else KRules.ranges f init
   return ⟨"suffix-max", p, [(`ETwoRoot,n), (`ETwoInner,worker), (`ETwoInner._unary,recName)],
-    { abi := .scan, kernel := KRules.ranges f init }, []⟩
+    { abi := .scan, kernel }, []⟩
+
+/-- A sum over the divisors by trial division. The kernel is only used with the proved wrapper: `plans`
+drops the proposal if the kernel of Lean does not accept it, so `abi` is never read. -/
+private def divisors (n : Name) (body : Expr) : Option Rule := do
+  guard (body.isAppOfArity ``Nat.fold 4)
+  let .lam _ _ (.lam _ _ (.lam _ _ step _) _) _ := body.getAppArgs[2]! | none
+  guard ((step.find? (·.isAppOfArity ``HMod.hMod 6)).isSome)
+  let pat := "def ETwoRoot (n : UInt64) : UInt64 :=
+  n.toNat.fold (fun i _ acc =>
+    let d := i.toUInt64 + 1
+    if n % d == 0 then acc + d else acc) 0\n"
+  return ⟨"divisor-sum", pat, [(`ETwoRoot,n)], { abi := .board, kernel := Loop.Divisor.divisorK }, []⟩
+
+/-- A table of counts. As for `divisors`, the kernel of Lean decides. -/
+private def counts (n : Name) (body : Expr) : Option Rule := do
+  guard (body.isAppOfArity ``Array.map 4)
+  let .lam _ _ call _ := body.getAppArgs[2]! | none
+  let count ← call.getAppFn.constName?
+  guard (call.getAppNumArgs == 2)
+  let pat := "def ETwoCount (a : ByteArray) (b : UInt8) : UInt32 :=
+  a.size.fold (fun i h c => if a[i] == b then c + 1 else c) 0
+def ETwoRoot (a : ByteArray) : Array UInt32 := (Array.range 256).map fun (b : Nat) => ETwoCount a b.toUInt8\n"
+  return ⟨"byte-counts", pat, [(`ETwoRoot,n), (`ETwoCount,count)], { abi := .board, kernel := Loop.Hist.hist }, []⟩
+
+/-- One search in a sorted array for each query. There is no pattern: any `x.b.map` for a structure of two
+arrays and a proof is proposed, and the kernel of Lean decides as for `divisors`. -/
+private def search (env : Environment) (type body : Expr) : Option Rule := do
+  guard (body.isAppOfArity ``Array.map 4)
+  guard ((Wrapped.projections env type).toOption.isSome)
+  return ⟨"sorted-search", "", [], { abi := .board, kernel := Loop.lowerBoundInto }, []⟩
 
 private def walsh (lanes : Bool) (n : Name) (body : Expr) : Option Rule := do
   guard (body.isAppOfArity ``Nat.fold 4)
@@ -256,8 +288,9 @@ def EX (k : Vector UInt32 8) (n : Vector UInt32 3) (msg : ByteArray) : ByteArray
     let s := EB k n (b.toUInt32 + {start})
     Nat.fold 64 (fun i h out => out.push (msg.get! (64 * b + i) ^^^ EY s ⟨i, h⟩)) out)
     (ByteArray.emptyWithCapacity msg.size)\n"
+  let s : KRules.Stream := ⟨constants,schedule,rotations.map Prod.snd,rounds,start⟩
   return ⟨"stream-fold",pat,[(`ES,alias),(`ER,rot),(`EQ,quarter),(`ED,dbl),(`EI,init),(`EB,blk),(`EY,byte),(`EX,n)],
-    { abi := .stream, kernel := KRules.streamAll ⟨constants,schedule,rotations.map Prod.snd,rounds,start⟩ },[]⟩
+    { abi := .stream, kernel := KRules.streamAll s },[]⟩
 
 /-- The product of two square matrices of words. The text has no holes, so only this function matches. -/
 private def product (n : Name) (body : Expr) : Option Rule := do
@@ -320,13 +353,15 @@ def frontend (base : Environment) (src file : String) (modName : Name) : IO (Opt
   return if s.commandState.messages.hasErrors then none else some s.commandState.env
 
 def plans (base env : Environment) : IO (List Plan) := do
+  Wrapped.requireLibrary
   let lanes := (← IO.getEnv "LEAN_NATIVE_E2_WALSH_LANES") == some "1"
   let mut hits := []
   for (n,_) in (Compiler.LCNF.impureExt.getState env).toList do
     unless n.getPrefix.isAnonymous do continue
     let some e := value env n | continue
     let .lam _ _ body _ := clean e | continue
-    let some r := scan env n body <|> walsh lanes n body <|> queens env n body <|>
+    let some type := (env.find? n).map (·.type) | continue
+    let some r := scan env n body <|> divisors n body <|> counts n body <|> search env type body <|> walsh lanes n body <|> queens env n body <|>
       stencil env n body <|> streamRule env n body <|> product n body <|> crcRule n body | continue
     unless (declRangeExt.find? env n).isSome do continue
     -- Only decimal literals and the closed element grammar above vary in the text.

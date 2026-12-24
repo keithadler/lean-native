@@ -198,9 +198,9 @@ def overridden? (env : Environment) (n : Name) : Option String :=
     | some (.axiomInfo _) => some s!"{n} is an axiom"
     | _ => none
 
-/-- Look at everything the code of `roots` can reach. The reason to refuse, if there is one. `quiet`: functions that
-may print, but not where the fast form runs; the caller has a proof of this. -/
-def checkCone (p : Program) (roots : List Expr) (quiet : List Name := []) : CoreM (Option String) := do
+/-- Look at everything the code of `roots` can reach. The reason to refuse, if there is one. `silent`: functions with a
+`!` for which the caller shows that they are never called outside of their range where the fast form runs. -/
+def checkCone (p : Program) (roots : List Expr) (silent : List Name := []) : CoreM (Option String) := do
   let env ← getEnv
   let cache ← IO.mkRef {}
   let mut seen : NameSet := {}
@@ -223,7 +223,7 @@ def checkCone (p : Program) (roots : List Expr) (quiet : List Name := []) : Core
     | some (.defnInfo c) =>
       let used := c.value.getUsedConstants.toList
       if p.env.contains n && (env.getModuleIdxFor? n).isNone then
-        if let some d := used.find? fun d => isNoisy d && !quiet.contains d then return some s!"{n} uses {d}, which writes to the error stream"
+        if let some d := used.find? (fun d => isNoisy d && !silent.contains d) then return some s!"{n} uses {d}, which writes to the error stream"
       todo := used ++ todo
     | some (.opaqueInfo c) => todo := c.value.getUsedConstants.toList ++ todo
     | _ => pure ()
@@ -536,9 +536,10 @@ def bringLibrary (lib : Environment) : CoreM Unit := do
 /-- Send the equations and everything they rest on to the kernel once more, on top of a fresh import of the program's
 imports. Nothing the program did to its environment (options, unchecked declarations) can matter here.
 `libs` are imported as well, `more` are theorems that are not in the environment yet. The result is what the kernel
-accepted. A constant of the program's file whose name also exists in the imports is an error: the two may differ. -/
-def recheck (thms : Array Name) (libs : Array Import := #[]) (more : Array ConstantInfo := #[]) :
-    CoreM Kernel.Environment := do
+accepted. A constant of the program's file whose name also exists in the imports is an error: the two may differ.
+`ready` sees the constants before the kernel does. -/
+def recheck (thms : Array Name) (libs : Array Import := #[]) (more : Array ConstantInfo := #[])
+    (ready : (Name → Option ConstantInfo) → Except String Unit := fun _ => .ok ()) : CoreM Kernel.Environment := do
   let env ← getEnv
   let base ← importModules (env.header.imports ++ libs) {}
   let mut todo := thms.toList
@@ -554,6 +555,7 @@ def recheck (thms : Array Name) (libs : Array Import := #[]) (more : Array Const
     if c.isUnsafe || c.isPartial then throwError "{n} is unsafe or partial"
     news := news.insert n c
     todo := c.getUsedConstantsAsSet.toList ++ (match c with | .inductInfo i => i.ctors ++ i.all | _ => []) ++ todo
+  ofExcept (ready fun n => news[n]? <|> base.find? n)
   let r ← base.toKernelEnv.replay news
   for n in thms do
     unless (r.find? n).isSome do throwError "{n} was not checked"

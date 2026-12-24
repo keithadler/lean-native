@@ -7,7 +7,7 @@ import LeanNative.Roadmap.Loop.MaxSubLanesMath
 namespace LeanNative.Loop.MaxSub
 
 open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst LeanNative.Loop.Demo
-open _root_.MaxSub (val val_eq onePass maxSubarray onePass_eq onePass_sharp el Ln LaneOk smax32)
+open _root_.MaxSub (val val_eq onePass maxSubarray onePass_eq onePass_sharp el Ln LaneOk smax32 relu32)
 
 /-! ## Lanes -/
 
@@ -321,37 +321,45 @@ theorem pairs_exec {s : St} {a : Array Int32} {p i m : Nat} (hin : inp 0 = slots
 
 def lnOf (s : St) (l : Nat) : Ln := ⟨lv s 0 l, lv s 1 l, lv s 2 l, lv s 3 l⟩
 
-theorem smax_eval (a b : BitVec 32) : VBin.smax.eval a b = smax32 a b := rfl
+theorem le_relu (x : L16) (h : l < 16) : le env (relu x) l = relu32 (le env x l) := by
+  rw [relu, le_bin _ _ _ h, le_bin _ _ _ h, le_bin _ _ _ h, le_lit _ h, le_lit _ h]; rfl
+
+theorem le_vmax (a b : L16) (h : l < 16) : le env (vmax a b) l = smax32 (le env a l) (le env b l) := by
+  rw [vmax, le_bin _ _ _ h, le_relu _ h, le_bin _ _ _ h]; rfl
+
+theorem ln_ext {a b c d a' b' c' d' : BitVec 32} (h0 : a = a') (h1 : b = b') (h2 : c = c') (h3 : d = d') :
+    Ln.mk a b c d = Ln.mk a' b' c' d' := by
+  subst h0 h1 h2 h3; rfl
 
 theorem laneStep_exec (s : St) {x l : Nat} (hx : 5 ≤ x) (hl : l < 16) :
     lnOf ((laneStep x).exec inp s) l = (lnOf s l).step (lv s x l) ∧
-      lv ((laneStep x).exec inp s) 4 l = lv s 4 l ||| (lv s x l + BitVec.ofNat 32 (2 ^ 20)) := by
-  let s1 := (vs 4 (.bin .or_ (w32 4) (.bin .add (w32 x) (lit16 (2 ^ 20))))).exec inp s
+      lv ((laneStep x).exec inp s) 4 l = lv s 4 l ||| (lv s x l + BitVec.ofNat 32 (2 ^ 17)) := by
+  let s1 := (vs 4 (.bin .or_ (w32 4) (.bin .add (w32 x) (lit16 (2 ^ 17))))).exec inp s
   let s2 := (vs 0 (.bin .add (w32 0) (w32 x))).exec inp s1
   let s3 := (vs 1 (vmax (w32 1) (w32 0))).exec inp s2
-  let s4 := (vs 2 (vmax (lit16 0) (.bin .add (w32 2) (w32 x)))).exec inp s3
+  let s4 := (vs 2 (relu (.bin .add (w32 2) (w32 x)))).exec inp s3
   have e : (laneStep x).exec inp s = (vs 3 (vmax (w32 3) (w32 2))).exec inp s4 := rfl
   rw [e]
-  have a4 : lv s1 4 l = lv s 4 l ||| (lv s x l + BitVec.ofNat 32 (2 ^ 20)) := by
+  have a4 : lv s1 4 l = lv s 4 l ||| (lv s x l + BitVec.ofNat 32 (2 ^ 17)) := by
     rw [lv_same, le_bin _ _ _ hl, le_bin _ _ _ hl, le_lit _ hl]; rfl
   have a0 : lv s2 0 l = lv s 0 l + lv s x l := by
     rw [lv_same, le_bin _ _ _ hl, le_var, le_var, lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega)]; rfl
   have a1 : lv s3 1 l = smax32 (lv s 1 l) (lv s 0 l + lv s x l) := by
-    rw [lv_same, vmax, le_bin _ _ _ hl, le_var, le_var, a0, lv_ne _ _ _ (by omega),
-      lv_ne _ _ _ (by omega)]; rfl
-  have a2 : lv s4 2 l = smax32 0#32 (lv s 2 l + lv s x l) := by
-    rw [lv_same, vmax, le_bin _ _ _ hl, le_bin _ _ _ hl, le_lit _ hl, le_var, le_var,
+    rw [lv_same, le_vmax _ _ hl, le_var, le_var, a0, lv_ne _ _ _ (by omega),
+      lv_ne _ _ _ (by omega)]
+  have a2 : lv s4 2 l = relu32 (lv s 2 l + lv s x l) := by
+    rw [lv_same, le_relu _ hl, le_bin _ _ _ hl, le_var, le_var,
       lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega),
       lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega)]; rfl
   refine ⟨?_, ?_⟩
-  · unfold lnOf Ln.step
-    dsimp only
-    congr 1
+  · refine ln_ext (a' := lv s 0 l + lv s x l) (b' := smax32 (lv s 1 l) (lv s 0 l + lv s x l))
+      (c' := relu32 (lv s 2 l + lv s x l)) (d' := smax32 (lv s 3 l) (relu32 (lv s 2 l + lv s x l)))
+      ?_ ?_ ?_ ?_
     · rw [lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega), a0]
     · rw [lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega), a1]
     · rw [lv_ne _ _ _ (by omega), a2]
-    · rw [lv_same, vmax, le_bin _ _ _ hl, le_var, le_var, a2, lv_ne _ _ _ (by omega),
-        lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega)]; rfl
+    · rw [lv_same, le_vmax _ _ hl, le_var, le_var, a2, lv_ne _ _ _ (by omega),
+        lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega)]
   · rw [lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega), lv_ne _ _ _ (by omega),
       lv_ne _ _ _ (by omega), a4]
 
@@ -360,7 +368,7 @@ def Lanes (a : Array Int32) (p m i : Nat) (s : St) : Prop :=
   ∀ l, l < 16 → LaneOk (fun k => el a (p + segOf l * m + k)) i (lnOf s l) (lv s 4 l)
 
 theorem round_exec {s : St} {a : Array Int32} {p i m : Nat} (hin : inp 0 = slots32 a)
-    (h11 : Num s 11 p) (h7 : Num s 7 i) (h6 : Num s 6 m) (hi : i + 8 ≤ 1016)
+    (h11 : Num s 11 p) (h7 : Num s 7 i) (h6 : Num s 6 m) (hi : i + 8 ≤ 8128)
     (hb : p + i + 8 + 15 * m ≤ a.size) (hN : a.size ≤ 2 ^ 32) (H : Lanes a p m i s) :
     (round.exec inp s).ok = s.ok ∧ Lanes a p m (i + 8) (round.exec inp s) := by
   let s1 := (block ((List.range 8).map pair)).exec inp s

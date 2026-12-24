@@ -26,7 +26,7 @@ theorem clear_exec (s : St) : (clear.exec inp s).ok = s.ok ∧
       · rw [lv_ne _ _ _ e]; exact P2 x (by omega) l hl⟩
 
 theorem lanes_exec {s : St} {a : Array Int32} {p q : Nat} (hin : inp 0 = slots32 a)
-    (ok : s.ok = true) (h11 : Num s 11 p) (h6 : Num s 6 (q * 8)) (hq : q * 8 ≤ 1016)
+    (ok : s.ok = true) (h11 : Num s 11 p) (h6 : Num s 6 (q * 8)) (hq : q * 8 ≤ 8128)
     (hb : p + 16 * (q * 8) ≤ a.size) (hN : a.size ≤ 2 ^ 32) (H : Lanes a p (q * 8) 0 s) :
     (lanes.exec inp s).ok = true ∧ Lanes a p (q * 8) (q * 8) (lanes.exec inp s) := by
   have key := for_rule (inp := inp) (x := 7) (lo := c64 0) (hi := v64 6) (step := c64 8)
@@ -49,8 +49,8 @@ theorem lanes_exec {s : St} {a : Array Int32} {p q : Nat} (hin : inp 0 = slots32
 
 theorem orRot_small (s : St) {n : Nat} (hn : n ≤ 8)
     (hm : ∀ l, l < n → maskAt ((List.range 16).map (· + n)) 16 l = l + n)
-    (h : ∀ l, l < n → (lv ((orRot n).exec inp s) 4 l).toNat < 2 ^ 21) :
-    ∀ l, l < 2 * n → (lv s 4 l).toNat < 2 ^ 21 := by
+    (h : ∀ l, l < n → (lv ((orRot n).exec inp s) 4 l).toNat < 2 ^ 18) :
+    ∀ l, l < 2 * n → (lv s 4 l).toNat < 2 ^ 18 := by
   have e : ∀ l, l < n → lv ((orRot n).exec inp s) 4 l = lv s 4 l ||| lv s 4 (l + n) := fun l hl => by
     rw [orRot, lv_same, le_bin _ _ _ (by omega), rot, le_shuffle _ _ _ (by omega), hm l hl,
       ite_eq_left (by omega)]; rfl
@@ -61,8 +61,8 @@ theorem orRot_small (s : St) {n : Nat} (hn : n ≤ 8)
     rwa [show l - n + n = l by omega] at this
 
 theorem bits_exec (s : St) : (bits.exec inp s).ok = s.ok ∧
-    ((show BitVec 32 from (bits.exec inp s).vars.get (.int .i32, 0)).toNat < 2 ^ 21 →
-      ∀ l, l < 16 → (lv s 4 l).toNat < 2 ^ 21) := by
+    ((show BitVec 32 from (bits.exec inp s).vars.get (.int .i32, 0)).toNat < 2 ^ 18 →
+      ∀ l, l < 16 → (lv s 4 l).toNat < 2 ^ 18) := by
   let s1 := (orRot 8).exec inp s
   let s2 := (orRot 4).exec inp s1
   let s3 := (orRot 2).exec inp s2
@@ -70,7 +70,7 @@ theorem bits_exec (s : St) : (bits.exec inp s).ok = s.ok ∧
   have e : bits.exec inp s = s4.setVar (.int .i32, 0) (lv s4 4 0) := rfl
   refine ⟨rfl, fun h => ?_⟩
   rw [e] at h
-  have h0 : (lv s4 4 0).toNat < 2 ^ 21 :=
+  have h0 : (lv s4 4 0).toNat < 2 ^ 18 :=
     (congrArg BitVec.toNat (setVar_same s4 (.int .i32, 0) (lv s4 4 0))) ▸ h
   have r3 := orRot_small (inp := inp) s3 (n := 1) (by omega) (by decide) fun l hl => by
     obtain rfl : l = 0 := by omega
@@ -154,9 +154,9 @@ theorem join_frame (g x : Nat) : V16 x ∉ (join g).assigned := by
   simp [join, block, Stmt.assigned, set]
 
 /-- One join. -/
-theorem join_next {s t : St} {a : Array Int32} {p m K : Nat} (hK : K < 16) (hm : m ≤ 1016)
+theorem join_next {s t : St} {a : Array Int32} {p m K : Nat} (hK : K < 16) (hm : m ≤ 8128)
     (hb : p + 16 * m ≤ 2 ^ 32)
-    (HL : ∀ l, l < 16 → ∃ M : BitVec 32, M.toNat < 2 ^ 21 ∧
+    (HL : ∀ l, l < 16 → ∃ M : BitVec 32, M.toNat < 2 ^ 18 ∧
       LaneOk (fun k => el a (p + segOf l * m + k)) m (lnOf s l) M)
     (P2 : ∀ l, lnOf t l = lnOf s l) (P3 : At a (p + K * m) t) :
     ((join K).exec inp t).ok = t.ok ∧ (∀ l, lnOf ((join K).exec inp t) l = lnOf s l) ∧
@@ -176,9 +176,9 @@ theorem join_next {s t : St} {a : Array Int32} {p m K : Nat} (hK : K < 16) (hm :
 
 def allJoins : Stmt := block ((List.range 16).map join)
 
-theorem allJoins_exec {s : St} {a : Array Int32} {p m : Nat} (hm : m ≤ 1016)
+theorem allJoins_exec {s : St} {a : Array Int32} {p m : Nat} (hm : m ≤ 8128)
     (hb : p + 16 * m ≤ 2 ^ 32)
-    (HL : ∀ l, l < 16 → ∃ M : BitVec 32, M.toNat < 2 ^ 21 ∧
+    (HL : ∀ l, l < 16 → ∃ M : BitVec 32, M.toNat < 2 ^ 18 ∧
       LaneOk (fun k => el a (p + segOf l * m + k)) m (lnOf s l) M) (H : At a p s) :
     (allJoins.exec inp s).ok = s.ok ∧ At a (p + 16 * m) (allJoins.exec inp s) := by
   have key := block_range (inp := inp) join (fun K t => t.ok = s.ok ∧ (∀ l, lnOf t l = lnOf s l) ∧
@@ -211,8 +211,8 @@ theorem seq_exec (c d : Stmt) (s : St) : (Stmt.seq c d).exec inp s = d.exec inp 
 theorem joins_eq : joins = .seq allJoins setRest := by unfold joins allJoins setRest; with_reducible rfl
 
 theorem joins_exec {s : St} {a : Array Int32} {p q : Nat} (h11 : Num s 11 p)
-    (h6 : Num s 6 (q * 8)) (hq : q * 8 ≤ 1016) (hb : p + 16 * (q * 8) ≤ 2 ^ 32)
-    (HL : ∀ l, l < 16 → ∃ M : BitVec 32, M.toNat < 2 ^ 21 ∧
+    (h6 : Num s 6 (q * 8)) (hq : q * 8 ≤ 8128) (hb : p + 16 * (q * 8) ≤ 2 ^ 32)
+    (HL : ∀ l, l < 16 → ∃ M : BitVec 32, M.toNat < 2 ^ 18 ∧
       LaneOk (fun k => el a (p + segOf l * (q * 8) + k)) (q * 8) (lnOf s l) M) (H : At a p s) :
     (joins.exec inp s).ok = s.ok ∧ Num (joins.exec inp s) 8 (p + 16 * (q * 8)) ∧
       At a (p + 16 * (q * 8)) (joins.exec inp s) := by
@@ -253,25 +253,27 @@ theorem loop_from {s : St} {a : Array Int32} {q e : Nat} (hN : a.size ≤ 2 ^ 32
 
 /-! ## One chunk -/
 
-theorem bounds_exec {s : St} {n p e : Nat} (eq : e = if n < p + 16256 then n else p + 16256) (h1 : Num s 1 n) (h11 : Num s 11 p) (hp : p < n)
+theorem bounds_exec {s : St} {n p e : Nat} (eq : e = if n < p + 130048 then n else p + 130048) (h1 : Num s 1 n) (h11 : Num s 11 p) (hp : p < n)
     (hn : n ≤ 2 ^ 32) :
     let t := bounds.exec inp s
-    t.ok = s.ok ∧ Num t 10 e ∧ Num t 6 ((e - p) / 128 * 8) ∧ Num t 8 p := by
+    t.ok = s.ok ∧ Num t 10 e ∧ Num t 6 (((e - p) / 128 - (e - p) / 16384) * 8) ∧ Num t 8 p := by
   intro t
   have he : p ≤ e := by rw [eq]; split <;> omega
   have he' : e ≤ n := by rw [eq]; split <;> omega
   let s1 := s.setVar (.i64, 10)
-    ((Exp.sel (.cmp .ult (v64 1) (v64 11 + c64 16256)) (v64 1) (v64 11 + c64 16256)).eval s.vars)
+    ((Exp.sel (.cmp .ult (v64 1) (v64 11 + c64 130048)) (v64 1) (v64 11 + c64 130048)).eval s.vars)
   let s2 := s1.setVar (.i64, 6)
-    ((Exp.bin .shl (.bin .lshr (v64 10 - v64 11) (c64 7)) (c64 3)).eval s1.vars)
+    ((Exp.bin .shl (.bin .lshr (v64 10 - v64 11) (c64 7) - .bin .lshr (v64 10 - v64 11) (c64 14)) (c64 3)).eval
+      s1.vars)
   have et : t = s2.setVar (.i64, 8) ((v64 11).eval s2.vars) := rfl
-  have b : EvN s.vars (v64 11 + c64 16256) (p + 16256) := h11.ev.add (.lit _ (by omega)) (by omega)
+  have b : EvN s.vars (v64 11 + c64 130048) (p + 130048) := h11.ev.add (.lit _ (by omega)) (by omega)
   have a10 : Num s1 10 e :=
     (congrArg _ (setVar_same s (.i64, 10) _)).trans ((EvN.sel (h1.ev.ult b) h1.ev b).trans eq.symm)
   have a11 : Num s1 11 p := h11.congr (setVar_ne s _ (by simp))
-  have a6 : Num s2 6 ((e - p) / 128 * 8) :=
+  have a6 : Num s2 6 (((e - p) / 128 - (e - p) / 16384) * 8) :=
     (congrArg _ (setVar_same s1 (.i64, 6) _)).trans
-      (((a10.ev.sub a11.ev he).lshr (k := 7) (by omega)).shl (k := 3) (by omega) (by omega))
+      ((((a10.ev.sub a11.ev he).lshr (k := 7) (by omega)).sub
+        ((a10.ev.sub a11.ev he).lshr (k := 14) (by omega)) (by omega)).shl (k := 3) (by omega) (by omega))
   rw [et]
   exact ⟨rfl, (a10.congr (setVar_ne s1 _ (by simp))).congr (setVar_ne s2 _ (by simp)),
     a6.congr (setVar_ne s2 _ (by simp)),
@@ -281,17 +283,17 @@ theorem chunk_exec {s : St} {a : Array Int32} {p : Nat} (hN : a.size ≤ 2 ^ 32)
     (hin : inp 0 = slots32 a) (ok : s.ok = true) (h1 : Num s 1 a.size) (h11 : Num s 11 p)
     (hp : p < a.size) (H : At a p s) :
     (chunk.exec inp s).ok = true ∧
-      At a (if a.size < p + 16256 then a.size else p + 16256) (chunk.exec inp s) := by
+      At a (if a.size < p + 130048 then a.size else p + 130048) (chunk.exec inp s) := by
   obtain ⟨o1, a10, a6, a8⟩ := bounds_exec (inp := inp) rfl h1 h11 hp hN
-  have he : p ≤ (if a.size < p + 16256 then a.size else p + 16256) := by split <;> omega
-  have he' : (if a.size < p + 16256 then a.size else p + 16256) ≤ a.size := by split <;> omega
-  have he2 : (if a.size < p + 16256 then a.size else p + 16256) ≤ p + 16256 := by split <;> omega
-  generalize (if a.size < p + 16256 then a.size else p + 16256) = e at *
+  have he : p ≤ (if a.size < p + 130048 then a.size else p + 130048) := by split <;> omega
+  have he' : (if a.size < p + 130048 then a.size else p + 130048) ≤ a.size := by split <;> omega
+  have he2 : (if a.size < p + 130048 then a.size else p + 130048) ≤ p + 130048 := by split <;> omega
+  generalize (if a.size < p + 130048 then a.size else p + 130048) = e at *
   let s1 := bounds.exec inp s
   let s2 := clear.exec inp s1
   let s3 := lanes.exec inp s2
   let s4 := bits.exec inp s3
-  let c : Stmt := .ite (.cmp .ult (v32 0) (.lit (BitVec.ofNat 32 (2 ^ 21)))) joins .skip
+  let c : Stmt := .ite (.cmp .ult (v32 0) (.lit (BitVec.ofNat 32 (2 ^ 18)))) joins .skip
   let s5 := c.exec inp s4
   have ex : chunk.exec inp s = (Stmt.for_ 2 (v64 8) (v64 10) (c64 1) step).exec inp s5 := rfl
   have f1 : ∀ x, x = 3 ∨ x = 4 ∨ x = 11 → s1.vars.get (.i64, x) = s.vars.get (.i64, x) := by
@@ -305,7 +307,7 @@ theorem chunk_exec {s : St} {a : Array Int32} {p : Nat} (hN : a.size ≤ 2 ^ 32)
   obtain ⟨o2, z2⟩ := clear_exec (inp := inp) s1
   have b11 : Num s1 11 p := h11.congr (f1 11 (by simp))
   have g64 := fun x => frame64 (inp := inp) (c := clear) (by decide +kernel) s1 x
-  obtain ⟨o3, L3⟩ := lanes_exec (inp := inp) (s := s2) (q := (e - p) / 128) hin
+  obtain ⟨o3, L3⟩ := lanes_exec (inp := inp) (s := s2) (q := (e - p) / 128 - (e - p) / 16384) hin
     (o2.trans (o1.trans ok)) (b11.congr (g64 _)) (a6.congr (g64 _)) (by omega) (by omega) hN
     fun l hl => by
       have : lnOf s2 l = ⟨0#32, 0#32, 0#32, 0#32⟩ := by
@@ -317,14 +319,14 @@ theorem chunk_exec {s : St} {a : Array Int32} {p : Nat} (hN : a.size ≤ 2 ^ 32)
   have k11 : Num s4 11 p := b11.congr (f4 11 (by omega))
   have k10 : Num s4 10 e := a10.congr (f4 10 (by omega))
   have k8 : Num s4 8 p := a8.congr (f4 8 (by omega))
-  have k6 : Num s4 6 ((e - p) / 128 * 8) := a6.congr (f4 6 (by omega))
-  have hc : s5 = if (show BitVec 32 from s4.vars.get (.int .i32, 0)).toNat < 2 ^ 21 then
+  have k6 : Num s4 6 (((e - p) / 128 - (e - p) / 16384) * 8) := a6.congr (f4 6 (by omega))
+  have hc : s5 = if (show BitVec 32 from s4.vars.get (.int .i32, 0)).toNat < 2 ^ 18 then
       joins.exec inp s4 else s4 := exec_ite (inp := inp) (a := joins) (b := .skip) (by
     show truth (BitVec.ofBool (BitVec.ult (show BitVec 32 from s4.vars.get (.int .i32, 0)) _)) = _
     exact truth_ofBool _)
   have k5 : Num s5 10 e := k10.congr (exec_vars inp c (by decide +kernel) s4)
   have fin : ∃ q, p ≤ q ∧ q ≤ e ∧ s5.ok = true ∧ Num s5 8 q ∧ At a q s5 := by
-    by_cases w : (show BitVec 32 from s4.vars.get (.int .i32, 0)).toNat < 2 ^ 21
+    by_cases w : (show BitVec 32 from s4.vars.get (.int .i32, 0)).toNat < 2 ^ 18
     · rw [hc, ite_eq_left w]
       have hf : ∀ x, x < 4 → V16 x ∉ bits.assigned := by decide +kernel
       obtain ⟨r1, r2, r3⟩ := joins_exec (inp := inp) k11 k6 (by omega) (by omega) (fun l hl => by
@@ -342,19 +344,19 @@ theorem chunk_exec {s : St} {a : Array Int32} {p : Nat} (hN : a.size ≤ 2 ^ 32)
 
 /-! ## The program -/
 
-def outer : Stmt := .for_ 11 (c64 0) (v64 1) (c64 16256) chunk
+def outer : Stmt := .for_ 11 (c64 0) (v64 1) (c64 130048) chunk
 
 theorem outer_exec {s : St} {a : Array Int32} (hN : a.size ≤ 2 ^ 32) (hin : inp 0 = slots32 a)
     (ok : s.ok = true) (h1 : Num s 1 a.size) (H : At a 0 s) :
     (outer.exec inp s).ok = true ∧ At a a.size (outer.exec inp s) := by
-  have key := for_rule (inp := inp) (x := 11) (lo := c64 0) (step := c64 16256) (body := chunk)
-    (s := s) (fun k t => At a (if a.size < k * 16256 then a.size else k * 16256) t)
-    (.lit 0 (by omega)) h1.ev (.lit 16256 (by omega)) (by omega) (by omega) ok
+  have key := for_rule (inp := inp) (x := 11) (lo := c64 0) (step := c64 130048) (body := chunk)
+    (s := s) (fun k t => At a (if a.size < k * 130048 then a.size else k * 130048) t)
+    (.lit 0 (by omega)) h1.ev (.lit 130048 (by omega)) (by omega) (by omega) ok
     (fun k t b h => h.congr (setVar_ne t b (by simp)) (setVar_ne t b (by simp)))
     (by rw [Nat.zero_mul, ite_eq_right (by omega)]; exact H) ?_
-  · have e : (if a.size < trip 0 a.size 16256 * 16256 then a.size else trip 0 a.size 16256 * 16256) =
+  · have e : (if a.size < trip 0 a.size 130048 * 130048 then a.size else trip 0 a.size 130048 * 130048) =
         a.size := by
-      unfold trip; rw [ite_eq_right (show ¬(16256 = 0) by omega)]; split <;> omega
+      unfold trip; rw [ite_eq_right (show ¬(130048 = 0) by omega)]; split <;> omega
     rw [e] at key; exact key
   · intro k t hk P ht ar h11
     rw [Nat.zero_add] at hk h11

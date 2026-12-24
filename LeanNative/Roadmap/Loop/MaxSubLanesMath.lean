@@ -103,32 +103,72 @@ structure Ln where
   be : BitVec 32
 
 def LaneOk (f : Nat → Int) (m : Nat) (r : Ln) (M : BitVec 32) : Prop :=
-  M.toNat < 2 ^ 21 → (∀ i, i < m → -2 ^ 20 ≤ f i ∧ f i ≤ 2 ^ 20) ∧ r.su.toInt = (sm f m).su ∧
+  M.toNat < 2 ^ 18 → (∀ i, i < m → -2 ^ 17 ≤ f i ∧ f i ≤ 2 ^ 17) ∧ r.su.toInt = (sm f m).su ∧
     r.pr.toInt = (sm f m).pr ∧ r.sf.toInt = (sm f m).sf ∧ r.be.toInt = (sm f m).be
 
-def smax32 (a b : BitVec 32) : BitVec 32 := if a.slt b then b else a
+/-- The larger of `x` and 0, without a comparison. -/
+def relu32 (x : BitVec 32) : BitVec 32 := x &&& (x.sshiftRight 31 ^^^ BitVec.ofNat 32 (2 ^ 32 - 1))
 
-theorem smax32_toInt (a b : BitVec 32) : (smax32 a b).toInt = max a.toInt b.toInt := by
+theorem relu32_eq (x : BitVec 32) : relu32 x = if x.msb then 0#32 else x := by
+  have o : BitVec.ofNat 32 (2 ^ 32 - 1) = BitVec.allOnes 32 := rfl
+  have e : x.sshiftRight 31 = if x.msb then BitVec.allOnes 32 else 0#32 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    have h3 : (if 31 + i < 32 then x.getLsbD (31 + i) else x.msb) = x.msb := by
+      by_cases h : 31 + i < 32
+      · obtain rfl : i = 0 := by omega
+        rfl
+      · exact ite_eq_right h
+    have h1 : decide (32 ≤ i) = false := decide_eq_false (by omega)
+    rw [BitVec.getLsbD_sshiftRight, h1, h3]
+    cases x.msb
+    · simp
+    · simp only [ite_true, BitVec.getLsbD_allOnes, hi]; rfl
+  unfold relu32
+  rw [e, o]
+  cases x.msb
+  · show x &&& (0#32 ^^^ BitVec.allOnes 32) = x
+    rw [BitVec.zero_xor, BitVec.and_allOnes]
+  · show x &&& (BitVec.allOnes 32 ^^^ BitVec.allOnes 32) = 0#32
+    rw [BitVec.xor_self, BitVec.and_zero]
+
+theorem relu32_toInt (x : BitVec 32) : (relu32 x).toInt = max 0 x.toInt := by
+  have h := BitVec.msb_eq_toInt (x := x)
+  rw [relu32_eq, h]
+  by_cases c : x.toInt < 0
+  · rw [decide_eq_true c]; show (0 : Int) = _; omega
+  · rw [decide_eq_false c]; show x.toInt = _; omega
+
+/-- The larger of `a` and `b`, if `a - b` does not wrap around. -/
+def smax32 (a b : BitVec 32) : BitVec 32 := b + relu32 (a - b)
+
+theorem smax32_toInt {a b : BitVec 32} (h1 : -2 ^ 31 ≤ a.toInt - b.toInt) (h2 : a.toInt - b.toInt < 2 ^ 31) :
+    (smax32 a b).toInt = max a.toInt b.toInt := by
+  have e : (a - b).toInt = a.toInt - b.toInt := by
+    rw [BitVec.toInt_sub]; exact Int.bmod_eq_of_le (by omega) (by omega)
+  have ha := a.toInt_lt
+  have ha' := a.le_toInt
+  have hb := b.toInt_lt
+  have hb' := b.le_toInt
   unfold smax32
-  by_cases c : a.toInt < b.toInt
-  · rw [ite_eq_left (BitVec.slt_iff_toInt_lt.2 c)]; omega
-  · rw [ite_eq_right fun h => c (BitVec.slt_iff_toInt_lt.1 h)]; omega
+  rw [BitVec.toInt_add, relu32_toInt, e, Int.bmod_eq_of_le (by omega) (by omega)]
+  omega
 
 def Ln.step (r : Ln) (v : BitVec 32) : Ln :=
-  ⟨r.su + v, smax32 r.pr (r.su + v), smax32 0#32 (r.sf + v), smax32 r.be (smax32 0#32 (r.sf + v))⟩
+  ⟨r.su + v, smax32 r.pr (r.su + v), relu32 (r.sf + v), smax32 r.be (relu32 (r.sf + v))⟩
 
 theorem laneOk_zero (f : Nat → Int) (M : BitVec 32) : LaneOk f 0 ⟨0#32, 0#32, 0#32, 0#32⟩ M := fun _ =>
   ⟨fun i h => by omega, rfl, rfl, rfl, rfl⟩
 
-theorem or_small {x y : BitVec 32} (h : (x ||| y).toNat < 2 ^ 21) :
-    x.toNat < 2 ^ 21 ∧ y.toNat < 2 ^ 21 := by
+theorem or_small {x y : BitVec 32} (h : (x ||| y).toNat < 2 ^ 18) :
+    x.toNat < 2 ^ 18 ∧ y.toNat < 2 ^ 18 := by
   rw [BitVec.toNat_or] at h
   have h1 := Nat.left_le_or (n := x.toNat) (m := y.toNat)
   have h2 := Nat.right_le_or (n := x.toNat) (m := y.toNat)
   omega
 
-theorem small_of_bits {v : BitVec 32} (h : (v + BitVec.ofNat 32 (2 ^ 20)).toNat < 2 ^ 21) :
-    -2 ^ 20 ≤ v.toInt ∧ v.toInt ≤ 2 ^ 20 := by
+theorem small_of_bits {v : BitVec 32} (h : (v + BitVec.ofNat 32 (2 ^ 17)).toNat < 2 ^ 18) :
+    -2 ^ 17 ≤ v.toInt ∧ v.toInt ≤ 2 ^ 17 := by
   rw [BitVec.toNat_add, BitVec.toNat_ofNat] at h
   rw [BitVec.toInt_eq_toNat_cond]
   have := v.isLt
@@ -139,13 +179,13 @@ theorem add32 {x y : BitVec 32} (h1 : -2 ^ 31 ≤ x.toInt + y.toInt) (h2 : x.toI
   rw [BitVec.toInt_add]; exact Int.bmod_eq_of_le (by omega) (by omega)
 
 theorem LaneOk.step {f : Nat → Int} {m : Nat} {r : Ln} {M v : BitVec 32} (h : LaneOk f m r M)
-    (hm : m < 1016) (hv : v.toInt = f m) :
-    LaneOk f (m + 1) (r.step v) (M ||| (v + BitVec.ofNat 32 (2 ^ 20))) := by
+    (hm : m < 8128) (hv : v.toInt = f m) :
+    LaneOk f (m + 1) (r.step v) (M ||| (v + BitVec.ofNat 32 (2 ^ 17))) := by
   intro hM
   obtain ⟨m1, m2⟩ := or_small hM
   obtain ⟨h0, h1, h2, h3, h4⟩ := h m1
   have b := small_of_bits m2
-  have hb := sm_bound (B := 2 ^ 20) (by omega) m h0
+  have hb := sm_bound (B := 2 ^ 17) (by omega) m h0
   have z : (0#32).toInt = 0 := rfl
   have e1 : (r.su + v).toInt = (sm f m).su + f m := by rw [add32] <;> omega
   have e3 : (r.sf + v).toInt = (sm f m).sf + f m := by rw [add32] <;> omega
@@ -153,9 +193,12 @@ theorem LaneOk.step {f : Nat → Int} {m : Nat} {r : Ln} {M v : BitVec 32} (h : 
   · by_cases e : i = m
     · subst e; omega
     · exact h0 i (by omega)
-  · simp only [Ln.step, smax32_toInt, e1, h2, sm]
-  · simp only [Ln.step, smax32_toInt, e3, z, sm]
-  · simp only [Ln.step, smax32_toInt, e3, z, h4, sm]
+  · show (smax32 r.pr (r.su + v)).toInt = _
+    rw [smax32_toInt (by omega) (by omega), e1, h2]; rfl
+  · show (relu32 (r.sf + v)).toInt = _
+    rw [relu32_toInt, e3]; rfl
+  · show (smax32 r.be (relu32 (r.sf + v))).toInt = _
+    rw [smax32_toInt (by rw [relu32_toInt]; omega) (by rw [relu32_toInt]; omega), relu32_toInt, e3, h4]; rfl
 
 /-! ## Joining a lane to the scan -/
 
@@ -168,10 +211,10 @@ def Ln.join (r : Ln) (s z : Int64) : Int64 × Int64 :=
   (if w r.sf < t then t else w r.sf, if z < q then q else z)
 
 theorem join_eq {a : Array Int32} {p m : Nat} {r : Ln} {M : BitVec 32}
-    (h : LaneOk (fun i => el a (p + i)) m r M) (hM : M.toNat < 2 ^ 21) (hm : m ≤ 1016)
+    (h : LaneOk (fun i => el a (p + i)) m r M) (hM : M.toNat < 2 ^ 18) (hm : m ≤ 8128)
     (hp : p + m ≤ 2 ^ 32) : r.join (scan a p).1 (scan a p).2 = scan a (p + m) := by
   obtain ⟨h0, h1, h2, h3, h4⟩ := h hM
-  have hb := sm_bound (B := 2 ^ 20) (by omega) m h0
+  have hb := sm_bound (B := 2 ^ 17) (by omega) m h0
   obtain ⟨s1, s2⟩ := scan_kad a p (by omega)
   obtain ⟨t1, t2⟩ := scan_kad a (p + m) hp
   obtain ⟨j1, j2⟩ := kad_join (el a) p m

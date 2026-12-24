@@ -1,5 +1,8 @@
 import LeanNative.Roadmap.Loop.Wrap
 import LeanNative.Driver.KRules
+import LeanNative.Roadmap.Loop.DivisorK
+import LeanNative.Roadmap.Loop.MaxSubLanes
+import LeanNative.Roadmap.Loop.HistogramK
 
 /-!
 # The descriptions and the checks that the driver uses
@@ -72,5 +75,33 @@ def countDesc (name old kernel : String) (top : Nat) : Desc where
   ret := .word .i64
 
 abbrev queensDesc (name old : String) : Desc := countDesc name old (placements 1 1).name 32
+
+/-- The wrapper for a function `Array Int32 → Int64`, for at most `2 ^ 32` elements. An `Array Int32` has
+the slots of the array of the unsigned words with the same bits. -/
+def intsDesc (name old : String) (owned : Bool) : Desc where
+  name := name
+  old := old
+  kernel := MaxSub.maxlanesK.name
+  params := [.words owned]
+  guard := .cmp .ule (lenE 0) (.lit (BitVec.ofNat 64 (2 ^ 32)))
+  ret := .word .i64
+
+/-- The wrapper for a function `UInt64 → UInt64` whose kernel is right for all words. -/
+def sumDesc (name old : String) : Desc where
+  name := name
+  old := old
+  kernel := Divisor.divisorK.name
+  params := [.word .i64 .i64]
+  guard := .lit 1#1
+  ret := .word .i64
+
+/-- The wrapper for a function `ByteArray → Array UInt32` with 256 results. -/
+def histDesc (name old : String) (owned : Bool) : Desc where
+  name := name
+  old := old
+  kernel := Hist.hist.name
+  params := [.bytes owned]
+  guard := .lit 1#1
+  ret := .words (.lit 2048#64)
 
 end LeanNative.Loop
