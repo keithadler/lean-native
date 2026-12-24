@@ -322,8 +322,8 @@ theorem Done.of_same {A : Allocator} {m m1 m' : ByteMem} {O O' : List Slot} {t :
     fun x hx => (h.new x hx).imp id fun h1 h2 => h1 ((hs.live x).mpr h2), fun x hx => h.same x ((hs.live x).mpr hx), h.room,
     fun k hk => ⟨(h.hdr k (by rw [hs.allocs]; exact hk)).1, fun a h1 h2 h3 => ((h.hdr k (by rw [hs.allocs]; exact hk)).2 a h1 h2 h3).trans (hs.bytes a)⟩, h.size⟩
 
-structure Front.Linked (d : Front) (M : LLVMModule) : Prop where
-  walk : d.walk.Linked M
+/-- The three functions of the one-pass walk are in the module. -/
+structure Front.Links (d : Front) (M : LLVMModule) : Prop where
   top : fnOf M d.top = some d.topFn
   try_ : fnOf M d.try_ = some (d.walk.tryFn d.try_)
   undo : fnOf M d.undo = some (d.back.tryFn d.undo)
@@ -331,41 +331,37 @@ structure Front.Linked (d : Front) (M : LLVMModule) : Prop where
   tryName : reserved.contains d.try_ = false
   undoName : reserved.contains d.undo = false
 
+structure Front.Linked (d : Front) (M : LLVMModule) : Prop extends d.Links M where
+  walk : d.walk.Linked M
+
 theorem Front.placed_links {d : Front} (h : d.placed M = true) : d.Linked M := by
   simp only [Front.placed, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h
   obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5, h6, h7⟩ := h
-  exact ⟨Walk.placed_links h1, h2, h3, h4, h5, h6, h7⟩
+  exact ⟨⟨h2, h3, h4, h5, h6, h7⟩, Walk.placed_links h1⟩
 
-/-- **The emitted functions with one walk**, called with one reference to any tree, whose objects may be shared.
-* If no count in the tree is negative: as `walk_ok`.
-* Else the call of `top` is the call of `old` with the same argument, in the same state but for the memory `m`, which has
-  the same blocks with the same bytes: some leaves may have been written and then written back. -/
-theorem once_ok {A : Allocator} (mk : Makes A mkBytes 1 248 1) {d : Front} (hL : d.Linked M) (hi : ∀ v, evalL d.inv (evalL d.walk.data v) = v)
-    {t : Tree} {R : Nat} (st : ExecState)
-    (hh : Heap st.mem L (p :: H)) (hd : Den false L t p) (room : A.Room (R + 56 * size t) st.mem) :
-    (Den true L t p → ∃ r m' L', (∀ dst, Calls M A.oracle st (some dst) ptrTy d.top [.ptr p] (bindReg { st with mem := m' } dst (.ptr r))) ∧
-      Done A st.mem L H p (t.map d.walk.g) R m' L' r) ∧
-    (¬ Den true L t p → ∃ m, Same st.mem m ∧ LeadsWith M A.oracle st d.top [.ptr p] m d.walk.old [.ptr p]) := by
+/-- One call of `top`, without anything about the walk for any owners or about the runtime: either it returns the new tree, or it is
+the call of `d.walk.top` with the same argument, in the same state but for a memory `m` with the same blocks and bytes. -/
+theorem once_core {A : Allocator} {d : Front} (hL : d.Links M) (hi : ∀ v, evalL d.inv (evalL d.walk.data v) = v)
+    {t : Tree} {R : Nat} (st : ExecState) (hh : Heap st.mem L (p :: H)) (hd : Den false L t p) (room : A.Room R st.mem) :
+    (Den true L t p ∧ ∃ r m' L', (∀ dst, Calls M A.oracle st (some dst) ptrTy d.top [.ptr p] (bindReg { st with mem := m' } dst (.ptr r))) ∧
+      Done A st.mem L H p (t.map d.walk.g) R m' L' r) ∨
+    ∃ m, Same st.mem m ∧ Heap m L (p :: H) ∧ LeadsWith M A.oracle st d.top [.ptr p] m d.walk.top [.ptr p] := by
   have a0 : evalOperand (start st p) (reg 0) = .ptr p := eval_reg_bind _ _ _
-  -- the other walk
+  -- the other function
   have slow : ∀ {n s'}, Arrives M A.oracle d.topFn n (start st p) Front.topEntry s' d.topSlow → Heap s'.mem L (p :: H) → Same st.mem s'.mem →
       s'.globals = st.globals → evalOperand s' (reg 0) = .ptr p →
-      (Den true L t p → ∃ r m' L', (∀ dst, Calls M A.oracle st (some dst) ptrTy d.top [.ptr p] (bindReg { st with mem := m' } dst (.ptr r))) ∧
-      Done A st.mem L H p (t.map d.walk.g) R m' L' r) ∧
-    (¬ Den true L t p → ∃ m, Same st.mem m ∧ LeadsWith M A.oracle st d.top [.ptr p] m d.walk.old [.ptr p]) := fun {n s'} h1 h2 h3 h4 h5 => by
-    have ld := Arrives.leadsWith (s := start st p) (vs := [.ptr p]) hL.topName hL.top rfl rfl rfl h1 h4 (congrArg (fun x => [x]) h5)
-    have wk := walk_ok mk hL.walk (R := R) { st with mem := s'.mem } h2 hd (A.room_cells room h3.allocs h3.next)
-    refine ⟨fun h => ?_, fun h => ⟨s'.mem, h3, ld.then (wk.2 h)⟩⟩
-    obtain ⟨r, m', L', c, dn⟩ := wk.1 h
-    exact ⟨r, m', L', fun dst => ld.calls (c dst), dn.of_same h3⟩
+    (Den true L t p ∧ ∃ r m' L', (∀ dst, Calls M A.oracle st (some dst) ptrTy d.top [.ptr p] (bindReg { st with mem := m' } dst (.ptr r))) ∧
+      Done A st.mem L H p (t.map d.walk.g) R m' L' r) ∨
+    ∃ m, Same st.mem m ∧ Heap m L (p :: H) ∧ LeadsWith M A.oracle st d.top [.ptr p] m d.walk.top [.ptr p] := fun {n s'} h1 h2 h3 h4 h5 =>
+    .inr ⟨s'.mem, h3, h2, Arrives.leadsWith (s := start st p) (vs := [.ptr p]) hL.topName hL.top rfl rfl rfl h1 h4 (congrArg (fun x => [x]) h5)⟩
   -- a result
   have fin : ∀ {m' L'}, Den true L t p → Ends M A.oracle d.topFn (start st p) Front.topEntry (.returned (some (.ptr p)) m') →
       Done A st.mem L H p (t.map d.walk.g) R m' L' p →
-      (Den true L t p → ∃ r m' L', (∀ dst, Calls M A.oracle st (some dst) ptrTy d.top [.ptr p] (bindReg { st with mem := m' } dst (.ptr r))) ∧
-        Done A st.mem L H p (t.map d.walk.g) R m' L' r) ∧
-      (¬ Den true L t p → ∃ m, Same st.mem m ∧ LeadsWith M A.oracle st d.top [.ptr p] m d.walk.old [.ptr p]) := fun {m' L'} h1 h2 h3 =>
-    ⟨fun _ => ⟨p, m', L', fun dst => Calls.fn (st := st) (dst := some dst) (ty := ptrTy) (args := [.ptr p]) (fn := d.topFn) (entry := Front.topEntry)
-      (s := start st p) (rv := some (.ptr p)) (m := m') hL.topName hL.top rfl rfl rfl h2, h3⟩, fun h => absurd h1 h⟩
+    (Den true L t p ∧ ∃ r m' L', (∀ dst, Calls M A.oracle st (some dst) ptrTy d.top [.ptr p] (bindReg { st with mem := m' } dst (.ptr r))) ∧
+      Done A st.mem L H p (t.map d.walk.g) R m' L' r) ∨
+    ∃ m, Same st.mem m ∧ Heap m L (p :: H) ∧ LeadsWith M A.oracle st d.top [.ptr p] m d.walk.top [.ptr p] := fun {m' L'} h1 h2 h3 =>
+    .inl ⟨h1, p, m', L', fun dst => Calls.fn (st := st) (dst := some dst) (ty := ptrTy) (args := [.ptr p]) (fn := d.topFn) (entry := Front.topEntry)
+      (s := start st p) (rv := some (.ptr p)) (m := m') hL.topName hL.top rfl rfl rfl h2, h3⟩
   obtain ⟨_, _, c, o, o1, o2, o3⟩ := hd.look hh
   obtain ⟨s1, f1, b1⟩ := oneTest_ok (n := 1) (s := start st p) (j := 0) hh.wf a0 o o1
   let t1 : ExecState := { s1 with prevBlock := some "entry" }
@@ -383,7 +379,7 @@ theorem once_ok {A : Allocator} (mk : Makes A mkBytes 1 248 1) {d : Front} (hL :
     | leaf v =>
       have hd := hd.leaf_pos hp
       obtain ⟨s3, L', e3, fr, dn⟩ := leafKid_ok (w := d.walk) (M := M) (A := A) (R := R) (n := 6) (s := t2) (m2 ▸ hh) hd o3
-        (by rw [m2]; exact A.room_mono room (by omega)) a2
+        (by rw [m2]; exact room) a2
       rw [m2] at dn
       exact fin hd (ends_of r1 (Ends.cond (b' := d.topLeaf) rfl (.of_all f2.run) b2 rfl rfl
         (Ends.ret rfl e3 fun _ _ => congrArg (fun x => CalleeRes.returned (some x) s3.mem) (frame_reg fr (by omega) a2)))) dn
@@ -414,7 +410,7 @@ theorem once_ok {A : Allocator} (mk : Makes A mkBytes 1 248 1) {d : Front} (hL :
         refine fin (L' := mark d.walk.g ps L) d1 (ends_of r2 (Ends.cond (b' := Front.topDone) rfl e3 b3 rfl rfl
           (Ends.ret (st' := { s3 with prevBlock := some "node" }) rfl (.nil _) fun _ _ => congrArg (fun x => CalleeRes.returned (some x) m3) a3))) ?_
         exact ⟨h3, d2, kp, on3.touch hh sees.leaves, fun x hx => by rw [keys_mark]; exact hx, fun x hx => by rw [keys_mark] at hx; exact .inl hx,
-          fun x _ _ => refs_mark .., A.room_cells (A.room_mono room (by omega)) on3.allocs on3.next,
+          fun x _ _ => refs_mark .., A.room_cells room on3.allocs on3.next,
           on3.hdr hh sees.leaves, fun x hx => by rw [keys_mark] at hx; exact .inl hx⟩
       | false =>
         let t3 : ExecState := { s3 with prevBlock := some "node" }
@@ -434,6 +430,23 @@ theorem once_ok {A : Allocator} (mk : Makes A mkBytes 1 248 1) {d : Front} (hL :
         exact slow (s' := { s4 with prevBlock := some "undo" }) (r3.trans (Arrives.br (b' := d.topSlow) e4 rfl)) h4 (on.same hh h4 sees.leaves)
           (f2.globals.trans f1.globals) (past (t := { t3 with mem := m4 }) a3 (by omega))
   · exact slow (s' := t1) (Arrives.cond (b' := d.topSlow) (.of_all f1.run) (not_one h1 b1) rfl) (m1 ▸ hh) (m1 ▸ .refl _) f1.globals a1
+
+/-- **The emitted functions with one walk**, called with one reference to any tree, whose objects may be shared.
+* If no count in the tree is negative: as `walk_ok`.
+* Else the call of `top` is the call of `old` with the same argument, in the same state but for the memory `m`, which has
+  the same blocks with the same bytes: some leaves may have been written and then written back. -/
+theorem once_ok {A : Allocator} (mk : Makes A mkBytes 1 248 1) {d : Front} (hL : d.Linked M) (hi : ∀ v, evalL d.inv (evalL d.walk.data v) = v)
+    {t : Tree} {R : Nat} (st : ExecState)
+    (hh : Heap st.mem L (p :: H)) (hd : Den false L t p) (room : A.Room (R + 56 * size t) st.mem) :
+    (Den true L t p → ∃ r m' L', (∀ dst, Calls M A.oracle st (some dst) ptrTy d.top [.ptr p] (bindReg { st with mem := m' } dst (.ptr r))) ∧
+      Done A st.mem L H p (t.map d.walk.g) R m' L' r) ∧
+    (¬ Den true L t p → ∃ m, Same st.mem m ∧ LeadsWith M A.oracle st d.top [.ptr p] m d.walk.old [.ptr p]) := by
+  rcases once_core (R := R) hL.toLinks hi st hh hd (A.room_mono room (by omega)) with ⟨h, r⟩ | ⟨m, h3, h2, ld⟩
+  · exact ⟨fun _ => r, fun h' => absurd h h'⟩
+  · have wk := walk_ok mk hL.walk (R := R) { st with mem := m } h2 hd (A.room_cells room h3.allocs h3.next)
+    refine ⟨fun h => ?_, fun h => ⟨m, h3, ld.then (wk.2 h)⟩⟩
+    obtain ⟨r, m', L', c, dn⟩ := wk.1 h
+    exact ⟨r, m', L', fun dst => ld.calls (c dst), dn.of_same h3⟩
 
 /-! ## A user's function -/
 
@@ -463,5 +476,35 @@ def ComputesTreesOnce {U : Type} (tree : U → Tree) (f : U → U) (top : Global
 theorem user_trees_once {U : Type} (tree : U → Tree) (f : U → U) (top : GlobalSym) (data inv : List (Exp .i32)) (h : Is tree f ⟨0, data⟩)
     (hi : invert data = some inv) : ComputesTreesOnce tree f top data inv := fun try_ undo slow check own copy share old =>
   user_tree_once tree f ⟨top, try_, undo, ⟨slow, check, own, copy, share, old, data⟩, inv⟩ h hi
+
+/-! ## Without the copying walk -/
+
+/-- One walk with a way back, and for every tree with a shared object the function that Lean compiled: `d.walk.top` is its name.
+**Nothing is assumed about the runtime.** The call of `top`
+* returns the tree `f x`, with everything that `Done` says; or
+* is the call of the compiled function with the same argument, in the same state but for a memory `m` with the same blocks and bytes. -/
+def ComputesTreeAlone {U : Type} (tree : U → Tree) (f : U → U) (d : Front) : Prop :=
+  ∀ (M : LLVMModule) (A : Allocator), d.placedAlone M = true →
+    ∀ (st : ExecState) (L : List Slot) (H : List Ptr) (R : Nat) (x : U) (p : Ptr),
+      Heap st.mem L (p :: H) → Den false L (tree x) p → A.Room R st.mem →
+      (∃ r m' L', (∀ dst, Calls M A.oracle st (some dst) ptrTy d.top [.ptr p] (bindReg { st with mem := m' } dst (.ptr r))) ∧
+        Done A st.mem L H p (tree (f x)) R m' L' r) ∨
+      ∃ m, Same st.mem m ∧ LeadsWith M A.oracle st d.top [.ptr p] m d.walk.top [.ptr p]
+
+theorem user_tree_alone {U : Type} (tree : U → Tree) (f : U → U) (d : Front) (h : Is tree f ⟨0, d.walk.data⟩) (hi : invert d.walk.data = some d.inv) :
+    ComputesTreeAlone tree f d := by
+  intro M A hp st L H R x p hh hd room
+  rw [show tree (f x) = (tree x).map d.walk.g from (h x).trans (pass_none _ _)]
+  simp only [Front.placedAlone, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hp
+  obtain ⟨⟨⟨h2, h3⟩, h4⟩, h5, h6, h7⟩ := hp
+  exact (once_core ⟨h2, h3, h4, h5, h6, h7⟩ (invert_ok hi) st hh hd room).imp And.right fun ⟨m, h1, _, h2⟩ => ⟨m, h1, h2⟩
+
+/-- `ComputesTreeAlone` for the name `top` and any names of the other functions; `old` is the function that Lean compiled. -/
+def ComputesTreesAlone {U : Type} (tree : U → Tree) (f : U → U) (top : GlobalSym) (data inv : List (Exp .i32)) : Prop :=
+  ∀ try_ undo old, ComputesTreeAlone tree f (.alone top try_ undo old data inv)
+
+theorem user_trees_alone {U : Type} (tree : U → Tree) (f : U → U) (top : GlobalSym) (data inv : List (Exp .i32)) (h : Is tree f ⟨0, data⟩)
+    (hi : invert data = some inv) : ComputesTreesAlone tree f top data inv := fun try_ undo old =>
+  user_tree_alone tree f (.alone top try_ undo old data inv) h hi
 
 end LeanNative.Loop.Tree.Two.Checked

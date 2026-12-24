@@ -1,6 +1,7 @@
 """check.py [-j N] [file...]: build each program with stock Lean and with lean-native (LEAN_NATIVE_E2=1), compare the
 complete outputs, and compare the messages with the name of the file (walk_*: `run` is a walk, keep_*: `run` stays;
 once: the walk checks and rewrites in one pass, because the function on the data has an inverse).
+With LEAN_NATIVE_TREE_COPY=0 a walk_* program whose data have no inverse keeps its function: compare `outputs_equal` only.
 Environment: TC = directory of the Lean toolchain."""
 import os,subprocess as sp,sys,pathlib,tempfile,concurrent.futures as cf
 here=pathlib.Path(__file__).resolve().parent; ln=here.parent.parent; tc=os.environ["TC"]
@@ -20,7 +21,7 @@ def one(f):
         msgs=[m for m in b.stderr.split("\n") if m.startswith(("[E8]","[K1]"))]
         once=any(m.startswith("[K1] run: one tree walk ") for m in msgs); walk=(once or any(m.startswith("[K1] run: tree walk ") for m in msgs)) and not any("left out" in m for m in msgs)
         # `walk` needs the code of the walk in the finished program: a function that is never called is dropped by the linker
-        nm=sp.run(["nm",t+"/b"],capture_output=True,text=True).stdout; code=" tree_walk_" in nm and (" tree_try_" in nm)==once
+        nm=sp.run(["nm",t+"/b"],capture_output=True,text=True).stdout; alone=any(m.startswith("[K1] run: one tree walk ") and "else the original," in m for m in msgs); code=(" tree_walk_" in nm)!=alone and (" tree_try_" in nm)==once
         same=x.stdout==y.stdout and x.stdout!="" and x.returncode==y.returncode==0 and x.stderr==y.stderr=="" and "PANIC" not in b.stderr
         ok=same and (walk and code if f.name.startswith("walk_") else not walk)
         return ok,f"walk={walk} once={once} code={code} outputs_equal={same} lines={x.stdout.count(chr(10))}"+"".join("\n        "+m[:260] for m in msgs)

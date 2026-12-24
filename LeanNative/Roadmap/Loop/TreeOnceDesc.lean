@@ -131,6 +131,26 @@ def placed (M : LLVMModule) : Bool :=
   d.walk.placed M && fnOf M d.top == some d.topFn && fnOf M d.try_ == some (d.walk.tryFn d.try_) &&
   fnOf M d.undo == some (d.back.tryFn d.undo) && [d.top, d.try_, d.undo].all fun g => !reserved.contains g
 
+/-! ### Without the copying walk
+
+`top` calls the function that Lean compiled for every tree that has a shared object: no allocation in the new code. -/
+
+def alone (top try_ undo old : GlobalSym) (data inv : List (Exp .i32)) : Front :=
+  ⟨top, try_, undo, ⟨old, old, old, old, old, old, data⟩, inv⟩
+
+def fnsAlone : List LLVMFn := [d.walk.tryFn d.try_, d.back.tryFn d.undo, d.topFn]
+
+def namesAlone : List GlobalSym := [d.top, d.try_, d.undo]
+
+def freshAlone (M : LLVMModule) : Bool :=
+  (d.walk.old :: d.namesAlone).Nodup && !(d.walk.old :: d.namesAlone).any wrapTaken.contains &&
+  M.fns.all fun f => !d.namesAlone.contains f.name
+
+/-- What `ComputesTreeAlone` asks of the module that is printed. -/
+def placedAlone (M : LLVMModule) : Bool :=
+  fnOf M d.top == some d.topFn && fnOf M d.try_ == some (d.walk.tryFn d.try_) &&
+  fnOf M d.undo == some (d.back.tryFn d.undo) && [d.top, d.try_, d.undo].all fun g => !reserved.contains g
+
 end Front
 
 end LeanNative.Loop.Tree.Two.Checked
