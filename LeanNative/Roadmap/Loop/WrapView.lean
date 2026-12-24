@@ -194,7 +194,7 @@ theorem view_fallback {v : View} {M : LLVMModule} (hL : v.Linked M) (O : Oracle)
     · rw [hg]
       show execBlockBy _ _ _ _ v.fallback = _
       simp only [execBlockBy, View.fallback, evalPhis, commitPhis, List.map_nil, List.foldl_nil, execInstrsBy,
-        stepInstrBy, hargs, show (ptrTy == pclTy) = false from rfl, Bool.and_false, Bool.false_and,
+        stepInstrBy, hargs, show (ptrTy == pclTy) = false from rfl, show (ptrTy == cmpTy) = false from rfl, Bool.and_false, Bool.false_and,
         Bool.false_eq_true, ite_false, RC, this]
       cases o with
       | returned rv => exact absurd rfl (h1 rv)
@@ -210,7 +210,7 @@ theorem view_fallback {v : View} {M : LLVMModule} (hL : v.Linked M) (O : Oracle)
     rw [hg]
     show execBlockBy _ _ _ _ v.fallback = _
     simp only [execBlockBy, View.fallback, evalPhis, commitPhis, List.map_nil, List.foldl_nil, execInstrsBy,
-      stepInstrBy, hargs, show (ptrTy == pclTy) = false from rfl, Bool.and_false, Bool.false_and,
+      stepInstrBy, hargs, show (ptrTy == pclTy) = false from rfl, show (ptrTy == cmpTy) = false from rfl, Bool.and_false, Bool.false_and,
       Bool.false_eq_true, ite_false, RC, this]
     have e : ∀ (t : ExecState), evalOperand t (.reg "old") = r →
         evalTypedOperand t ptrTy (.reg "old") = r := fun t h => h

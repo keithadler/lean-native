@@ -54,6 +54,8 @@ inductive VExp : Nat → IntWidth → Type where
   /-- Four independent 64×64 carry-less products. Select the same half of
       each 128-bit pair in both operands; return low then high words. -/
   | clmul (high : Bool) (a b : VExp 8 .i64) : VExp 8 .i64
+  /-- The words of `v` whose mask bit is set, in order from lane 0 on; the other lanes are 0. -/
+  | compress (m : VExp 16 .i1) (v : VExp 16 .i32) : VExp 16 .i32
   deriving Repr
 
 /-- A buffer that can be read: a borrowed input (by parameter position) or a private buffer.
@@ -284,6 +286,7 @@ def maskAt (mask : List Nat) (m i : Nat) : Nat := mask.getD i 0 % (2 * m)
 
 def VExp.eval (env : Env) : {n : Nat} → {w : IntWidth} → VExp n w → Vector (BitVec w.bits) n
   | _, _, .clmul high a b => Backend.LLVMAst.products high (a.eval env) (b.eval env)
+  | _, _, .compress m v => Backend.LLVMAst.compress (m.eval env) (v.eval env)
   | n, _, .splat e => Vector.replicate n (e.eval env)
   | n, w, .var i => env.get (.vec n w, i)
   | _, _, .bin op a b => Vector.zipWith op.eval (a.eval env) (b.eval env)
@@ -435,6 +438,7 @@ def laneCount (n : Nat) : Bool := n != 0 && decide (n < 2 ^ 32)
 /-- No vector without lanes, and shuffle masks in range. -/
 def VExp.check : {n : Nat} → {w : IntWidth} → VExp n w → Bool
   | _, _, .clmul _ a b => a.check && b.check
+  | _, _, .compress a b => a.check && b.check
   | n, _, .splat _ | n, _, .var _ => laneCount n
   | _, _, .bin _ a b => a.check && b.check
   | _, _, .sel _ a b t e => a.check && b.check && t.check && e.check

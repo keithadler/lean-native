@@ -207,6 +207,7 @@ theorem wrap_fallback {d : Desc} {M : LLVMModule} (hL : d.Linked M) (O : Oracle)
       (fun a => evalTypedOperand { s' with prevBlock := some "entry" } a.1 a.2) = vs :=
     sameArgs_eval ha hE.regs
   have ht : (d.ret.ll == pclTy) = false := by rcases d.ret with w | _ | _ <;> rfl
+  have hu : (d.ret.ll == cmpTy) = false := by rcases d.ret with w | _ | _ <;> rfl
   rcases call_shape M O (f + 1) d.ret.ll d.ret.ll_ne_void d.old vs st.mem st.globals with
     ⟨o, h1, h2⟩ | ⟨v, m', h2⟩
   · have := h2 { s' with prevBlock := some "entry" } "old" hE.mem hE.globals
@@ -216,7 +217,7 @@ theorem wrap_fallback {d : Desc} {M : LLVMModule} (hL : d.Linked M) (O : Oracle)
     · rw [hg]
       show execBlockBy _ _ _ _ d.fallback = _
       simp only [execBlockBy, Desc.fallback, evalPhis, commitPhis, List.map_nil, List.foldl_nil, execInstrsBy,
-        stepInstrBy, hargs, ht, Bool.and_false, Bool.false_and, Bool.false_eq_true, ite_false, RC, this]
+        stepInstrBy, hargs, ht, hu, Bool.and_false, Bool.false_and, Bool.false_eq_true, ite_false, RC, this]
       cases o with
       | returned rv => exact absurd rfl (h1 rv)
       | ub => rfl
@@ -231,7 +232,7 @@ theorem wrap_fallback {d : Desc} {M : LLVMModule} (hL : d.Linked M) (O : Oracle)
     rw [hg]
     show execBlockBy _ _ _ _ d.fallback = _
     simp only [execBlockBy, Desc.fallback, evalPhis, commitPhis, List.map_nil, List.foldl_nil, execInstrsBy,
-      stepInstrBy, hargs, ht, Bool.and_false, Bool.false_and, Bool.false_eq_true, ite_false, RC, this]
+      stepInstrBy, hargs, ht, hu, Bool.and_false, Bool.false_and, Bool.false_eq_true, ite_false, RC, this]
     have e : ∀ (t : ExecState), evalOperand t (.reg "old") = v →
         evalTypedOperand t d.ret.ll (.reg "old") = v := fun t h => by
       rcases d.ret with w | _ | _

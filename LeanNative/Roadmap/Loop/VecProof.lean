@@ -320,7 +320,7 @@ theorem laneCount_ok {k : Nat} (h : laneCount k = true) : k ≠ 0 ∧ k < 2 ^ 32
 theorem VExp.shape {w : IntWidth} (e : VExp nl w) (h : e.check = true) : nl ≠ 0 ∧ nl < 2 ^ 32 := by
   induction e with
   | splat | var => exact laneCount_ok h
-  | clmul => decide
+  | clmul | compress => decide
   | bin op a b iha ihb => exact iha (Bool.and_eq_true_iff.mp h).1
   | sel op a b t e iha ihb iht ihe =>
     simp only [VExp.check, Bool.and_eq_true] at h; exact iht h.1.2
@@ -351,6 +351,39 @@ theorem step_pcl (rc : RunCall) {a b : Operand} {x y : Vector (BitVec IntWidth.i
   simp only [stepInstrBy,List.map_cons,List.map_nil,h1,h2]
   have eq (z : BitVec IntWidth.i8.bits) : evalTypedOperand st (.int .i8) (.constInt .i8 z) = .bits .i8 z := rfl
   rw [eq]; cases high <;> simp only [evalPcl,decode_vv] <;> rfl
+
+theorem laneWord_bits (w : IntWidth) (x : BitVec w.bits) : laneWord w (.bits w x) = some x := by
+  simp [laneWord]
+
+theorem decode16_vv {w : IntWidth} (a : Vector (BitVec w.bits) 16) :
+    decode16 w (vv w a.toList) = some a := by
+  have aux (l : List (BitVec w.bits)) : (l.map (LLVMVal.bits w)).mapM (laneWord w) = some l := by
+    induction l with
+    | nil => rfl
+    | cons x l ih => simp [List.mapM_cons, ih, laneWord_bits]
+  simp only [decode16, vv, toList_ofList, aux, Option.bind_eq_bind, Option.bind_some,
+    Vector.length_toList, ↓reduceDIte]
+  rfl
+
+theorem step_cmp (rc : RunCall) {a b : Operand} {x : Vector (BitVec IntWidth.i1.bits) 16}
+    {y : Vector (BitVec IntWidth.i32.bits) 16}
+    (oa : OpT n (.vec 16 .i1) a) (ob : OpT n (.vec 16 .i32) b)
+    (ha : evalOperand st a = vv .i1 x.toList) (hb : evalOperand st b = vv .i32 y.toList) :
+    stepInstrBy rc st (.call (some (rn n)) cmpTy cmpName
+      [(cmpTy, b), (cmpMaskTy, a), (cmpTy, constLanes .i32 0 16)]) =
+      .inr (bindReg st (rn n) (vv .i32 (compress x y).toList)) := by
+  have h1 : evalTypedOperand st cmpMaskTy a = vv .i1 x.toList := (oa.typed st).trans ha
+  have h2 : evalTypedOperand st cmpTy b = vv .i32 y.toList := (ob.typed st).trans hb
+  have h3 : evalTypedOperand st cmpTy (constLanes .i32 0 16) =
+      vv .i32 (Vector.replicate 16 (0 : BitVec IntWidth.i32.bits)).toList :=
+    ((OpT.lanes (n := n) .i32 0 16).typed st).trans
+      ((eval_const_lanes st .i32 0 16).trans (by rw [Vector.toList_replicate]))
+  have e : evalCmp [vv .i32 y.toList, vv .i1 x.toList,
+      vv .i32 (Vector.replicate 16 (0 : BitVec IntWidth.i32.bits)).toList] =
+      some (vv .i32 (compress x y).toList) := by
+    simp only [evalCmp, decode16_vv]; rfl
+  simp only [stepInstrBy, List.map_cons, List.map_nil, h1, h2, h3, e]
+  rfl
 
 theorem lowerV_ok {w : IntWidth} (e : VExp nl w) (hc : e.check = true) {vm : VMap} {env : Env}
     {n : Nat} {st : ExecState} (hb : VBound n vm) (hv : VRel vm env st) :
@@ -393,6 +426,19 @@ theorem lowerV_ok {w : IntWidth} (e : VExp nl w) (hc : e.check = true) {vm : VMa
     refine ⟨⟨bindReg s2 (rn (lowerV vm b (lowerV vm a n).n).n) _, fun rc => ?_,eval_reg_bind _ _ _,
       .bind _ _ (Nat.le_refl _),rfl⟩,Nat.le_succ _,.reg _ (Nat.lt_succ_self _)⟩
     simp only [execInstrsBy,hs];rfl
+  | compress a b iha ihb =>
+    obtain ⟨c1, c2⟩ := Bool.and_eq_true_iff.mp hc
+    have ha := iha c1 hb hv
+    have oa := (lowerV_static a hb).2
+    refine ha.append (d := ⟨_, _, _⟩) (fun s1 f1 e1 => ?_) rfl rfl rfl
+    have hb1 := hb.mono ha.le
+    have hb' := ihb c2 hb1 (hv.frame hb f1)
+    refine hb'.append (d := ⟨_, _, _⟩) (fun s2 f2 e2 => ?_) rfl rfl rfl
+    have hs := fun rc => step_cmp rc (x := a.eval env) (y := b.eval env) (oa.mono hb'.le)
+      (lowerV_static b hb1).2 ((oa.eval f2).trans e1) e2
+    refine ⟨⟨bindReg s2 (rn (lowerV vm b (lowerV vm a n).n).n) _, fun rc => ?_, eval_reg_bind _ _ _,
+      .bind _ _ (Nat.le_refl _), rfl⟩, Nat.le_succ _, .reg _ (Nat.lt_succ_self _)⟩
+    simp only [execInstrsBy, hs]; rfl
   | @bin nl w op a b iha ihb =>
     have hn := (VExp.shape _ hc).2
     obtain ⟨c1, c2⟩ := Bool.and_eq_true_iff.mp hc

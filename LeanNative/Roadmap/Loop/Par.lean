@@ -174,7 +174,7 @@ def VExp.within (D : List Var) : {n : Nat} → {w : IntWidth} → VExp n w → B
   | n, w, .var i => D.contains (.vec n w, i)
   | _, _, .bin _ a b => a.within D && b.within D
   | _, _, .sel _ a b t e => a.within D && b.within D && t.within D && e.within D
-  | _, _, .shuffle _ a b | _, _, .clmul _ a b => a.within D && b.within D
+  | _, _, .shuffle _ a b | _, _, .clmul _ a b | _, _, .compress a b => a.within D && b.within D
 
 /-- An upper bound of an expression, from bounds `U` of some `i64` variables. -/
 def Exp.ub (U : List (Nat × Nat)) : {w : IntWidth} → Exp w → Nat
