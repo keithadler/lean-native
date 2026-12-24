@@ -1,7 +1,7 @@
 import LeanNative.Roadmap.Loop.ParWorker
 
 /-!
-# Start all chunks, then finish them all
+# Start all chunks but the first, then finish them all
 
 `Plan` says what the parent has prepared: one job for each chunk, apart from each other and from the
 cells. `phases` runs the starts and the finishes, for every pattern of refused threads.
@@ -193,7 +193,7 @@ theorem id_keep (h : Plan M gl P W c J m) {m1 m2 : ByteMem} {X : Nat → Prop} (
 theorem spawn_step (T : Threads A M gl (startName P.name) e) (he : gl.lookup (startName P.name) = some e)
     (hF : Threaded M P.name) (h : Plan M gl P W c J m) {ctl : Operand} (hop : Op n ctl)
     (hctl : evalOperand st0 ctl = .ptr (BitVec.ofNat 64 c)) {S : Nat → Option (BitVec 64)}
-    {s : Nat → BitVec 32} {j : Nat} {st : ExecState} (hj : j < W)
+    {s : Nat → BitVec 32} {j : Nat} {st : ExecState} (hj : j < W) (h0 : j ≠ 0)
     (hI : Spawned T W c n J m st0 S s j st) :
     ∃ st' S' s', Steps M A.oracle st (P.spawnCode ctl W n j) st' ∧
       Spawned T W c n J m st0 S' s' (j + 1) st' := by
@@ -225,6 +225,8 @@ theorem spawn_step (T : Threads A M gl (startName P.name) e) (he : gl.lookup (st
     (eval_reg_bind_ne s1 _ (by omega)).trans (eval_reg_bind _ _ _)
   have r2 : evalOperand s2 (reg (n + 3 * j + 1)) = .ptr (J j).arg := eval_reg_bind _ _ _
   have run : Steps M A.oracle st (P.spawnCode ctl W n j) s3 := by
+    unfold spawnCode
+    rw [ite_eq_right h0]
     refine Steps.cons (t := s1) (fun rc => gep_k64 rc st _ hc0 (by unfold cellAt; omega) (by omega))
       (Steps.cons (t := s2) (fun rc => ?_) (Steps.call ?_ (h4 s2 _ rfl hI.gl)))
     · have := gep_k64 rc s1 (n + 3 * j + 1) (o := P.argsAt W j) ((hop.eval (f1.mono (by omega))).trans hc0)
@@ -272,6 +274,37 @@ theorem spawn_step (T : Threads A M gl (startName P.name) e) (he : gl.lookup (st
       · exact h.cells j hj a (by omega) (by omega) (.inr hx)
       · obtain ⟨i, g3, g4⟩ := hL y hy
         exact h.cells i (by omega) a (by omega) (by omega) (.inr (g4 ▸ hx))
+
+/-- Chunk 0 is left to the parent; no thread runs yet. -/
+theorem own_step (T : Threads A M gl (startName P.name) e) (h : Plan M gl P W c J m) {ctl : Operand}
+    (hop : Op n ctl) (hctl : evalOperand st0 ctl = .ptr (BitVec.ofNat 64 c)) {S : Nat → Option (BitVec 64)}
+    {s : Nat → BitVec 32} {st : ExecState} (hj : 0 < W) (hI : Spawned T W c n J m st0 S s 0 st) :
+    ∃ st' S' s', Steps M A.oracle st (P.spawnCode ctl W n 0) st' ∧
+      Spawned T W c n J m st0 S' s' 1 st' := by
+  have h64 := h.lt
+  have hc := ctl_cells P hj
+  have hsm := h.small
+  let s1 := bindReg st (rn (n + 3 * 0)) (.ptr (BitVec.ofNat 64 (c + 24 * 0)))
+  let s2 := bindReg s1 (rn (n + 3 * 0 + 1)) (.ptr (J 0).arg)
+  let s3 := bindReg s2 (rn (n + 3 * 0 + 2)) (.bits .i32 1#32)
+  have hc0 : evalOperand st ctl = .ptr (BitVec.ofNat 64 c) := (hop.eval hI.frame).trans hctl
+  have f1 : Frame n st s1 := .bind _ _ (Nat.le_refl _)
+  have f2 : Frame n st s2 := f1.trans (m := n + 1) (.bind s1 _ (Nat.le_refl _)) (by omega)
+  have f3 : Frame n st s3 := f2.trans (m := n + 2) (.bind s2 _ (Nat.le_refl _)) (by omega)
+  have run : Steps M A.oracle st (P.spawnCode ctl W n 0) s3 := by
+    unfold spawnCode
+    rw [ite_eq_left rfl]
+    refine Steps.cons (t := s1) (fun rc => gep_k64 rc st _ hc0 (by unfold cellAt; omega) (by omega))
+      (Steps.cons (t := s2) (fun rc => ?_) (Steps.cons (t := s3) (fun rc => rfl) (.nil _)))
+    have := gep_k64 rc s1 (n + 3 * 0 + 1) (o := P.argsAt W 0) ((hop.eval f1).trans hc0) (by omega) (by omega)
+    rw [← h.arg 0 hj] at this
+    exact this
+  refine ⟨s3, fun _ => none, fun _ => 1, run, hI.frame.trans f3 (Nat.le_refl _), hI.gl, hI.same,
+    fun r hr => hI.room r (A.room_mono hr (by omega)), hI.live, fun k _ => ⟨fun _ => by decide, fun _ => rfl⟩,
+    fun k hk => ?_, fun k id _ h => nomatch h⟩
+  obtain rfl : k = 0 := by omega
+  exact ⟨((eval_reg_bind_ne s2 _ (by omega)).trans (eval_reg_bind_ne s1 _ (by omega))).trans (eval_reg_bind _ _ _),
+    (eval_reg_bind_ne s2 _ (by omega)).trans (eval_reg_bind _ _ _), eval_reg_bind _ _ _⟩
 
 /-- The state when the chunks below `j` are done. -/
 structure Finished (T : Threads A M gl (startName P.name) e) (W c n : Nat) (J : Nat → Job)
@@ -377,8 +410,12 @@ theorem phases (T : Threads A M gl (startName P.name) e) (he : gl.lookup (startN
   obtain ⟨st1, h1, S, s, h2⟩ := steps_range (M := M) (O := A.oracle) (code := P.spawnCode ctl W n) (W := W)
     (I := fun j st => ∃ S s, Spawned T W c n J m st0 S s j st)
     (fun k st hk ⟨S, s, hI⟩ => by
-      obtain ⟨st', S', s', g1, g2⟩ := spawn_step T he hF h hop hctl hk hI
-      exact ⟨st', g1, S', s', g2⟩)
+      by_cases h0 : k = 0
+      · subst h0
+        obtain ⟨st', S', s', g1, g2⟩ := own_step T h hop hctl hk hI
+        exact ⟨st', g1, S', s', g2⟩
+      · obtain ⟨st', S', s', g1, g2⟩ := spawn_step T he hF h hop hctl hk h0 hI
+        exact ⟨st', g1, S', s', g2⟩)
     ⟨fun _ => none, fun _ => 1, .refl _ _, hg, hm ▸ .refl _ _, fun r hr => by rw [Nat.zero_mul] at hr; exact hm ▸ hr, T.none _,
       fun k hk => by omega, fun k hk => by omega, fun k _ hk => by omega⟩
   obtain ⟨st2, h3, h4⟩ := steps_range (M := M) (O := A.oracle) (code := P.finishCode n) (W := W)

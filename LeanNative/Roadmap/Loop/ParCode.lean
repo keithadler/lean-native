@@ -10,7 +10,7 @@ import LeanNative.Backend.ParLower
 * `lower P.chunk`, the code of every chunk (and `lower (P.combine W)` for a reduction);
 * the worker, which reads the arguments of one chunk from memory and calls that code;
 * `startFn`, `spawnFn`, `joinFn` of the P1 pack, unchanged: the only users of pthread and `abort`;
-* `finishFn`, which joins a chunk, or runs it if its thread was refused.
+* `finishFn`, which joins a chunk, or runs it if it has no thread: chunk 0, and each one whose thread was refused.
 
 The parent has one block. It takes one control area from `calloc`: `W` cells of 24 bytes as in P1
 (8 unused, thread id, result), then `W` argument blocks with 64 bytes (the widest word) for each argument, then
@@ -120,11 +120,16 @@ def allArgs (P : Par) (vm : VMap) (ctl : Operand) (W : Nat) : (j k n : Nat) → 
     let r := P.allArgs vm ctl W j (k + 1) a.2
     (a.1 ++ r.1, r.2)
 
-/-- Registers `n + 3 * k` (cell), `+ 1` (arguments) and `+ 2` (status) for chunk `k`. -/
+/-- The status of a chunk that gets no thread: 1, as if its thread had been refused. -/
+def ownI (dst : Nat) : LLVMInstr := .add (rn dst) .none .i32 (.constInt .i32 1#32) (.constInt .i32 0#32)
+
+/-- Registers `n + 3 * k` (cell), `+ 1` (arguments) and `+ 2` (status) for chunk `k`. Chunk 0 gets no thread:
+`finishFn` runs it in the parent, after all the others were started and before the first join. -/
 def spawnCode (P : Par) (ctl : Operand) (W n : Nat) (k : Nat) : List LLVMInstr :=
   [gep (n + 3 * k) ctl (k64 (cellAt k)), gep (n + 3 * k + 1) ctl (k64 (P.argsAt W k)),
-   .call (some (rn (n + 3 * k + 2))) (.int .i32) (spawnName P.name)
-    [(ptrTy, reg (n + 3 * k)), (ptrTy, reg (n + 3 * k + 1))]]
+   if k = 0 then ownI (n + 3 * k + 2) else
+    .call (some (rn (n + 3 * k + 2))) (.int .i32) (spawnName P.name)
+      [(ptrTy, reg (n + 3 * k)), (ptrTy, reg (n + 3 * k + 1))]]
 
 def finishCode (P : Par) (n k : Nat) : List LLVMInstr :=
   [.call none .void (finishName P.name)
