@@ -849,7 +849,24 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           let clean := Lean.Compiler.LCNF.passManagerExt.modifyState user fun (ns, m) =>
             (ns, { m with impurePasses := m.impurePasses.filter fun p => !Algorithm.passes.contains p.name })
           let ctx ← read
-          let env ← RuleEngine.run clean ctx.fileName ctx.fileMap (← resolveLeanSysroot) takenNames
+          let sysroot ← resolveLeanSysroot
+          let rules (useFilters : Bool) := RuleEngine.run clean ctx.fileName ctx.fileMap sysroot takenNames useFilters
+          let mut env ← rules base.isSome
+          let mut filters : List Algorithm.Plan := []
+          -- The rules proved that the user's function calls a function they made for the filter; the kernel gets a theorem
+          -- about that function.
+          for (n, p) in ← RuleEngine.filterFns.get do
+            let plan := Wrapped.filterPlan filters.length p
+            let sym := n.mangle "l_"
+            if let some q := Wrapped.proved? plan then
+              if ← Wrapped.certified env q n sym then
+                filters := filters ++ [(sym, plan)]
+                IO.eprintln s!"[route] {n}: R, then K, proved kernel {plan.kernel.name}"
+                continue
+            IO.eprintln s!"[route] {n}: no kernel, the rules run again without filters"
+            filters := []
+            env ← rules false
+            break
           let changed ← RuleEngine.replacedCode.get
           if let some n := takenNames.toList.find? changed.contains then
             Lean.throwError m!"[lean-native] the rules changed {n}, which a proved kernel replaces"
@@ -864,7 +881,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           -- A plan without a theorem is used only for a function the rules left as it was.
           let rest := names.filter fun n => !changed.contains n && borrows user n == borrows env n
           let rest := rest.map (·.mangle "l_")
-          pure (plans.filter fun p => taken.contains p.1 || (!Wrapped.isProved p.2 && rest.contains p.1))
+          pure (filters ++ plans.filter fun p => taken.contains p.1 || (!Wrapped.isProved p.2 && rest.contains p.1))
         let syms := plans.map (·.1)
         let (closedMod, recp, cOut) ← classify plans
         if !plans.isEmpty then

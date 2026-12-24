@@ -1,4 +1,5 @@
 import LeanNative.Roadmap.Loop.WalshK
+import LeanNative.Roadmap.Loop.CompactTest
 
 namespace LeanNative.KRules
 open Loop Backend.TargetIR
@@ -54,6 +55,8 @@ structure Plan where
   abi : ABI
   kernel : K
   checkInput : Option K := none
+  /-- The kernel is `compactK kernel.name test`, for a function the rules made from a filter with this test. -/
+  filter : Option Loop.Compact.Pred := none
 
 structure Stream where
   constants : List Nat

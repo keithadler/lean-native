@@ -1,4 +1,5 @@
 import LeanNative.Roadmap.Loop.VecReason
+import LeanNative.Roadmap.Loop.CompactTest
 
 /-!
 # Tests of one `UInt32`, in one lane and in 16
@@ -12,14 +13,6 @@ definition the text a user writes (`fun x => x % 3 == 0`); `scalar` and `vec` ar
 namespace LeanNative.Loop.Compact
 
 open LeanNative.Backend.TargetIR LeanNative.Loop LeanNative.Loop.E3
-
-inductive Pred where
-  | dvd (d inv : UInt32)
-  | eq (c : UInt32) | ne (c : UInt32) | lt (c : UInt32) | le (c : UInt32) | gt (c : UInt32) | ge (c : UInt32)
-  /-- `x &&& m == c` -/
-  | mask (m c : UInt32)
-  | conj (a b : Pred) | disj (a b : Pred) | neg (a : Pred)
-  deriving Repr, DecidableEq, Inhabited
 
 namespace Pred
 

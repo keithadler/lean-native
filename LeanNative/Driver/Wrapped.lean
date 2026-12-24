@@ -3,6 +3,7 @@ import LeanNative.Roadmap.Loop.WrapViewDesc
 import LeanNative.Roadmap.Loop.OwnDesc
 import LeanNative.Roadmap.Loop.CheckDesc
 import LeanNative.Roadmap.Loop.MatmulDesc
+import LeanNative.Roadmap.Loop.CompactDesc
 import LeanNative.Backend.ExtAttrs
 import LeanNative.Roadmap.Loop.SSA
 
@@ -79,6 +80,9 @@ structure Proved where
   statement : Name
   /-- The argument is a structure with two arrays and a proof; `lib` and `statement` take its projections. -/
   projections : Bool := false
+  /-- Closed arguments that `lib` and `statement` take first, and proofs that only `lib` takes after them. -/
+  args : Array Expr := #[]
+  proofs : Array Expr := #[]
   /-- Functions of the toolchain that write a message for an argument out of range, and the library function for
   which a theorem says that this does not happen where the kernel runs. The user's function must then have the same
   text (`sameText`). -/
@@ -136,8 +140,25 @@ def table : List Proved := [
     silent := [``GetElem?.getElem!]
     text := `LeanNative.Loop.E3.matmul }]
 
+/-- A filter of packed numbers with the test `p`. The two proofs are evaluations: the constants in the test are good, and
+the kernel passes its check. -/
+def filterEntry (kernel : String) (p : Loop.Compact.Pred) : Proved :=
+  let yes := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true)
+  { kernel := Loop.Compact.compactK kernel p
+    shape := fun name old owned _ _ => .ok (.plain (Loop.Compact.compactDesc kernel name old owned))
+    library := `LeanNative.Roadmap.Loop.WrapCompact
+    lib := `LeanNative.Loop.user_compact
+    statement := `LeanNative.Loop.ComputesKept
+    args := #[FilterKernel.exprOf p, mkStrLit kernel]
+    proofs := #[yes, yes] }
+
+/-- The plan for filter number `i`. -/
+def filterPlan (i : Nat) (p : Loop.Compact.Pred) : KRules.Plan :=
+  { abi := .scan, kernel := Loop.Compact.compactK s!"v4_compact_{i}" p, filter := some p }
+
 /-- Plans with the same code as a proved kernel. A kernel that reads the input first must belong to the entry. -/
 def proved? (p : KRules.Plan) : Option Proved :=
+  if let some t := p.filter then some (filterEntry p.kernel.name t) else
   table.find? fun q => Loop.lower q.kernel == Loop.lower p.kernel &&
     p.checkInput.all fun c => q.more.any (Loop.lower · == Loop.lower c)
 
@@ -160,7 +181,7 @@ def wrapper? (q : Proved) (fn : LLVMFn) (old : String) (owned : Bool) (bs : List
 /-! ## The user's function -/
 
 /-- The modules with the theorems. -/
-def libraries : List Name := (table.map (·.library)).eraseDups
+def libraries : List Name := (`LeanNative.Roadmap.Loop.WrapCompact :: table.map (·.library)).eraseDups
 
 /-- The driver is `.lake/build/bin/lean-native`; this is `.lake/build`. -/
 def buildDir : IO System.FilePath := return ((← IO.appPath).parent.bind (·.parent)).getD "."
@@ -302,7 +323,7 @@ def certify (build sysroot : System.FilePath) (q : Proved) (f : Name) (sym : Str
       let (es, p) ← ofExcept (projections env info.type)
       ofExcept (faithful env)
       pure (es, #[p])
-    else pure (#[], #[])
+    else pure (q.args, q.proofs)
   let c : ConstantInfo := .thmInfo {
     name := thm
     levelParams := []

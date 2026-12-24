@@ -352,4 +352,14 @@ theorem fused_pack {f : α → β} {p : β → Bool} {g : β → γ} {op : δ �
   · rw [← hr, unpack_pack, Array.foldl_map]
     simp only [Word.of_to]
 
+/-- A filter of a packed array. Only for the driver (`FilterKernel.lean`), which puts a proved kernel in the place of the
+function it makes from this: what stock Lean compiles here is slow and serves arrays of `2 ^ 60` bytes and more.
+`LeanNative.Loop.Compact.filter` has the same text. -/
+@[noinline] def filter (p : UInt32 → Bool) (b : ByteArray) : Array UInt32 := (unpack b).filter p
+
+theorem filter_pack {p : UInt32 → Bool} {a : Array UInt32} : a.filter p = filter p (pack a) := by
+  rw [filter, unpack_pack]
+  show _ = (a.map id).filter p
+  rw [Array.map_id]
+
 end LeanNative.Rules.Packed

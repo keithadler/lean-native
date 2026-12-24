@@ -1,6 +1,7 @@
 import LeanNative.Driver.TreeReuse
 import Lean
 import LeanNative.Rewrite.Rules
+import LeanNative.Driver.FilterKernel
 
 /-!
 # Rewriting a finished program with proved general equations
@@ -57,6 +58,10 @@ def scalarRules : List Name := [`LeanNative.Rules.Search.rule]
 /-- Fast sides that also exist for a packed array: `reader … a = reader' … (pack a)`. -/
 def packReaders : List Name := [`LeanNative.Rules.Packed.fused_pack, `LeanNative.Rules.Matmul.rule_pack]
 
+/-- `a.filter p = filter p (pack a)`. Used only where a proved kernel then takes the place of the right side, see
+`filterCall?`. -/
+def filterReader : Name := `LeanNative.Rules.Packed.filter_pack
+
 /-- What `pack` of an array under construction is equal to. -/
 def packBuilders : List Name := [
   `LeanNative.Rules.Packed.pack_fold,
@@ -74,7 +79,7 @@ def wordInstances : List Name := [`LeanNative.Rules.Packed.wordUInt32, `LeanNati
 def libraryClasses : List Name := [wordClass, `LeanNative.Rules.Matmul.Src]
 def libraryInstances : List Name := wordInstances ++ [`LeanNative.Rules.Matmul.srcArray, `LeanNative.Rules.Matmul.srcPacked]
 
-def libraryRoots : List Name := ruleTable ++ packReaders ++ packBuilders
+def libraryRoots : List Name := ruleTable ++ packReaders ++ [filterReader] ++ packBuilders
 
 def rulesModule : Name := `LeanNative.Rewrite.Rules
 
@@ -738,6 +743,10 @@ structure Packing where
   done : Array Name
   readers : IO.Ref (NameMap (Option Reader))
   builders : IO.Ref (NameMap (Option Builder))
+  /-- may filters be taken? -/
+  useFilters : Bool := false
+  /-- the tests of the filters taken so far; number `i` is the function `FilterKernel.nameOf i` -/
+  filters : IO.Ref (Array LeanNative.Loop.Compact.Pred)
 
 def packFn : Name := `LeanNative.Rules.Packed.pack
 
@@ -902,6 +911,26 @@ def stillThere (thm : Option Name) : MetaM Bool := do
   let env ← getEnv
   return thm.all env.contains
 
+/-- `filter p (pack a)`, the fast side of `filterReader`, as `f (pack a)` with a function `f := fun b => filter p b` of its
+own. Only for a test that `FilterKernel` knows: the driver replaces the code of `f` by a kernel. By definition both are the
+same. -/
+def filterCall? (s : Packing) (e : Expr) : MetaM (Option Expr) := do
+  let .app g a := e | return none
+  let some p ← FilterKernel.pred? g.appArg! | return none
+  let i ← match (← s.filters.get).findIdx? (· == p) with
+    | some i => pure i
+    | none => s.filters.modifyGet fun ps => (ps.size, ps.push p)
+  let f := FilterKernel.nameOf i
+  unless (← getEnv).contains f do
+    let ty := mkConst ``ByteArray
+    let value := Expr.lam `b ty (mkApp g (.bvar 0)) .default
+    addDecl <| .defnDecl { name := f, levelParams := [], type := ← inferType g, value, hints := .abbrev, safety := .safe }
+    match Compiler.setInlineAttribute (← getEnv) f .noinline with
+    | .ok env => setEnv env
+    | .error e => throwError e
+    compileDecls #[f]
+  return some (mkApp (mkConst f) a)
+
 mutual
 
 /-- `(t', pack t = t')` with no call of `pack` in `t'` other than `pack x` for `x` in `keep`. -/
@@ -997,6 +1026,15 @@ partial def packReads (s : Packing) (keep : Array FVarId) (e : Expr) : MetaM (Op
       let some (expr, pf) ← packAll s keep h.fast | continue
       hit.set true
       return some (.visit { expr, proof? := some (← mkEqTrans h.proof pf) })
+    if s.useFilters then
+      if let .hit h ← tryRule s.program filterReader e then
+        let env ← getEnv
+        if let some call ← filterCall? s h.fast then
+          if let some (expr, pf) ← packAll s keep call then
+            hit.set true
+            let proof ← mkExpectedTypeHint h.proof (← mkEq e call)
+            return some (.done { expr, proof? := some (← mkEqTrans proof pf) })
+        setEnv env
     let some g ← readerOf s f | return none
     let args := e.getAppArgs
     unless g.arity == args.size do return none
@@ -1357,6 +1395,9 @@ initialize engineCode : IO.Ref NameSet ← IO.mkRef {}
 /-- Functions of the program whose compiled code calls a new version after the last run. -/
 initialize replacedCode : IO.Ref NameSet ← IO.mkRef {}
 
+/-- The functions made for filters in the last run, with their tests. Their code has to be replaced by the kernel. -/
+initialize filterFns : IO.Ref (Array (Name × LeanNative.Loop.Compact.Pred)) ← IO.mkRef #[]
+
 /-- Structural maps to run in place: functions of the program, and those `TreeFusion` made for the functions in `done`. -/
 def reusePlans (p : Program) (names done : Array Name) : CoreM (Array TreeReuse.Plan) := do
   unless ← e8 "b" do return #[]
@@ -1385,10 +1426,12 @@ def reusePlans (p : Program) (names done : Array Name) : CoreM (Array TreeReuse.
       say s!"{f}: not run in place, {← e.toMessageData.toString}"
   return plans
 
-/-- Apply the rules to a finished program, except to the functions in `taken`. On any failure the result is `env`. -/
-def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : System.FilePath) (taken : NameSet := {}) :
-    IO Environment := do
+/-- Apply the rules to a finished program, except to the functions in `taken`. On any failure the result is `env`.
+With `useFilters` the caller has to put kernels in the place of `filterFns`. -/
+def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : System.FilePath) (taken : NameSet := {})
+    (useFilters : Bool := false) : IO Environment := do
   engineCode.set {}
+  filterFns.set #[]
   replacedCode.set {}
   if env.header.isModule then
     say "not used for files with a `module` header"
@@ -1411,11 +1454,17 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
       done := done.push f
       unless rules.all scalarRules.contains do vector := f :: vector
     let plans ← reusePlans p names done
-    if done.isEmpty && plans.isEmpty then
+    let useFilters := useFilters && names.any fun f => match env.find? f with
+      | some (.defnInfo c) => c.value.getUsedConstants.contains ``Array.filter
+      | _ => false
+    if done.isEmpty && plans.isEmpty && !useFilters then
       setEnv env
       return
-    let s : Packing := { program := p, done, readers := ← IO.mkRef {}, builders := ← IO.mkRef {} }
+    let s : Packing := { program := p, done, readers := ← IO.mkRef {}, builders := ← IO.mkRef {}, useFilters, filters := ← IO.mkRef #[] }
     let direct ← names.filterM (packDecl s)
+    if done.isEmpty && plans.isEmpty && direct.isEmpty then
+      setEnv env
+      return
     checkNames p
     let t2 ← IO.monoMsNow
     -- if a stored fact was used, its proof is checked as well
@@ -1447,10 +1496,14 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
     let all := Compiler.LCNF.impureExt.getState (← getEnv)
     let mut todo := vector
     let mut own : NameSet := {}
+    let made := (← s.filters.get).mapIdx fun i p => (FilterKernel.nameOf i, p)
+    filterFns.set (made.filter fun f => all.contains f.1)
     while true do
       let n :: rest := todo | break
       todo := rest
       if own.contains n || (stock.contains n && !done.contains n) then continue
+      -- replaced by a kernel, so it has to be a function of the native part
+      if made.any (·.1 == n) then continue
       let some d := all.find? n | continue
       own := own.insert n
       let (calls, paps) ← callees d
@@ -1462,6 +1515,7 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
     return s.env
   catch e =>
     engineCode.set {}
+    filterFns.set #[]
     replacedCode.set {}
     say s!"original program kept, {e}"
     return env
