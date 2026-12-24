@@ -25,15 +25,16 @@ def kernelEntry (f : String) (s : Loop.Threaded) (W : Nat) : String :=
     if p.stage.name == s.name then some (p.pays W) else none).getD ""
   s!"\{\"decl\":\"{escJson f}\",\"kernel\":\"{escJson s.name}\",\"worker\":\"{escJson s.par.chunk.name}\",\"schedule\":\"static\",\"workers\":{W},\"threads_if\":\"{escJson pays}\"}"
 
-/-- The parallel executable, or the reason why there is none. With `useRules` every proved plan has to be placed: the
-rules left these functions to their kernels. -/
+/-- The parallel executable, or the reason why there is none. With `useRules` every proved plan and every tree walk
+has to be placed: the rules left these functions to them. -/
 def buildKernels (m : LNIR0.Module) (recp : BackendReceipt) (stockC : String)
-    (plans : List Algorithm.Plan) (useRules : Bool) (arch : TargetArch) (optFlag outBin : String) : IO (Except String String) := do
+    (plans : List Algorithm.Plan) (trees : List TreeRule.Plan) (useRules : Bool) (arch : TargetArch) (optFlag outBin : String) : IO (Except String String) := do
   if plans.all (·.2.workers < 2) then return .error "no kernel with an accepted theorem about threads"
-  let some r := emitPlan m arch plans stockC | return .error "module"
+  let some r := emitPlan m arch plans stockC trees | return .error "module"
   let { text, notes, placed, threads } := r
   let needed := plans.filter fun p => Wrapped.isProved p.2 && (useRules || p.2.workers > 1)
-  if threads.isEmpty || !needed.all (placed.contains ·.1) then return .error s!"module: {"; ".intercalate notes}"
+  let walksOk := !useRules || trees.all (placed.contains ·.sym)
+  if threads.isEmpty || !walksOk || !needed.all (placed.contains ·.1) then return .error s!"module: {"; ".intercalate notes}"
   let out := System.FilePath.mk outBin
   let name := out.fileName.getD "a.out"
   let stage := System.FilePath.mk s!"{outBin}.stage-{← IO.monoNanosNow}"
@@ -67,9 +68,9 @@ def kernelReceipts (mode : BackendMode) (arch : TargetArch) (ltoMode optFlag : S
 
 /-- As `tryBuild`, for a program with plans of proved kernels. -/
 def tryKernels (m : LNIR0.Module) (recp : BackendReceipt) (stockC : String)
-    (plans : List Algorithm.Plan) (useRules : Bool) (arch : TargetArch) (optFlag outBin recPath : String) (start : Nat)
+    (plans : List Algorithm.Plan) (trees : List TreeRule.Plan) (useRules : Bool) (arch : TargetArch) (optFlag outBin recPath : String) (start : Nat)
     (receipts : BackendReceipt → IO Unit) : IO (Bool × Option String) := do
-  match ← buildKernels m recp stockC plans useRules arch optFlag outBin with
+  match ← buildKernels m recp stockC plans trees useRules arch optFlag outBin with
   | .ok json =>
     receipts recp
     if !recPath.isEmpty then ArtifactCache.writeFileAtomic recPath (json ++ "\n")

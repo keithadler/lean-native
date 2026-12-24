@@ -456,9 +456,9 @@ def runMain (args : List String) : IO UInt32 := do
       let refusedRef ← IO.mkRef parRefused
       -- `none`: the executable with threads was published and reported
       let build (useRules : Bool) := do
-        let planRef ← IO.mkRef (none : Option (List LeanNative.Algorithm.Plan))
+        let planRef ← IO.mkRef (none : Option (List LeanNative.Algorithm.Plan × List LeanNative.TreeRule.Plan))
         let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
-          (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p => planRef.set (some p))
+          (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p t => planRef.set (some (p, t)))
           (useRules := useRules)
           (workers := fun env => pure (if Par.hasStartup env then 1 else kernelWorkers.getD 1))
         let plan? ← planRef.get
@@ -467,20 +467,22 @@ def runMain (args : List String) : IO UInt32 := do
         let (built, refused) ← match kernelWorkers, plan? with
           | none, _ => pure (false, parRefused)
           | some _, none => tryPar
-          | some _, some plan =>
-            Par.tryKernels nativeMod recp stockC plan useRules arch optFlag outBin recPath start receipts
+          | some _, some (plan, trees) =>
+            Par.tryKernels nativeMod recp stockC plan trees useRules arch optFlag outBin recPath start receipts
         if built then return none
         refusedRef.set refused
         let (preLL?, cacheStats) ←
           if nativeMod.decls.isEmpty then
             pure (none, ({} : ArtifactCache.DeclCacheStats))
-          else if let some plan := plan? then do
-            let some r := emitPlan nativeMod arch (Algorithm.sequentialPlans plan) stockC | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
+          else if let some (plan, trees) := plan? then do
+            let some r := emitPlan nativeMod arch (Algorithm.sequentialPlans plan) stockC trees | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
             for n in r.notes do IO.eprintln s!"[K1] {n}"
             -- with rules, `plan` has only proved plans whose wrapper was placed before; the rules must not change that
             if useRules then
               if let some p := plan.find? fun p => Wrapped.isProved p.2 && !r.placed.contains p.1 then
                 throw <| IO.userError s!"the kernel of {p.1} does not fit into the module with the rules' functions"
+              if let some p := trees.find? (!r.placed.contains ·.sym) then
+                throw <| IO.userError s!"the walk of {p.name} does not fit into the module with the rules' functions"
             pure (some r.text, ({} : ArtifactCache.DeclCacheStats))
           else
             match ← ArtifactCache.emitCachedModuleLLVMExtAttr? nativeMod arch ltoMode with

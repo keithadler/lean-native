@@ -230,7 +230,7 @@ def libraryDirs (build : System.FilePath) : List System.FilePath :=
 /-- The driver imports one of `libraries` when it runs, so building the driver does not build it. If a module of it is
 missing, no program can be checked: this is an error of the installation, not a reason to keep the original
 function. -/
-def requireLibrary : IO Unit := do
+def requireLibrary (libraries : List Name := libraries) : IO Unit := do
   let dirs := libraryDirs (← buildDir)
   let mut todo := libraries
   let mut seen : NameSet := {}
