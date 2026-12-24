@@ -1,4 +1,5 @@
 import LeanNative.Driver.Wrapped
+import LeanNative.IR.LCNFIngest
 import LeanNative.Roadmap.Loop.TreeDesc
 
 /-!
@@ -281,7 +282,7 @@ def plans (env : Environment) (taken : List String) : IO (List Plan) := do
     let some (.defnInfo info) := env.find? f | continue
     let .forallE _ a b _ := info.type | continue
     unless info.levelParams.isEmpty && !b.hasLooseBVars do continue
-    let sym := (getExportNameFor? env f).elim (f.mangle "l_") (·.toString)
+    let sym := LCNFIngest.mangleDeclName "" f
     if taken.contains sym then continue
     let act : CoreM (Option Plan) := do
       let S? ← (do
