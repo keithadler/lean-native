@@ -1,5 +1,6 @@
 """check.py <dir>...: build every program with stock Lean and with the rules on, compare the complete outputs.
-Files named orig/variant* must be rewritten, near*/refuse* must not be."""
+Files named orig/variant* must be rewritten, near*/refuse* must not be. In packed/ all programs must be rewritten; variant*
+must also store the array as bytes, boxed* must not."""
 import os,subprocess as sp,sys,pathlib,tempfile
 here=pathlib.Path(__file__).resolve().parent; ln=here.parent.parent; tc=os.environ["TC"]
 env=dict(os.environ,LEAN_NATIVE_RULES="1",LEAN_NATIVE_MARCH=os.environ.get("MARCH","znver5")); bad=0
@@ -25,7 +26,8 @@ for d in sys.argv[1:]:
                 continue
             if b.returncode: print("BUILD FAILED",f.name,b.stderr[-1500:]); bad+=1; continue
             x,y=[sp.run([t+p],capture_output=True,text=True,timeout=900) for p in("/a","/b")]
-            hit=any(": replaced by" in m for m in msgs) and not any("build failed" in m for m in msgs); want=f.name.startswith(("orig","variant"))
+            hit=any(": replaced by" in m for m in msgs) and not any("build failed" in m for m in msgs); want=f.name.startswith(("orig","variant","boxed"))
+            if f.parent.name=="packed" and any("four bytes" in m for m in msgs)!=f.name.startswith("variant"): hit=not want
             same=x.stdout==y.stdout and text(x)==text(y)
             ok=same and x.returncode==y.returncode==0 and x.stdout and hit==want; bad+=not ok
             print(f"{'ok  ' if ok else 'FAIL'} {f.parent.name}/{f.name}: rewritten={hit} outputs_equal={same} lines={x.stdout.count(chr(10))}")
