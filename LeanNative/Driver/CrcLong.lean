@@ -318,21 +318,32 @@ theorem rest_inv (b : ByteArray) (hn : 256 ≤ b.size) (hb : b.size < 2^63) (s :
   have r := loop_inv b hb (trip (middle b) (boundary b) 256) _ _ h' (by omega)
   rw [t] at r; exact inv_put r _
 
-theorem long_body : longKernel.body = .seq setup (.seq (.for_ 5 (c 256) longBytes (c longBlock) longBody)
+theorem long_body : longPlain.body = .seq setup (.seq (.for_ 5 (c 256) longBytes (c longBlock) longBody)
     (.seq (.for_ 1 longBytes fullBytes (c 256) body) (.seq finish (.for_ 1 fullBytes (q 0) (c 1) tailByte)))) := rfl
-theorem long_start (b : ByteArray) : longKernel.start [.bytes b] = start b := rfl
+theorem long_start (b : ByteArray) : longPlain.start [.bytes b] = start b := rfl
 /-- The parts in order; without it the kernel unfolds the whole run to compare the two sides. -/
-theorem long_run (b : ByteArray) : longKernel.run [.bytes b] =
+theorem long_run (b : ByteArray) : longPlain.run [.bytes b] =
     (Stmt.for_ 1 fullBytes (q 0) (c 1) tailByte).exec (inp b) (finish.exec (inp b)
       ((Stmt.for_ 1 longBytes fullBytes (c 256) body).exec (inp b)
         ((Stmt.for_ 5 (c 256) longBytes (c longBlock) longBody).exec (inp b) (setup.exec (inp b) (start b))))) := by
   rw [K.run,long_body,long_start,Stmt.exec.eq_2,Stmt.exec.eq_2,Stmt.exec.eq_2,Stmt.exec.eq_2]; rfl
-theorem long_denote (b : ByteArray) : longKernel.denote [.bytes b] = output (longKernel.run [.bytes b]) := by
-  unfold K.denote; generalize longKernel.run [.bytes b] = s; rfl
+theorem long_denote (b : ByteArray) : longPlain.denote [.bytes b] = output (longPlain.run [.bytes b]) := by
+  unfold K.denote; generalize longPlain.run [.bytes b] = s; rfl
+
+theorem long_sized (b : ByteArray) (hb : b.size < 2^64) :
+    Sized longPlain.inputs (inputBuf [.bytes b]) (longPlain.start [.bytes b]) := by
+  have e : longPlain.inputs = [0] := by decide +kernel
+  intro j hj
+  rw [e] at hj
+  obtain rfl := List.mem_singleton.mp hj
+  change (BitVec.ofNat 64 b.size).toNat = b.size
+  rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hb
 
 theorem crcLong_correct (b : ByteArray) (hn : 256 ≤ b.size) (hb : b.size < 2^63) :
     longKernel.denote [.bytes b] = .word .i32 (run b).toBitVec ∧ longKernel.inBounds [.bytes b] = true ∧
     longKernel.used [.bytes b] = 0 := by
+  obtain ⟨e1,e2,e3⟩ := longPlain.ahead_eq Loop.eightSteps (long_sized b (Nat.lt_of_lt_of_le hb (by decide)))
+  unfold longKernel; rw [e1,e2,e3]
   have m := rest_inv b hn hb _ (long_inv b hn hb _ (setup_inv b hn))
   have r := tail_correct b hb _ (finish_ok _ _ _ m)
   rw [← long_run] at r
