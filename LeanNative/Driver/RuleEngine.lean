@@ -21,7 +21,8 @@ from the rules library. The order of events:
 4. `f` is kept as it is if compiled code reachable from it need not be the code of its definition (`checkCone`).
 5. The kernel checks `f = f._fast` again, with everything below it, on top of a fresh import of the program's own imports
    (`recheck`).
-6. The compiled code of `f` becomes a call of `f._fast` (`redirect`). All other code stays what stock Lean generated.
+6. The compiled code of `f` becomes a call of `f._fast` (`redirect`). All other code stays what stock Lean generated,
+   except that arguments which are now only read are borrowed, as stock Lean does (`lend`).
 
 If anything fails, the finished environment is used unchanged.
 Matching looks at terms only, never at names or sizes.
@@ -579,6 +580,145 @@ def redirect (f : Name) : CoreM Unit := do
   modifyEnv (impureExt.modifyState · (·.insert f { d with value := .code code }))
 
 open Compiler.LCNF in
+/-- Is `p` an argument of this value? -/
+def mentions (p : FVarId) (e : LetValue .impure) : Bool :=
+  let arg (a : Arg .impure) := match a with | .fvar x => x == p | _ => false
+  match e with
+  | .lit _ | .erased => false
+  | .fap _ args _ | .ctor _ args _ | .pap _ args _ => args.any arg
+  | .reuse x _ _ args _ => x == p || args.any arg
+  | .oproj _ x _ | .uproj _ x _ | .sproj _ _ x _ | .reset _ x _ | .box _ x _ | .unbox x _ | .isShared x _ => x == p
+  | .fvar x args => x == p || args.any arg
+  | _ => true
+
+open Compiler.LCNF in
+/-- `code` without its releases of the owned parameter `p`, if every path lends `p` to calls that borrow it, then releases
+it exactly once and does nothing else with it. `lent g i`: does `g` borrow its argument `i`? -/
+partial def withoutRelease (lent : Name → Nat → Bool) (p : FVarId) (code : Code .impure) (released : Bool := false) :
+    Option (Code .impure) := do
+  let go (c : Code .impure) (r : Bool) := withoutRelease lent p c r
+  match code with
+  | .let l k =>
+    if mentions p l.value then
+      let .fap g args _ := l.value | none
+      guard (!released)
+      for i in [0:args.size] do
+        if let some (.fvar x) := args[i]? then guard (x != p || lent g i)
+    return .let l (← go k released)
+  | .jp d k =>
+    -- A join point that uses `p` is not followed.
+    guard (withoutRelease lent p d.value true |>.isSome)
+    return .jp d (← go k released)
+  | .jmp _ args => guard (released && !args.any fun | .fvar x => x == p | _ => false); return code
+  | .cases c =>
+    guard (c.discr != p)
+    let alts ← c.alts.mapM fun a => return a.updateCode (← go a.getCode released)
+    return .cases (c.updateAlts alts)
+  | .return x => guard (released && x != p); return code
+  | .unreach _ => return code
+  | .inc x n c q k _ => guard (x != p); return .inc x n c q (← go k released)
+  | .dec x n c q o k _ =>
+    if x == p then
+      guard (!released && n == 1)
+      go k true
+    else return .dec x n c q o (← go k released)
+  | _ => none
+
+open Compiler.LCNF in
+/-- Release argument `i` after every call of `g`. -/
+partial def releaseAfter (g : Name) (i : Nat) (check : Bool) (code : Code .impure) : Code .impure :=
+  let go := releaseAfter g i check
+  match code with
+  | .let l k =>
+    let k := go k
+    match l.value with
+    | .fap h args _ =>
+      match args[i]? with
+      | some (.fvar x) => if h == g then .let l (.dec x 1 check false none k) else .let l k
+      | _ => .let l k
+    | _ => .let l k
+  | .jp d k => .jp (d.updateCore d.type d.params (go d.value)) (go k)
+  | .cases c => .cases (c.updateAlts (c.alts.map fun a => a.updateCode (go a.getCode)))
+  | .oset x j y k _ => .oset x j y (go k)
+  | .uset x j y k _ => .uset x j y (go k)
+  | .sset x j o y t k _ => .sset x j o y t (go k)
+  | .setTag x j k _ => .setTag x j (go k)
+  | .inc x n c q k _ => .inc x n c q (go k)
+  | .dec x n c q o k _ => .dec x n c q o (go k)
+  | .del x k _ => .del x (go k)
+  | .jmp .. | .return _ | .unreach _ => code
+  | _ => code
+
+open Compiler.LCNF in
+/-- The functions a compiled function calls, and those it makes closures of. -/
+def callees (d : Decl .impure) : CoreM (List Name × List Name) := do
+  let .code c := d.value | return ([], [])
+  let r ← (c.forM fun
+    | .let l _ => match l.value with
+      | .fap g _ _ => modify fun (a, b) => (g :: a, b)
+      | .pap g _ _ => modify fun (a, b) => (a, g :: b)
+      | _ => pure ()
+    | _ => pure () : StateT (List Name × List Name) CoreM Unit).run ([], [])
+  return r.2
+
+open Compiler.LCNF in
+/-- Stock Lean lets a function borrow an argument it only reads; the caller releases it. The redirected functions were
+compiled when they still consumed theirs, so the same step is made up for here: first for them, then for callers that
+now only read. A function keeps its signature if it is exported, used in a closure, recursive or `main`. -/
+def lend (done : Array Name) : CoreM Unit := do
+  let env ← getEnv
+  let mut graph : Std.HashMap Name (List Name) := {}
+  let mut closures : NameSet := {}
+  for (n, d) in (impureExt.getState env).toList do
+    let (calls, paps) ← callees d
+    graph := graph.insert n (calls ++ paps)
+    closures := paps.foldl .insert closures
+  let recursive (f : Name) : Bool := Id.run do
+    let mut todo := graph.getD f []
+    let mut seen : NameSet := {}
+    while true do
+      let n :: rest := todo | break
+      if n == f then return true
+      todo := rest
+      unless seen.contains n do
+        seen := seen.insert n
+        todo := graph.getD n [] ++ todo
+    return false
+  let mut todo := done.toList
+  while true do
+    let f :: rest := todo | break
+    todo := rest
+    if f == `main || closures.contains f || isExport env f || isExtern env f || recursive f then continue
+    if f matches .str _ "_boxed" then continue
+    if (getInitFnNameFor? env f).isSome || isIOUnitInitFn env f || isIOUnitBuiltinInitFn env f then continue
+    let some d := impureExt.getState (← getEnv) |>.find? f | continue
+    for i in [0:d.params.size] do
+      let all := impureExt.getState (← getEnv)
+      let some d := all.find? f | continue
+      let .code code := d.value | continue
+      let some p := d.params[i]? | continue
+      if p.borrow || !counted p.type then continue
+      let sigs ← (← callees d).1.mapM fun g => return (g, ← getImpureSignature? g)
+      let lent (g : Name) (j : Nat) : Bool :=
+        let ps := match all.find? g with
+          | some d => some d.params
+          | none => (sigs.lookup g).join.map fun (s : Signature .impure) => s.params
+        match ps.bind (fun (ps : Array (Param .impure)) => ps[j]?) with
+        | some q => q.borrow
+        | none => false
+      let some code := withoutRelease lent p.fvarId code | continue
+      let d' := { d with params := d.params.modify i ({ · with borrow := true }), value := .code code }
+      let mut new := all.insert f d'
+      for (n, c) in all.toList do
+        unless (graph.getD n []).contains f do continue
+        let .code body := c.value | continue
+        new := new.insert n { c with value := .code (releaseAfter f i (!(p.type == ImpureType.object)) body) }
+        todo := todo ++ [n]
+      modifyEnv (impureExt.modifyState · fun _ => new)
+      modifyEnv (impureSigExt.addEntry · d'.toSignature)
+      say s!"{f}: borrows argument {i + 1}"
+
+open Compiler.LCNF in
 /-- Remove library code that nothing calls. -/
 def dropUnused (stock : Environment) : CoreM Unit := do
   let all := impureExt.getState (← getEnv)
@@ -598,6 +738,10 @@ def dropUnused (stock : Environment) : CoreM Unit := do
       | _ => pure () : StateT (List Name) CoreM Unit).run []
     todo := used.2.flatMap (fun g => [g, g ++ `_boxed]) ++ todo
   modifyEnv (impureExt.modifyState · fun s => s.foldl (init := s) fun s n _ => if keep.contains n then s else s.erase n)
+
+/-- Compiled functions the engine added or changed in the last run. The driver leaves their code generation to stock Lean:
+in LNIR every array access is a call into the runtime module, and clang vectorises none of the loops. -/
+initialize engineCode : IO.Ref NameSet ← IO.mkRef {}
 
 /-- Apply the rules to a finished program. On any failure the result is `env`. -/
 def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : System.FilePath) : IO Environment := do
@@ -626,6 +770,10 @@ def run (env : Environment) (fileName : String) (fileMap : FileMap) (sysroot : S
       try redirect f; say s!"{f}: replaced by {f}._fast"
       catch e => say s!"{f}: not replaced, {← e.toMessageData.toString}"
     dropUnused env
+    lend done
+    let stock := Compiler.LCNF.impureExt.getState env
+    engineCode.set <| (Compiler.LCNF.impureExt.getState (← getEnv)).foldl (init := NameSet.ofArray done) fun s n _ =>
+      if stock.contains n then s else s.insert n
     say s!"library {t1 - t0} ms, definitions {t2 - t1} ms, second kernel check {t3 - t2} ms"
   try
     let ((), s) ← act.toIO ctx { env }

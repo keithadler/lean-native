@@ -706,6 +706,10 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
         let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
         let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
+        let own := (← RuleEngine.engineCode.get).toList.map (LCNFIngest.mangleDeclName "")
+        let (ownDecls, decls) := rawMod.decls.partition (own.contains ·.name)
+        let rawMod := { rawMod with decls }
+        let initFallbacks := initFallbacks ++ ownDecls.map fun d => (d.name, "rules_engine_code")
         let env ← Lean.getEnv
         let cands := if enableDataflow then dataflowCandidates env "" else []
         let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
