@@ -71,17 +71,17 @@ def spoil (n : String) (M : LLVMModule) : LLVMModule :=
 /-! The wrapper is chosen by the number of workers. -/
 
 def choice (W : Nat) (M : LLVMModule) : Option Bool := do
-  let q ← table.find? (·.kernel.name == Divisor.divisorK.name)
+  let q ← table.find? (·.kernel.name == Divisor.sieveK.name)
   let r := wrapper? q (wrap d1) "f0" false [false] id .x86_64 M W
   match r with
   | .ok (.staged _ s W') => some (s.name == Divisor.divisorS.name && W' == W)
   | .ok _ => some false
   | .error _ => none
 
-def rest : LLVMModule := { whole d1 Divisor.divisorS 4 with fns := [lower Divisor.divisorK] }
+def rest : LLVMModule := { whole d1 Divisor.divisorS 4 with fns := [lower Divisor.sieveK] }
 #guard choice 4 rest == some true && choice 1 rest == some false
 -- a name of the stage is taken
-#guard choice 4 { rest with fns := lower Divisor.divisorK :: [{ old d1 with name := Divisor.divisorS.name }] } == none
+#guard choice 4 { rest with fns := lower Divisor.sieveK :: [{ old d1 with name := Divisor.divisorS.name }] } == none
 
 /-! The matrix product: four loops in one stage, and two functions around the wrapper. -/
 

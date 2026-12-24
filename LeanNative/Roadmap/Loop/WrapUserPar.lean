@@ -102,11 +102,11 @@ theorem user_sum_par {f : UInt64 → UInt64} (h : f = _root_.DivisorSum.divisorS
   have hit : ((sumDesc name old).staged Divisor.divisorS).hit [.word .i64 n.toBitVec] = true :=
     (truth_andE _ _ _).trans ((Bool.true_and _).trans rfl)
   have hk := stage_gives (Stage.placed_linked hf.2) T he hal (Divisor.divisor_fits W n)
-  have hd := wrap_does R hL st hm hrep (r := Divisor.divisorK.denote [.word .i64 n.toBitVec])
+  have hd := wrap_does R hL st hm hrep (r := Divisor.sieveK.denote [.word .i64 n.toBitVec])
     (need := Divisor.divisorS.need W T.cost) (fun _ => ⟨hk, trivial⟩) (rest := rest) href (fun _ => hr)
   obtain ⟨v, m', ⟨y, h1, rfl⟩, h2⟩ := hd.fast hit
   obtain rfl : (_root_.DivisorSum.divisorSum n).toBitVec = y := by
-    have := (Divisor.divisor_denote n).2.symm.trans h1
+    have := (Divisor.sieve_denote n).2.symm.trans h1
     injection this
   exact ⟨m', h2⟩
 

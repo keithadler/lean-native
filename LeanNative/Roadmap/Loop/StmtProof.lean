@@ -44,7 +44,7 @@ def Src.isInp : Src → Bool
   | .priv _ => false
 
 def Stmt.inputsOnly : Stmt → Bool
-  | .load _ _ src _ | .vload _ _ _ src _ => src.isInp
+  | .load _ _ src _ | .vload _ _ _ src _ | .prefetch src _ _ => src.isInp
   | .seq a b | .ite _ a b => a.inputsOnly && b.inputsOnly
   | .for_ _ _ _ _ body | .while_ _ _ body => body.inputsOnly
   | .alloc _ _ _ => false

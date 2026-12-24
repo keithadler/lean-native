@@ -826,7 +826,7 @@ theorem step_prefetch (rc : RunCall) (st : ExecState) {p : Operand} {a : BitVec 
   simp only [stepInstrBy, hp, hc]
 
 theorem correct_prefetch (src : Src) (off : Exp .i64) (loc : Fin 4) : Correct (.prefetch src off loc) := by
-  intro G pm vm n l cur st s fn T r hG hs _ hok _ _
+  intro G pm vm n l cur st s fn T r hG hq hs _ hok _ _
   obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok off hs.vb hs.vr
   have hs1 := hs.regs f1 m1 le
   obtain ⟨o, ho⟩ : ∃ o : BitVec 64, o = off.eval s.vars := ⟨_, rfl⟩
@@ -834,15 +834,15 @@ theorem correct_prefetch (src : Src) (off : Exp .i64) (loc : Fin 4) : Correct (.
     subst ho
     exact of_decide_eq_true (Bool.and_eq_true_iff.mp hok).2
   have e1' : evalOperand st1 (lowerE vm off n).op = .bits .i64 o := by rw [ho]; exact e1
-  obtain ⟨q, hq, p, op', ep, h1, h2, h3, h4⟩ := hs1.src hG src (by omega)
+  obtain ⟨q, hqm, p, op', ep, h1, h2, h3, h4⟩ := hs1.src hG src hq (by omega)
   have wf := hs1.mi.wf hG
   let c := lowerE vm off n
   let a := BitVec.ofNat 64 (p.toNat + o.toNat)
-  have ha : a.toNat = p.toNat + o.toNat := add_toNat (wf.sane q hq) (by omega)
+  have ha : a.toNat = p.toNat + o.toNat := add_toNat (wf.sane q hqm) (by omega)
   let st2 := bindReg st1 (rn c.n) (.ptr a)
   have f2 : Frame c.n st1 st2 := Frame.bind _ _ (Nat.le_refl _)
   have hc : accessCheck st2.mem a 1 1 false = none :=
-    access_ok (m := st1.mem) wf hq (by decide) (by rw [ha]; omega) (by rw [ha]; omega) _ (by simp)
+    access_ok (m := st1.mem) wf hqm (by decide) (by rw [ha]; omega) (by rw [ha]; omega) _ (by simp)
   refine Goes.instrs (st' := st2) (fun rc => ?_) ?_ (f1.trans f2 le)
   · have g1 := step_gep rc st1 c.n ep e1' (by omega)
     have g2 := step_prefetch rc st2 false loc (eval_reg_bind _ _ _) hc

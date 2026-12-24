@@ -1,11 +1,12 @@
 import LeanNative.Roadmap.Loop.DivisorPar
+import LeanNative.Roadmap.Loop.SieveProof
 import LeanNative.Roadmap.Loop.WrapStage
 
 /-!
-# `divisorK` on several threads: the obligation
+# The divisor sum on several threads: the obligation
 
 `divisorS` computes the root of the odd part, folds the candidates on `W` threads if the root is at least
-`payFrom W`, and otherwise calls `divisorK`. Both ways give the answer of the user's program, for every word.
+`payFrom W`, and otherwise calls `sieveK`. Both ways give the answer of the user's program, for every word.
 -/
 
 namespace LeanNative.Loop.Divisor
@@ -20,7 +21,7 @@ def payFrom (W : Nat) : Nat := max 1500000 (W * 375000)
 
 def divisorS : Stage where
   name := "k1s_divisor_sum"
-  whole := divisorK
+  whole := sieveK
   pre := rootK
   par := pairsP
   go W := .cmp .ule (c64 (payFrom W)) (v64 1)
@@ -156,7 +157,7 @@ theorem scaleK_ok (n w x : BitVec 64) : scaleK.inBounds [.word .i64 n, .word .i6
 
 /-- **The obligation**, for every word and every number of chunks. -/
 theorem divisor_fits (W : Nat) (n : UInt64) : divisorS.Fits W [.word .i64 n.toBitVec] := by
-  obtain ⟨d1, d2⟩ := divisor_denote n
+  obtain ⟨d1, d2⟩ := sieve_denote n
   obtain ⟨p1, w, p2, p3, p4, p5⟩ := rootK_ok n.toBitVec
   obtain ⟨M, m1, m2, m3⟩ := split_ok n.toBitVec
   refine ⟨d1, p1, fun w' hw _ => ?_⟩
