@@ -9,6 +9,7 @@ open LeanNative.Wrapped
 def d1 : Desc := sumDesc "f" "f0"
 def d2 : Desc := intsDesc "f" "f0" true
 def d3 : Desc := histDesc "f" "f0" true
+def d4 : Desc := walshDesc "f" "f0" true
 def old (d : Desc) : LLVMFn := { wrap d with name := "f0" }
 
 /-- The finished module for a wrapper around a stage. -/
@@ -23,7 +24,7 @@ def good (d : Desc) (s : Threaded) (W : Nat) (M : LLVMModule) : Bool :=
   (Shape.staged d s W).placed s.whole M && soleThreads M [(s, W)]
 
 def stages : List (Desc × Threaded) :=
-  [(d1, Divisor.divisorS), (d2, MaxSub.maxsubS), (d3, Hist.histS)]
+  [(d1, Divisor.divisorS), (d2, MaxSub.maxsubS), (d3, Hist.histS), (d4, WalshP.walshS)]
 -- every stage of the table is here, or it is the one with wrappers of its own (below)
 #guard (table.filterMap (·.parallel)).all fun p => stages.any (·.2.name == p.stage.name) || p.stage.name == E3.matmulS.name
 

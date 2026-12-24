@@ -9,6 +9,7 @@ import LeanNative.Backend.ParLLVMCheck
 import LeanNative.Roadmap.Loop.SSA
 import LeanNative.Roadmap.Loop.WrapUserPar
 import LeanNative.Roadmap.Loop.MatmulParDesc
+import LeanNative.Roadmap.Loop.WalshPar
 
 /-!
 # Kernels whose wrapper is proved
@@ -139,7 +140,12 @@ def table : List Proved := [
   { kernel := CrcFold.longKernel, shape := fun name old owned _ _ => .ok (.plain (Loop.crcDesc name old owned))
     lib := `LeanNative.Loop.user_crc, statement := `LeanNative.Loop.ComputesCRC },
   { kernel := walshKernel, shape := fun name old owned _ _ => .ok (.plain (walshDesc name old owned))
-    lib := `LeanNative.Loop.user_walsh, statement := `LeanNative.Loop.ComputesWords },
+    lib := `LeanNative.Loop.user_walsh, statement := `LeanNative.Loop.ComputesWords
+    parallel := some {
+      stage := Loop.WalshP.walshS
+      pays := fun W => s!"{Loop.WalshP.walshPays W / 8} <= elements <= 2^24"
+      library := `LeanNative.Roadmap.Loop.WrapUserWalshPar
+      lib := `LeanNative.Loop.user_walsh_par, statement := `LeanNative.Loop.ComputesWordsPar } },
   { kernel := KRules.placements 1 1, shape := fun name old _ _ _ => .ok (.plain (queensDesc name old))
     lib := `LeanNative.Loop.user_queens, statement := `LeanNative.Loop.ComputesCount },
   { kernel := Loop.MaxSub.maxlanesK, shape := fun name old owned _ _ => .ok (.plain (intsDesc name old owned))
