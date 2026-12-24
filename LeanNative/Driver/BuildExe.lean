@@ -719,6 +719,13 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         let plans ← match base with
           | some init => Algorithm.plans init env
           | none => pure []
+        let plans ← if plans.any (fun p => p.2.abi == .crc) then do
+          let cpu ← try IO.FS.readFile "/proc/cpuinfo" catch _ => pure ""
+          let flags := (cpu.splitOn "\n").filter (·.startsWith "flags")
+          let ok := arch == .x86_64 && !flags.isEmpty && flags.all fun line =>
+            ["avx512f", "vpclmulqdq"].all (line.splitOn " " |>.contains ·)
+          pure (plans.filter fun p => ok || p.2.abi != .crc)
+        else pure plans
         let syms := plans.map (·.1)
         let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
           enableDataflow cands syms
@@ -742,6 +749,7 @@ def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan
   let mut wrappers := []
   let mut fns := ll.fns
   for (sym,k) in plans do
+    if k.abi == .crc then guard (arch == .x86_64)
     let d ← m.decls.find? (·.name == sym)
     let fn ← ll.fns.find? (·.name == sym)
     let owned := fn.params.getLast!.ty == .ptr 0 && !d.params.getLast!.borrow

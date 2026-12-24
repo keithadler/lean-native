@@ -15,6 +15,7 @@ private def mkBytes := "lean_native_rt_mk_empty_byte_array"
 private def exclusive := "lean_native_rt_is_exclusive_obj"
 
 def deps : List LLVMExtern := [
+  Loop.pclDecl,
   ⟨"calloc",ptr,[u,u],none,[]⟩, ⟨"free",.void,[ptr],none,[]⟩, ⟨"memcpy",ptr,[ptr,ptr,u],none,[]⟩,
   ⟨mkArray,ptr,[ptr],none,[]⟩, ⟨mkBytes,ptr,[ptr],none,[]⟩,
   ⟨"lean_native_rt_dec_ref",.void,[ptr],none,[]⟩, ⟨exclusive,.int .i8,[ptr],none,[]⟩]
@@ -46,6 +47,14 @@ def wrap (plan : Plan) (fn : LLVMFn) (old : String) (owned : Bool) : Option LLVM
     return { fn with blocks := [entry,fallback,fast] }
   let view := arrayView a
   let n := r "n"
+  if plan.abi == .crc then
+    guard (args.map Prod.fst == [ptr] && fn.retTy == .int .i32)
+    let entry : LLVMBlock := ⟨"entry",[],view ++ [
+      .icmp "nz" .ne u n (c 0), .and_ "rem" .i64 n (c 255), .icmp "aligned" .eq u (r "rem") (c 0),
+      .and_ "ok" .i1 (r "nz") (r "aligned")],.condBr (r "ok") "fast" "fallback"⟩
+    let fast : LLVMBlock := ⟨"fast",[],[.call (some "ans") (.int .i32) plan.kernel.name [(ptr,r "src"),(u,n)]] ++
+      (if owned then [release a] else []),.ret (some (.int .i32,r "ans"))⟩
+    return {fn with blocks := [entry,fallback,fast]}
   if plan.abi == .stream then
     guard (args.map Prod.fst == [ptr,ptr,ptr] && fn.retTy == ptr && plan.kernel.out.isInto)
     guard (InPlace.checkAll plan.kernel)

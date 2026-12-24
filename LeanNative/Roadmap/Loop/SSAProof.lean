@@ -240,6 +240,12 @@ theorem lowerV_ssa {nl : Nat} {w : IntWidth} (e : VExp nl w) {vm : VMap} {S : Li
     have he := ihe (lowerV vm t (lowerV vm b (lowerV vm a n).n).n).n v3
     exact ha.then (hb.then (ht.then (he.then (lowerSel_ssa op _ _ _ _ (subL (subL (subL ha.op _) _) _)
       (subL (subL hb.op _) _) (subL ht.op _) he.op (by simp)))))
+  | clmul high a b iha ihb =>
+    have ha := iha n hv
+    have hb := ihb (lowerV vm a n).n (hv.app (regs n (lowerV vm a n).n))
+    refine ha.then (hb.then ⟨.cons ?_ rfl (.nil _ _), last_op _ (Nat.le_refl _)⟩)
+    simp [Have, insOps, opRegs, ← List.append_assoc]
+    exact ⟨subL ha.op _, hb.op⟩
   | shuffle mask a b iha ihb =>
     have ha := iha n hv
     have hb := ihb (lowerV vm a n).n (hv.app (regs n (lowerV vm a n).n))

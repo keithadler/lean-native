@@ -320,6 +320,7 @@ theorem laneCount_ok {k : Nat} (h : laneCount k = true) : k ≠ 0 ∧ k < 2 ^ 32
 theorem VExp.shape {w : IntWidth} (e : VExp nl w) (h : e.check = true) : nl ≠ 0 ∧ nl < 2 ^ 32 := by
   induction e with
   | splat | var => exact laneCount_ok h
+  | clmul => decide
   | bin op a b iha ihb => exact iha (Bool.and_eq_true_iff.mp h).1
   | sel op a b t e iha ihb iht ihe =>
     simp only [VExp.check, Bool.and_eq_true] at h; exact iht h.1.2
@@ -331,6 +332,25 @@ theorem getD_append {α : Type} {m : Nat} (a b : Vector α m) (j : Nat) (d : α)
   obtain ⟨⟨a⟩, ha⟩ := a
   obtain ⟨⟨b⟩, hb⟩ := b
   simp [List.getD_eq_getElem?_getD, Array.getD_eq_getD_getElem?]
+
+theorem decode_vv (a : Vector (BitVec IntWidth.i64.bits) 8) : decodePcl (vv .i64 a.toList) = some a := by
+  have aux (l : List (BitVec IntWidth.i64.bits)) : (l.map (LLVMVal.bits .i64)).mapM pclWord = some l := by
+    induction l with
+    | nil => rfl
+    | cons x l ih => simp [List.mapM_cons,ih,pclWord]
+  simp [decodePcl,vv,toList_ofList,aux]
+  apply congrArg some; cases a; simp [Vector.toList];rfl
+
+theorem step_pcl (rc : RunCall) {a b : Operand} {x y : Vector (BitVec IntWidth.i64.bits) 8}
+    (oa : OpT n (.vec 8 .i64) a) (ob : OpT n (.vec 8 .i64) b)
+    (ha : evalOperand st a = vv .i64 x.toList) (hb : evalOperand st b = vv .i64 y.toList) (high : Bool) :
+    stepInstrBy rc st (.call (some (rn n)) pclTy pclName [(pclTy,a),(pclTy,b),(.int .i8,.constInt .i8 (if high then 17 else 0))]) =
+      .inr (bindReg st (rn n) (vv .i64 (products high x y).toList)) := by
+  have h1 : evalTypedOperand st pclTy a = vv .i64 x.toList := (oa.typed st).trans ha
+  have h2 : evalTypedOperand st pclTy b = vv .i64 y.toList := (ob.typed st).trans hb
+  simp only [stepInstrBy,List.map_cons,List.map_nil,h1,h2]
+  have eq (z : BitVec IntWidth.i8.bits) : evalTypedOperand st (.int .i8) (.constInt .i8 z) = .bits .i8 z := rfl
+  rw [eq]; cases high <;> simp only [evalPcl,decode_vv] <;> rfl
 
 theorem lowerV_ok {w : IntWidth} (e : VExp nl w) (hc : e.check = true) {vm : VMap} {env : Env}
     {n : Nat} {st : ExecState} (hb : VBound n vm) (hv : VRel vm env st) :
@@ -360,6 +380,19 @@ theorem lowerV_ok {w : IntWidth} (e : VExp nl w) (hc : e.check = true) {vm : VMa
     simp only [execInstrsBy, c] at h0 h1 ⊢
     simp only [h0, h1]
   | var i => exact ⟨⟨st, fun _ => rfl, hv _, .refl _ _, rfl⟩, Nat.le_refl _, (hb _).op⟩
+  | clmul high a b iha ihb =>
+    obtain ⟨c1,c2⟩ := Bool.and_eq_true_iff.mp hc
+    have ha := iha c1 hb hv
+    have oa := (lowerV_static a hb).2
+    refine ha.append (d := ⟨_, _, _⟩) (fun s1 f1 e1 => ?_) rfl rfl rfl
+    have hb1 := hb.mono ha.le
+    have hb' := ihb c2 hb1 (hv.frame hb f1)
+    refine hb'.append (d := ⟨_,_,_⟩) (fun s2 f2 e2 => ?_) rfl rfl rfl
+    have hs := fun rc => step_pcl rc (x := a.eval env) (y := b.eval env) (oa.mono hb'.le)
+      (lowerV_static b hb1).2 ((oa.eval f2).trans e1) e2 high
+    refine ⟨⟨bindReg s2 (rn (lowerV vm b (lowerV vm a n).n).n) _, fun rc => ?_,eval_reg_bind _ _ _,
+      .bind _ _ (Nat.le_refl _),rfl⟩,Nat.le_succ _,.reg _ (Nat.lt_succ_self _)⟩
+    simp only [execInstrsBy,hs];rfl
   | @bin nl w op a b iha ihb =>
     have hn := (VExp.shape _ hc).2
     obtain ⟨c1, c2⟩ := Bool.and_eq_true_iff.mp hc

@@ -1,4 +1,4 @@
-import LeanNative.Backend.LLVMAst.Syntax
+import LeanNative.Backend.LLVMAst.Carryless
 
 namespace LeanNative.Backend.LLVMAst
 
@@ -849,7 +849,12 @@ def stepInstrBy
     | _ => .inl (.ub "select condition is not i1")
   | .call dst? retTy callee args cc _ _ =>
     let argVals := args.map fun pair => evalTypedOperand st pair.fst pair.snd
-    runCall st dst? cc retTy callee argVals
+    if callee == pclName && retTy == pclTy && cc == .ccc then
+      match evalPcl argVals, dst? with
+      | some v, some dst => .inr (bindReg st dst v)
+      | some _, none => .inr st
+      | none, _ => .inl (.ub "unsupported pclmulqdq.512 operands")
+    else runCall st dst? cc retTy callee argVals
   | .atomicrmw dst op ptrOp ty valOp _ord align _ =>
     match ty with
     | .int w =>

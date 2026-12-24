@@ -48,7 +48,7 @@ def kernel (elt bias : D) : K :=
 
 end WideWalsh
 
-inductive ABI where | slots | scan | board | grid | stream deriving BEq
+inductive ABI where | slots | scan | board | grid | stream | crc deriving BEq
 /-- The wrapper ABI and the exact programs installed in the host module. -/
 structure Plan where
   abi : ABI
