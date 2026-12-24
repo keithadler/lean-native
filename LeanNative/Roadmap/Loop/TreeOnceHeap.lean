@@ -362,6 +362,17 @@ theorem Only.touch {m m' : ByteMem} {H : List Ptr} (h : Only ps m m') (hh : Heap
   unfold Apart at this; unfold In at ha
   omega
 
+/-- The headers stay as they are. -/
+theorem Only.hdr {m m' : ByteMem} {H : List Ptr} (h : Only ps m m') (hh : Heap m O H) (hp : ∀ q ∈ ps, ∃ c v, ⟨q, c, .leaf v⟩ ∈ O) : Hdr m m' := by
+  refine fun k hk => ⟨by rw [h.allocs]; exact hk, fun a ha h1 h2 => h.bytes a fun q hq => ?_⟩
+  obtain ⟨c, v, hl⟩ := hp q hq
+  obtain ⟨k', k1, k2, k3, _⟩ := (show LeafC m q c v from hh.is _ hl).live
+  by_cases e : k.base = k'.base
+  · omega
+  · have := base_unique hh.wf hk k1 e
+    unfold Apart at this; unfold In at ha
+    omega
+
 /-- If the leaves have their old data again, the memory is the old one. -/
 theorem Only.same {m m' : ByteMem} {H H' : List Ptr} (h : Only ps m m') (hh : Heap m O H) (hh' : Heap m' O H') (hp : ∀ q ∈ ps, ∃ c v, ⟨q, c, .leaf v⟩ ∈ O) :
     Same m m' := by

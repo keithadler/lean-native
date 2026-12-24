@@ -319,7 +319,8 @@ theorem Done.of_same {A : Allocator} {m m1 m' : ByteMem} {O O' : List Slot} {t :
     Done A m O H p t R m' O' r :=
   ⟨h.heap, h.den, h.keep, ⟨fun k hk => h.touch.1 k (by rw [hs.allocs]; exact hk), fun k hk hx a ha =>
       (h.touch.2 k (by rw [hs.allocs]; exact hk) hx a ha).trans (hs.bytes a)⟩, h.kept,
-    fun x hx => (h.new x hx).imp id fun h1 h2 => h1 ((hs.live x).mpr h2), fun x hx => h.same x ((hs.live x).mpr hx), h.room⟩
+    fun x hx => (h.new x hx).imp id fun h1 h2 => h1 ((hs.live x).mpr h2), fun x hx => h.same x ((hs.live x).mpr hx), h.room,
+    fun k hk => ⟨(h.hdr k (by rw [hs.allocs]; exact hk)).1, fun a h1 h2 h3 => ((h.hdr k (by rw [hs.allocs]; exact hk)).2 a h1 h2 h3).trans (hs.bytes a)⟩, h.size⟩
 
 structure Front.Linked (d : Front) (M : LLVMModule) : Prop where
   walk : d.walk.Linked M
@@ -413,7 +414,8 @@ theorem once_ok {A : Allocator} (mk : Makes A mkBytes 1 248 1) {d : Front} (hL :
         refine fin (L' := mark d.walk.g ps L) d1 (ends_of r2 (Ends.cond (b' := Front.topDone) rfl e3 b3 rfl rfl
           (Ends.ret (st' := { s3 with prevBlock := some "node" }) rfl (.nil _) fun _ _ => congrArg (fun x => CalleeRes.returned (some x) m3) a3))) ?_
         exact ⟨h3, d2, kp, on3.touch hh sees.leaves, fun x hx => by rw [keys_mark]; exact hx, fun x hx => by rw [keys_mark] at hx; exact .inl hx,
-          fun x _ _ => refs_mark .., A.room_cells (A.room_mono room (by omega)) on3.allocs on3.next⟩
+          fun x _ _ => refs_mark .., A.room_cells (A.room_mono room (by omega)) on3.allocs on3.next,
+          on3.hdr hh sees.leaves, fun x hx => by rw [keys_mark] at hx; exact .inl hx⟩
       | false =>
         let t3 : ExecState := { s3 with prevBlock := some "node" }
         have r3 := r2.trans (Arrives.cond (M := M) (O := A.oracle) (fn := d.topFn) (b' := d.topUndo) (l := "node") (l1 := "done") (l2 := "undo") e3 b3 rfl)

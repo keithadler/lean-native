@@ -249,10 +249,78 @@ theorem Heap.less {m m' : ByteMem} {O : List Slot} {p : Ptr} {c c' : BitVec 32} 
     · exact .inl (.inr hq)
     · exact .inr hq
 
+/-! ## The size in the header
+
+Bytes 4 and 5 of an object hold its size (`m_cs_sz` of `lean.h`). The code never reads them, but the runtime does
+(`lean_object_byte_size`), so a new object must have them right. For the objects of the caller nothing is assumed: the walk
+leaves bytes 4 to 7 of every object as they are (`Hdr`). -/
+
+/-- Live blocks stay live and keep their bytes 4 to 7. -/
+def Hdr (m m' : ByteMem) : Prop :=
+  ∀ k ∈ m.allocs, k ∈ m'.allocs ∧ ∀ a, In a k → k.base + 4 ≤ a → a < k.base + 8 → m'.readByte a = m.readByte a
+
+theorem Hdr.refl (m : ByteMem) : Hdr m m := fun _ h => ⟨h, fun _ _ _ _ => rfl⟩
+
+theorem Hdr.trans {a b c : ByteMem} (h : Hdr a b) (h' : Hdr b c) : Hdr a c := fun k hk =>
+  ⟨(h' k (h k hk).1).1, fun x h1 h2 h3 => ((h' k (h k hk).1).2 x h1 h2 h3).trans ((h k hk).2 x h1 h2 h3)⟩
+
+theorem Touch.hdr {m m' : ByteMem} (h : Touch [] m m') : Hdr m m' := fun k hk => ⟨h.1 k hk, fun a ha _ _ => h.2 k hk nofun a ha⟩
+
+/-- A write outside bytes 4 to 7. -/
+theorem _root_.LeanNative.Loop.Tree.Two.Obj.hdr {m p sz fs} (hm : WF m) (h : Obj m p sz fs) {i : Nat} {t : LLVMType} {u : LLVMVal} (hu : Fit t u)
+    (h0 : 0 < t.byteSize) (hi : i + t.byteSize ≤ sz) (hd : i + t.byteSize ≤ 4 ∨ 8 ≤ i) : Hdr m (storeTypedVal m (offset p i) t u) := by
+  obtain ⟨k, k1, k2, k3, k4⟩ := h.live
+  have o := h.off hm (i := i) (by omega)
+  refine fun k' hk' => ⟨by rw [(store_allocs ..).1]; exact hk', fun a ha h1 h2 => read_outside hu ?_⟩
+  rw [o]
+  by_cases e : k'.base = k.base
+  · omega
+  · have := base_unique hm hk' k1 e
+    unfold Apart at this; unfold In at ha
+    omega
+
+/-- The header of the object at `p` has the size that belongs to its number of fields: 16 for a leaf, 24 for a node. -/
+def Sized (m : ByteMem) (p : Ptr) : Prop :=
+  Obj m p 16 [(4, .int .i16, .bits .i16 16#16), (6, .int .i8, .bits .i8 0#8)] ∨
+  Obj m p 24 [(4, .int .i16, .bits .i16 24#16), (6, .int .i8, .bits .i8 2#8)]
+
+theorem Sized.leaf {m p c v} (h : Sized m p) (o : LeafC m p c v) : loadVal m (offset p 4) (.int .i16) = .bits .i16 16#16 := by
+  rcases h with h | h
+  · exact (h.fld _ (.head _)).2.2
+  · have h1 := (h.fld (6, .int .i8, .bits .i8 2#8) (by simp)).2.2
+    rw [(o.fld (6, .int .i8, .bits .i8 0#8) (by simp)).2.2] at h1
+    cases h1
+
+theorem Sized.node {m p c k a b} (h : Sized m p) (o : NodeC m p c k a b) : loadVal m (offset p 4) (.int .i16) = .bits .i16 24#16 := by
+  rcases h with h | h
+  · have h1 := (h.fld (6, .int .i8, .bits .i8 0#8) (by simp)).2.2
+    rw [(o.fld (6, .int .i8, .bits .i8 2#8) (by simp)).2.2] at h1
+    cases h1
+  · exact (h.fld _ (.head _)).2.2
+
+theorem Sized.live {m p} (h : Sized m p) : Live m p := by
+  rcases h with h | h <;> (obtain ⟨k, k1, k2, _⟩ := h.live; exact ⟨k, k1, k2⟩)
+
+theorem Sized.congr {m m' : ByteMem} {p : Ptr} (hm : WF m) (h : Sized m p) {X : List Ptr} (ht : Touch X m m') (hp : p ∉ X) : Sized m' p :=
+  h.imp (·.congr hm ht hp) (·.congr hm ht hp)
+
+theorem _root_.LeanNative.Loop.Tree.Two.Obj.keep {m m' : ByteMem} {p sz fs} (hm : WF m) (h : Obj m p sz fs) (ht : Hdr m m') (hf : ∀ f ∈ fs, 4 ≤ f.1 ∧ f.1 + f.2.1.byteSize ≤ 8) :
+    Obj m' p sz fs := by
+  obtain ⟨k, k1, k2, k3, k4⟩ := h.live
+  refine ⟨⟨k, (ht k k1).1, k2, k3, k4⟩, fun f hf' => ?_⟩
+  obtain ⟨f1, f2, f3⟩ := h.fld f hf'
+  have := hf f hf'
+  have o := h.off hm (i := f.1) (by omega)
+  exact ⟨f1, f2, (loadVal_congr fun a h1 h2 => (ht k k1).2 a ⟨by omega, by omega⟩ (by omega) (by omega)).trans f3⟩
+
+theorem Sized.keep {m m' : ByteMem} {p : Ptr} (hm : WF m) (h : Sized m p) (ht : Hdr m m') : Sized m' p :=
+  h.imp (·.keep hm ht (by simp [LLVMType.byteSize, IntWidth.byteSize])) (·.keep hm ht (by simp [LLVMType.byteSize, IntWidth.byteSize]))
+
 /-! ## The result of the walk -/
 
 /-- One reference to `p` has been turned into one to `r`, which stands for the tree `t`; all other references stand for
-the trees they stood for, and nothing outside the objects `O` has changed. -/
+the trees they stood for, and nothing outside the objects `O` has changed. No header of an old object has changed but for
+the count, and the header of each new object has the right size. -/
 structure Done (A : Allocator) (m : ByteMem) (O : List Slot) (H : List Ptr) (p : Ptr) (t : Tree) (R : Nat)
     (m' : ByteMem) (O' : List Slot) (r : Ptr) : Prop where
   heap : Heap m' O' (r :: H)
@@ -263,6 +331,8 @@ structure Done (A : Allocator) (m : ByteMem) (O : List Slot) (H : List Ptr) (p :
   new : ∀ x ∈ keys O', x ∈ keys O ∨ ¬ Live m x
   same : ∀ x, Live m x → x ∉ keys O → refs O' (r :: H) x = refs O (p :: H) x
   room : A.Room R m'
+  hdr : Hdr m m'
+  size : ∀ x ∈ keys O', x ∈ keys O ∨ Sized m' x
 
 /-- New objects `N` hold the tree `t`; the old ones are as before. -/
 structure Copied (A : Allocator) (m : ByteMem) (O : List Slot) (H : List Ptr) (t : Tree) (R : Nat)
@@ -273,6 +343,7 @@ structure Copied (A : Allocator) (m : ByteMem) (O : List Slot) (H : List Ptr) (t
   new : ∀ x ∈ keys N, ¬ Live m x
   same : ∀ x, Live m x → refs (N ++ O) (r :: H) x = refs O H x
   room : A.Room R m'
+  size : ∀ x ∈ keys N, Sized m' x
 
 theorem keys_append (O O' : List Slot) : keys (O ++ O') = keys O ++ keys O' := List.map_append
 
@@ -280,12 +351,12 @@ variable {A : Allocator}
 
 /-- One new object. -/
 theorem Copied.one {m m' : ByteMem} {O H} {q : Ptr} {v : BitVec 32} {R : Nat} (h : Heap m O H) (hq : ¬ Live m q) (ht : Touch [q] m m')
-    (hm : WF m') (hi : (⟨q, 1#32, .leaf v⟩ : Slot).Is m') (hr : A.Room R m') : Copied A m O H (.leaf v) R m' [⟨q, 1#32, .leaf v⟩] q := by
+    (hm : WF m') (hi : (⟨q, 1#32, .leaf v⟩ : Slot).Is m') (hz : Sized m' q) (hr : A.Room R m') : Copied A m O H (.leaf v) R m' [⟨q, 1#32, .leaf v⟩] q := by
   have hk : q ∉ keys O := fun h1 => hq (keys_live h h1)
   have h1 := h.move ht hm fun x hx => List.mem_singleton.mp hx ▸ hk
   refine ⟨Heap.add (x := .leaf v) h1 hk (refs_new h hq) hi, .leaf (List.mem_singleton.mpr rfl) fun _ => by show nonneg 1#32 = true; decide,
     ⟨ht.1, fun k hk _ => ht.2 k hk fun x hx e => hq ⟨k, hk, List.mem_singleton.mp hx ▸ e⟩⟩,
-    fun x hx => List.mem_singleton.mp hx ▸ hq, fun x hx => ?_, hr⟩
+    fun x hx => List.mem_singleton.mp hx ▸ hq, fun x hx => ?_, hr, fun x hx => List.mem_singleton.mp hx ▸ hz⟩
   have : q ≠ x := fun e => hq (e ▸ hx)
   show refs (⟨q, 1#32, .leaf v⟩ :: O) (q :: H) x = _
   rw [refs_ref, refs_cons]
@@ -294,7 +365,7 @@ theorem Copied.one {m m' : ByteMem} {O H} {q : Ptr} {v : BitVec 32} {R : Nat} (h
 theorem Copied.node {m m1 m2 m3 : ByteMem} {O H} {l r : Tree} {a b q : Ptr} {N N' : List Slot} {k : BitVec 8} {R R' R'' : Nat}
     (h : Copied A m O H l R m1 N a) (h' : Copied A m1 (N ++ O) (a :: H) r R' m2 N' b)
     (hk : k ≠ 0#8) (hq : ¬ Live m2 q) (ht : Touch [q] m2 m3) (hm : WF m3)
-    (hi : (⟨q, 1#32, .node k a b⟩ : Slot).Is m3) (hr : A.Room R'' m3) :
+    (hi : (⟨q, 1#32, .node k a b⟩ : Slot).Is m3) (hz : Sized m3 q) (hr : A.Room R'' m3) :
     Copied A m O H (.node k l r) R'' m3 (⟨q, 1#32, .node k a b⟩ :: (N' ++ N)) q := by
   have hkq : q ∉ keys (N' ++ (N ++ O)) := fun h1 => hq (keys_live h'.heap h1)
   have h1 := h'.heap.move ht hm fun x hx => List.mem_singleton.mp hx ▸ hkq
@@ -303,7 +374,7 @@ theorem Copied.node {m m1 m2 m3 : ByteMem} {O H} {l r : Tree} {a b q : Ptr} {N N
   have r2 := (refs_perm (.refl _) (.swap a b H) q).symm.trans (refs_new h'.heap hq)
   refine ⟨?_, .node (List.mem_cons_self ..) (fun _ => by show nonneg 1#32 = true; decide) hk (h.den.sub (by simp +contextual)) (h'.den.sub (by simp +contextual)),
     ⟨fun k hk => ht.1 k (ht2.1 k hk), fun k hk hx a ha => (ht.2 k (ht2.1 k hk) (fun x hx e => hq ⟨k, ht2.1 k hk, List.mem_singleton.mp hx ▸ e⟩) a ha).trans (ht2.2 k hk hx a ha)⟩,
-    fun x hx => ?_, fun x hx => ?_, hr⟩
+    fun x hx => ?_, fun x hx => ?_, hr, fun x hx => ?_⟩
   · have := h2.add (x := .node k a b) hkq r2 hi
     rwa [← List.append_assoc] at this
   · simp only [keys, List.map_cons, List.map_append, List.mem_cons, List.mem_append] at hx
@@ -317,11 +388,18 @@ theorem Copied.node {m m1 m2 m3 : ByteMem} {O H} {l r : Tree} {a b q : Ptr} {N N
     rw [← e2, List.cons_append, refs_ref, refs_cons, List.append_assoc]
     simp only [beq_eq_false_iff_ne.mpr this]
     exact refs_perm (.refl _) (.swap ..) x
+  · simp only [keys, List.map_cons, List.map_append, List.mem_cons, List.mem_append] at hx
+    have up : ∀ {y}, Sized m2 y → Sized m3 y := fun {y} hy =>
+      hy.congr h'.heap.wf ht fun e => hq (List.mem_singleton.mp e ▸ hy.live)
+    rcases hx with rfl | hx | hx
+    · exact hz
+    · exact up (h'.size x hx)
+    · exact up ((h.size x hx).congr h.heap.wf h'.touch nofun)
 
 /-- After the copy of a shared object, one reference to it is given back. -/
 theorem Copied.done {m m1 m2 : ByteMem} {O H} {p r : Ptr} {t : Tree} {N : List Slot} {R : Nat} (h : Copied A m O (p :: H) t R m1 N r)
     {c c' : BitVec 32} {x : Cont} (hO : ⟨p, c, x⟩ ∈ O)
-    (hc : nonneg c = true) (h' : c = 0#32 ∧ c' = 0#32 ∨ c ≠ 0#32 ∧ c' = c - 1#32) (ht : Touch [p] m1 m2) (hm : WF m2)
+    (hc : nonneg c = true) (h' : c = 0#32 ∧ c' = 0#32 ∨ c ≠ 0#32 ∧ c' = c - 1#32) (ht : Touch [p] m1 m2) (hh : Hdr m1 m2) (hm : WF m2)
     (hi : (⟨p, c', x⟩ : Slot).Is m2) (hr : A.Room R m2) : ∃ O', Done A m O H p t R m2 O' r := by
   obtain ⟨O1, hp⟩ := perm_of_mem hO
   have pN : (N ++ O).Perm (⟨p, c, x⟩ :: (N ++ O1)) := (hp.append_left N).trans List.perm_middle
@@ -339,7 +417,7 @@ theorem Copied.done {m m1 m2 : ByteMem} {O H} {p r : Ptr} {t : Tree} {N : List S
     · exact ⟨e.count, List.mem_cons_of_mem _ he, id⟩
   have ke : ∀ y, y ∈ keys (⟨p, c', x⟩ :: (N ++ O1)) ↔ y ∈ keys (N ++ O) := fun y => (show y ∈ keys (⟨p, c, x⟩ :: (N ++ O1)) ↔ _ from ((pN.map Slot.ptr).mem_iff (a := y)).symm)
   refine ⟨_, h1, (h.den.sub (by simp +contextual)).mono sub, fun y _ n t' d => (d.sub (by simp +contextual)).mono sub,
-    h.touch.trans ht nofun fun q hq => List.mem_singleton.mp hq ▸ mem_keys hO, fun y hy => ?_, fun y hy => ?_, fun y hy hn => ?_, hr⟩
+    h.touch.trans ht nofun fun q hq => List.mem_singleton.mp hq ▸ mem_keys hO, fun y hy => ?_, fun y hy => ?_, fun y hy hn => ?_, hr, (Touch.hdr h.touch).trans hh, fun y hy => ?_⟩
   · rw [ke, keys_append]; exact List.mem_append_right _ hy
   · rw [ke, keys_append] at hy
     rcases List.mem_append.mp hy with hy | hy
@@ -348,10 +426,12 @@ theorem Copied.done {m m1 m2 : ByteMem} {O H} {p r : Ptr} {t : Tree} {N : List S
   · have hpy : p ≠ y := fun e => hn (e ▸ mem_keys hO)
     rw [← h.same y hy, refs_perm pN (.refl _), refs_ref, refs_ref, refs_ref, refs_cons, refs_cons]
     simp [hpy]
+  · rw [ke, keys_append] at hy
+    exact (List.mem_append.mp hy).symm.imp id fun hy => (h.size y hy).keep h.heap.wf hh
 
 /-- A leaf with one owner, rewritten in place. -/
 theorem Done.leaf {m m' : ByteMem} {O H} {p : Ptr} {v v' : BitVec 32} {R : Nat} (h : Heap m O (p :: H)) (hO : ⟨p, 1#32, .leaf v⟩ ∈ O)
-    (ht : Touch [p] m m') (hm : WF m') (hi : (⟨p, 1#32, .leaf v'⟩ : Slot).Is m') (hr : A.Room R m') :
+    (ht : Touch [p] m m') (hh : Hdr m m') (hm : WF m') (hi : (⟨p, 1#32, .leaf v'⟩ : Slot).Is m') (hr : A.Room R m') :
     ∃ O', Done A m O H p (.leaf v') R m' O' p := by
   obtain ⟨O1, hp, h1, h2, h3⟩ := h.take hO
   have nk := not_kid h3
@@ -360,15 +440,15 @@ theorem Done.leaf {m m' : ByteMem} {O H} {p : Ptr} {v v' : BitVec 32} {R : Nat} 
     .leaf (List.mem_cons_self ..) fun _ => by show nonneg 1#32 = true; decide,
     fun y hy n t' d => (d.drop hp nk.1 (nk.2 y hy)).sub fun e he => List.mem_cons_of_mem _ he,
     ⟨ht.1, fun k hk hx => ht.2 k hk fun q hq => hx q (List.mem_singleton.mp hq ▸ mem_keys hO)⟩,
-    fun y hy => (ke y).mpr hy, fun y hy => .inl ((ke y).mp hy), fun y _ _ => ?_, hr⟩
+    fun y hy => (ke y).mpr hy, fun y hy => .inl ((ke y).mp hy), fun y _ _ => ?_, hr, hh, fun y hy => .inl ((ke y).mp hy)⟩
   rw [refs_perm hp (.refl _), refs_ref, refs_ref, refs_cons, refs_cons]; rfl
 
 /-- A node with one owner: its first child, then its last one. -/
 theorem Done.node {m m1 m1' m2 m2' : ByteMem} {O O1 O2 O3 : List Slot} {H : List Ptr} {q a b a' b' : Ptr} {k : BitVec 8} {l r : Tree} {R R' R'' : Nat}
     (hO : ⟨q, 1#32, .node k a b⟩ ∈ O) (hp : O.Perm (⟨q, 1#32, .node k a b⟩ :: O1)) (hq : q ∉ keys O1)
     (h0 : refs O1 (a :: b :: H) q = 0) (hk : k ≠ 0#8)
-    (h1 : Done A m O1 (b :: H) a l R m1 O2 a') (t1 : Touch [q] m1 m1')
-    (h2 : Done A m1' O2 (a' :: H) b r R' m2 O3 b') (t2 : Touch [q] m2 m2') (w2 : WF m2')
+    (h1 : Done A m O1 (b :: H) a l R m1 O2 a') (t1 : Touch [q] m1 m1') (z1 : Hdr m1 m1') (w1 : WF m1')
+    (h2 : Done A m1' O2 (a' :: H) b r R' m2 O3 b') (t2 : Touch [q] m2 m2') (z2 : Hdr m2 m2') (w2 : WF m2')
     (hi : (⟨q, 1#32, .node k a' b'⟩ : Slot).Is m2') (hr : A.Room R'' m2') (hl : Live m q) :
     Done A m O H q (.node k l r) R'' m2' (⟨q, 1#32, .node k a' b'⟩ :: O3) q := by
   have nk := not_kid h0
@@ -383,7 +463,8 @@ theorem Done.node {m m1 m1' m2 m2' : ByteMem} {O O1 O2 O3 : List Slot} {H : List
   have ti : ∀ x ∈ keys O2, x ∈ keys O1 ∨ ¬ Live m x := h1.new
   refine ⟨?_, .node (List.mem_cons_self ..) (fun _ => by show nonneg 1#32 = true; decide) hk
       ((h2.keep a' (List.mem_cons_self ..) _ _ h1.den).sub fun e he => List.mem_cons_of_mem _ he)
-      (h2.den.sub fun e he => List.mem_cons_of_mem _ he), fun y hy n t' d => ?_, ?_, fun x hx => ?_, fun x hx => ?_, fun x hx hn => ?_, hr⟩
+      (h2.den.sub fun e he => List.mem_cons_of_mem _ he), fun y hy n t' d => ?_, ?_, fun x hx => ?_, fun x hx => ?_, fun x hx hn => ?_, hr,
+      ((h1.hdr.trans z1).trans h2.hdr).trans z2, fun x hx => ?_⟩
   · exact Heap.add (x := .node k a' b') ((h2.heap.move t2 w2 fun x hx => List.mem_singleton.mp hx ▸ hq3).perm (.refl _) (.swap ..)) hq3
       ((go q hl hq).trans h0) hi
   · have d1 := d.drop hp nk.1 (nk.2 y (by simp [hy]))
@@ -409,5 +490,10 @@ theorem Done.node {m m1 m1' m2 m2' : ByteMem} {O O1 O2 O3 : List Slot} {H : List
   · have hn : x ≠ q ∧ x ∉ keys O1 := by simpa [ko] using hn
     rw [refs_perm hp (.refl _), refs_ref, refs_ref, refs_cons, refs_cons]
     exact congrArg (· + _) (go x hx hn.2)
+  · rcases List.mem_cons.mp hx with rfl | hx
+    · exact .inl ((ko _).mpr (.inl rfl))
+    · rcases h2.size x hx with h | h
+      · exact (h1.size x h).imp (fun h => (ko x).mpr (.inr h)) fun h => ((h.keep h1.heap.wf z1).keep w1 h2.hdr).keep h2.heap.wf z2
+      · exact .inr (h.keep h2.heap.wf z2)
 
 end LeanNative.Loop.Tree.Two.Checked

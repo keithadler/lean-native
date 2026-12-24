@@ -70,7 +70,8 @@ whose objects may be shared with each other and with other trees; `H` are the ot
 the objects.
 * If no count in the tree is negative (no object belongs to several threads), it returns a reference `r` to the tree `f x`. By `Done`,
   each other reference stands for the tree it stood for, the counts are again the numbers of references, and nothing outside
-  the objects `L` has changed.
+  the objects `L` has changed; each new object has its size in the header (`Sized`), and the headers of old objects change
+  only in the count (`Hdr`).
 * Else the call is the call of the function that Lean compiled, with the same argument in the same state.
 
 Assumed:

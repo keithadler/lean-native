@@ -1,4 +1,4 @@
-import LeanNative.Roadmap.Loop.TreeUser
+import LeanNative.Roadmap.Loop.TreeOnce
 import LeanNative.Roadmap.Loop.DropScalars
 
 /-!
@@ -56,10 +56,7 @@ theorem den (n : Bool) : Den n objects tree 4096#64 :=
 
 def walk : Walk := ⟨"walk", "check", "own", "copy", "share", "stock", [.bin .add (.var 0) (.lit 1#32)]⟩
 
-theorem runs (A : Allocator) (hR : A.Room = BumpRoom) (M : LLVMModule) (hM : walk.placed M = true) : ∃ r m' L',
-    (∀ dst, Calls M (withRt A).oracle { mem := mem } (some dst) ptrTy walk.top [.ptr 4096#64] (bindReg { mem := m' } dst (.ptr r))) ∧
-      Done (withRt A) mem objects [4096#64] 4096#64 (.node 1#8 (.leaf 6#32) (.leaf 6#32)) 0 m' L' r :=
-  (walk_ok (sizedModel A hR).bytes (Walk.placed_links hM) (R := 0) { mem := mem } heap (den false) (by
+theorem room (A : Allocator) (hR : A.Room = BumpRoom) : (withRt A).Room (0 + 56 * size tree) mem := by
     show A.Room _ _
     rw [hR]
     have hn : mem.nextAlloc = 4144 := by simp [mem, nodeAt, leafAt, wr, (store_allocs ..).2]
@@ -67,6 +64,19 @@ theorem runs (A : Allocator) (hR : A.Room = BumpRoom) (M : LLVMModule) (hM : wal
     · show ∀ k ∈ mem.allocs, k.base + k.size ≤ mem.nextAlloc
       rw [mem_allocs, hn]; decide
     · show max mem.nextAlloc 4096 + _ < _
-      rw [hn]; decide)).1 (den true)
+      rw [hn]; decide
+
+theorem runs (A : Allocator) (hR : A.Room = BumpRoom) (M : LLVMModule) (hM : walk.placed M = true) : ∃ r m' L',
+    (∀ dst, Calls M (withRt A).oracle { mem := mem } (some dst) ptrTy walk.top [.ptr 4096#64] (bindReg { mem := m' } dst (.ptr r))) ∧
+      Done (withRt A) mem objects [4096#64] 4096#64 (.node 1#8 (.leaf 6#32) (.leaf 6#32)) 0 m' L' r :=
+  (walk_ok (sizedModel A hR).bytes (Walk.placed_links hM) (R := 0) { mem := mem } heap (den false) (room A hR)).1 (den true)
+
+/-- The walk with a way back, on the same memory. -/
+def front : Front := ⟨"top", "try", "undo", walk, [.bin .sub (.var 0) (.lit 1#32)]⟩
+
+theorem runs_once (A : Allocator) (hR : A.Room = BumpRoom) (M : LLVMModule) (hM : front.placed M = true) : ∃ r m' L',
+    (∀ dst, Calls M (withRt A).oracle { mem := mem } (some dst) ptrTy front.top [.ptr 4096#64] (bindReg { mem := m' } dst (.ptr r))) ∧
+      Done (withRt A) mem objects [4096#64] 4096#64 (.node 1#8 (.leaf 6#32) (.leaf 6#32)) 0 m' L' r :=
+  (once_ok (sizedModel A hR).bytes (Front.placed_links hM) (invert_ok (by decide)) (R := 0) { mem := mem } heap (den false) (room A hR)).1 (den true)
 
 end LeanNative.Loop.Tree.Two.Checked.ShareDemo
