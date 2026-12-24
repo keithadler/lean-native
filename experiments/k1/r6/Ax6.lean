@@ -10,17 +10,26 @@ import LeanNative.Roadmap.Loop.WrapGridExample
 open LeanNative.Loop
 #check @user_ints
 #check @user_sum
+#check @user_sieve
 #check @user_lowerBounds
 #print axioms user_ints
 #print axioms user_sum
+#print axioms user_sieve
 #print axioms user_lowerBounds
 #print axioms MaxSub.maxlanes_denote
 #print axioms Divisor.divisor_denote
+#print axioms Divisor.mul_inv32
+#print axioms Divisor.passes_block
+#print axioms Divisor.blocks_ok
+#print axioms Divisor.sieve_denote
+#print axioms Divisor.sieve_machine_all
 #print axioms word_placed
 #print axioms ints_placed
 #print axioms sum_placed
+#print axioms sieve_placed
 #print axioms Demo.ints_call
 #print axioms Demo.divisor_call
+#print axioms Demo.sieve_call
 #print axioms into_run
 #print axioms view_fast
 #print axioms view_fallback

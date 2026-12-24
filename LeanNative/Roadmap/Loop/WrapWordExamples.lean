@@ -4,7 +4,7 @@ import LeanNative.Roadmap.Loop.WrapExamples
 /-!
 # Concrete calls of the wrappers that return a word
 
-The premises of `user_ints` and `user_sum` are met by these calls, for the model `runtimeModel` of the
+The premises of `user_ints`, `user_sum` and `user_sieve` are met by these calls, for the model `runtimeModel` of the
 runtime.
 -/
 
@@ -13,7 +13,7 @@ namespace LeanNative.Loop.Demo
 open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 open LeanNative.LoopABI (Ptr Object)
 open LeanNative.Loop.MaxSub (maxlanesK)
-open LeanNative.Loop.Divisor (divisorK)
+open LeanNative.Loop.Divisor (divisorK sieveK)
 
 abbrev intsD : Desc := intsDesc "best" "best_original" false
 
@@ -54,6 +54,20 @@ theorem sumModule_placed : divisorD.placed divisorK divisorModule = true :=
 /-- 1 + 2 + 3 + 6, in empty memory. -/
 theorem divisor_call : ReturnsWord (withRt bump) rt divisorModule { mem := {} } "sum" [.bits .i64 6#64] [] [] 12#64 := by
   have := user_sum rfl "sum" rt "sum_original" divisorModule sumModule_placed { mem := {} }
+    ⟨fun _ h => (List.not_mem_nil h).elim, .nil⟩ 6 [] (fun _ h => (List.not_mem_nil h).elim)
+    (bump_room (by decide))
+  have e : (_root_.DivisorSum.divisorSum 6).toBitVec = 12#64 := by decide +kernel
+  rw [e] at this
+  exact this
+
+def sieveModule : LLVMModule := wrapInto divisorD (lowerModule sieveK)
+
+theorem sieveModule_placed : divisorD.placed sieveK sieveModule = true :=
+  Desc.placed_wrapInto (by decide +kernel) (by decide +kernel)
+
+/-- 1 + 2 + 3 + 6 by the kernel with the sieve, in empty memory. -/
+theorem sieve_call : ReturnsWord (withRt bump) rt sieveModule { mem := {} } "sum" [.bits .i64 6#64] [] [] 12#64 := by
+  have := user_sieve rfl "sum" rt "sum_original" sieveModule sieveModule_placed { mem := {} }
     ⟨fun _ h => (List.not_mem_nil h).elim, .nil⟩ 6 [] (fun _ h => (List.not_mem_nil h).elim)
     (bump_room (by decide))
   have e : (_root_.DivisorSum.divisorSum 6).toBitVec = 12#64 := by decide +kernel

@@ -1,5 +1,6 @@
 import LeanNative.Driver.RuleEngine
 import LeanNative.Roadmap.Loop.WrapViewDesc
+import LeanNative.Roadmap.Loop.SieveK
 import LeanNative.Roadmap.Loop.OwnDesc
 import LeanNative.Roadmap.Loop.CheckDesc
 import LeanNative.Roadmap.Loop.Consume
@@ -109,8 +110,8 @@ def table : List Proved := [
     lib := `LeanNative.Loop.user_queens, statement := `LeanNative.Loop.ComputesCount },
   { kernel := Loop.MaxSub.maxlanesK, shape := fun name old owned _ _ => .ok (.plain (intsDesc name old owned))
     lib := `LeanNative.Loop.user_ints, statement := `LeanNative.Loop.ComputesInts },
-  { kernel := Loop.Divisor.divisorK, shape := fun name old _ _ _ => .ok (.plain (sumDesc name old))
-    lib := `LeanNative.Loop.user_sum, statement := `LeanNative.Loop.ComputesWord },
+  { kernel := Loop.Divisor.sieveK, shape := fun name old _ _ _ => .ok (.plain (sumDesc name old))
+    lib := `LeanNative.Loop.user_sieve, statement := `LeanNative.Loop.ComputesSieved },
   { kernel := Loop.lowerBoundInto
     shape := fun name old owned new _ =>
       if owned then .ok (.record (searchView name old (innerName new name))) else .error "borrowed record"

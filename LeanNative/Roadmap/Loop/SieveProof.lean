@@ -367,9 +367,4 @@ theorem sieve_machine_all (n : UInt64) : ∃ F m', ∀ f, F ≤ f → ∀ dst,
     (lowerModule_hosts sieveK_check) {} ⟨by simp, by simp⟩ ⟨by simp, by decide⟩ n
   exact ⟨F, m', run⟩
 
-#print axioms blocks_ok
-#print axioms sieve_denote
-#print axioms sieve_machine
-#print axioms sieve_machine_all
-
 end LeanNative.Loop.Divisor

@@ -77,6 +77,14 @@ def ComputesWord (f : UInt64 → UInt64) (name : String) : Prop :=
   ∀ (st : ExecState), WF st.mem → ∀ (n : UInt64) (rest : List Ptr), R.refs.Refs st.mem rest →
     A.Room 0 st.mem → ReturnsWord A R M st name [.bits .i64 n.toBitVec] [] rest (f n).toBitVec
 
+/-- `ComputesWord` for the kernel with the 32-bit sieve: **the function called `name` computes
+`f : UInt64 → UInt64`** for every argument. -/
+def ComputesSieved (f : UInt64 → UInt64) (name : String) : Prop :=
+  ∀ {A : Allocator} (R : Runtime A) (old : String) (M : LLVMModule),
+    (sumDesc name old).placed Divisor.sieveK M = true →
+  ∀ (st : ExecState), WF st.mem → ∀ (n : UInt64) (rest : List Ptr), R.refs.Refs st.mem rest →
+    A.Room 0 st.mem → ReturnsWord A R M st name [.bits .i64 n.toBitVec] [] rest (f n).toBitVec
+
 theorem user_walsh {f : Array UInt32 → Array UInt32} (h : f = _root_.Walsh.walshHadamard) (name : String) :
     ComputesWords f name := by
   subst h
@@ -100,5 +108,11 @@ theorem user_sum {f : UInt64 → UInt64} (h : f = _root_.DivisorSum.divisorSum) 
   subst h
   intro A R old M hf st hm n rest href hr
   exact sum_placed R hf st hm n href hr
+
+theorem user_sieve {f : UInt64 → UInt64} (h : f = _root_.DivisorSum.divisorSum) (name : String) :
+    ComputesSieved f name := by
+  subst h
+  intro A R old M hf st hm n rest href hr
+  exact sieve_placed R hf st hm n href hr
 
 end LeanNative.Loop

@@ -1,17 +1,18 @@
 import LeanNative.Roadmap.Loop.WrapWalsh
 import LeanNative.Roadmap.Loop.WrapInt32
 import LeanNative.Roadmap.Loop.MaxSubLanesMain
-import LeanNative.Roadmap.Loop.DivisorProof
+import LeanNative.Roadmap.Loop.SieveProof
 
 /-!
 # Functions that return a word
 
 `word_placed` is `wrap_correct` for a kernel that returns a word: what is left is one statement about
-values. Two instances:
+values. Three instances:
 
 * `ints_placed`: `MaxSub.maxSubarray : Array Int32 → Int64`, by the kernel with 16 lanes, for arrays of
   at most `2 ^ 32` elements. No premise on the elements.
 * `sum_placed`: `DivisorSum.divisorSum : UInt64 → UInt64`, for every word. The guard is `true`.
+* `sieve_placed`: the same function by the kernel with the 32-bit sieve, which the driver uses.
 -/
 
 set_option linter.unusedSimpArgs false
@@ -137,7 +138,7 @@ theorem ints_placed {A : Allocator} (R : Runtime A) {name old : String} {owned :
 
 /-! ## A word -/
 
-open LeanNative.Loop.Divisor (divisorK)
+open LeanNative.Loop.Divisor (divisorK sieveK)
 
 theorem sum_wraps (name old : String) : (sumDesc name old).Wraps divisorK :=
   ⟨rfl, rfl, Divisor.divisorK_check, _, rfl⟩
@@ -155,5 +156,23 @@ theorem sum_placed {A : Allocator} (R : Runtime A) {name old : String} {M : LLVM
   refine (word_placed R hf (sum_wraps name old) rfl st hm hrep (rest := rest) href hr fun _ => ?_).1 hit
   have := Divisor.divisor_denote n
   exact ⟨this.1, Nat.le_of_eq (Divisor.divisorK_used _), this.2⟩
+
+theorem sieve_wraps (name old : String) : (sumDesc name old).Wraps sieveK :=
+  ⟨rfl, rfl, Divisor.sieveK_check, _, rfl⟩
+
+/-- **`sum_placed` for the kernel with the sieve.** The wrapper is the same, because the kernel has the same
+name and the same parameter. -/
+theorem sieve_placed {A : Allocator} (R : Runtime A) {name old : String} {M : LLVMModule}
+    (hf : (sumDesc name old).placed sieveK M = true) (st : ExecState) (hm : WF st.mem) (n : UInt64)
+    {rest : List Ptr} (href : R.refs.Refs st.mem rest) (hr : A.Room 0 st.mem) :
+    ReturnsWord A R M st name [.bits .i64 n.toBitVec] [] rest (_root_.DivisorSum.divisorSum n).toBitVec := by
+  have e : n.toBitVec.setWidth 64 = n.toBitVec := BitVec.setWidth_eq _
+  have hrep : ObjRep st.mem (sumDesc name old).params [.word .i64 n.toBitVec] [.bits .i64 n.toBitVec] :=
+    e ▸ ObjRep.word (m := st.mem) .i64 .i64 n.toBitVec .nil
+  have hit : (sumDesc name old).hit [.word .i64 n.toBitVec] = true :=
+    (truth_andE _ _ _).trans ((Bool.true_and _).trans rfl)
+  refine (word_placed R hf (sieve_wraps name old) rfl st hm hrep (rest := rest) href hr fun _ => ?_).1 hit
+  have := Divisor.sieve_denote n
+  exact ⟨this.1, Nat.le_of_eq (Divisor.sieveK_used _), this.2⟩
 
 end LeanNative.Loop
