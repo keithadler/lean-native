@@ -352,6 +352,9 @@ def frontend (base : Environment) (src file : String) (modName : Name) : IO (Opt
     IO.eprintln (← msg.toString)
   return if s.commandState.messages.hasErrors then none else some s.commandState.env
 
+/-- The compiler passes `frontend` adds. -/
+def passes : List Name := [`e2ExplicitBorrow, `e2OwnStream]
+
 def plans (base env : Environment) : IO (List Plan) := do
   Wrapped.requireLibrary
   let lanes := (← IO.getEnv "LEAN_NATIVE_E2_WALSH_LANES") == some "1"
