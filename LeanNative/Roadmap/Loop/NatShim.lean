@@ -24,7 +24,10 @@ theorem tail_call {M : LLVMModule} {O : Oracle} {k f : Nat} {fn : LLVMFn} {st s 
   have e : ∀ rc : RunCall, execInstrsBy rc s' [.call (some x) ptrTy g ops] =
       match rc s' (some x) .ccc ptrTy g (ops.map (fun a => evalTypedOperand s' a.1 a.2)) with
       | .inl o => .inl o
-      | .inr t => .inr t := fun rc => rfl
+      | .inr t => .inr t := fun rc => by
+    simp only [execInstrsBy, stepInstrBy, show (ptrTy == pclTy) = false from rfl, Bool.and_false, Bool.false_and,
+      Bool.false_eq_true, ite_false]
+    rfl
   have h' := (execInstrs_append (RC M O k) is [.call (some x) ptrTy g ops] _ _ h).trans (e _)
   rw [ha] at h'
   rcases call_shape M O k ptrTy rfl g args st.mem st.globals with ⟨o, h1, h2⟩ | ⟨v, m', h2⟩
