@@ -1,6 +1,6 @@
 import LeanNative.Roadmap.Loop.Par
 import LeanNative.Roadmap.Loop.Lower
-import LeanNative.Roadmap.Par.ParLower
+import LeanNative.Backend.ParLower
 
 /-!
 # Code for `Par` with threads

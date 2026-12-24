@@ -1,11 +1,12 @@
 import LeanNative.Semantics.Equiv
-import LeanNative.Roadmap.Replace.Kernel
+import LeanNative.Transform.Replace.Kernel
+import LeanNative.Transform.ParCheck
 
 /-!
-# Step 2a: what `lower` and `install` must satisfy for word parameters
+# What `lower` must satisfy for word parameters
 
-Statements only. `lower` and `install` are arguments here, so nobody can weaken the statement
-together with the implementation. Array parameters are step 2b and have their own contract.
+Statements only. `lower` is an argument here, so nobody can weaken the statement together with the
+implementation. Array parameters are not covered.
 
 A `K` with word parameters reads no object, owns none and returns none. The call can therefore
 promise that the heap is unchanged, and no reference counting rule is needed.
@@ -61,14 +62,6 @@ def wordCode (vars : List (VarId × ScalarTy)) (jps : List (JoinPointId × Nat))
   | .ret x => vars.lookup x == some .i64
   | _ => false
 
-/-- Variables and join points bound in word-only code. -/
-def binders : Code → List VarId × List JoinPointId
-  | .letLit x _ _ k | .letOp x _ _ _ k => (x :: (binders k).1, (binders k).2)
-  | .jp j ps body k => (ps.map (·.id) ++ (binders body).1 ++ (binders k).1,
-      j :: (binders body).2 ++ (binders k).2)
-  | .guard _ a b => ((binders a).1 ++ (binders b).1, (binders a).2 ++ (binders b).2)
-  | _ => ([], [])
-
 /-- The interface and the form of the lowered declaration. -/
 structure Shape (name : String) (k : K) (d : Decl) : Prop where
   name_eq : d.name = name
@@ -95,60 +88,5 @@ def LowerSpec (lower : String → K → Decl) : Prop :=
   ∀ (name : String) (k : K), k.wf = true → k.scalar = true →
     Shape name k (lower name k) ∧
     ∀ P : ProgEnv, P.decls.find? (·.name == name) = some (lower name k) → CallOK P name k
-
-/-- A module in which `name` can be replaced by `k`. Stated without `install`. A declaration without
-parameters is a constant, read through `constReads` and not by a call, so it is excluded. The C
-wrapper of a constant read is a symbol of its own and must not have this name. -/
-def Replaceable (m : LNIR0.Module) (name : String) (k : K) : Prop :=
-  k.params ≠ [] ∧ ∃ pre d post, m.decls = pre ++ d :: post ∧
-    d.name = name ∧ sig d = k.sig ∧ d.retTy = .scalar .i64 ∧
-    (∀ e ∈ pre ++ post, e.name ≠ name) ∧ (∀ s ∈ m.externSigs, s.1 ≠ name) ∧
-    (∀ r ∈ m.constReads, r.1 ≠ name)
-
-/-- `m'` is `m` with the one declaration of that name replaced, all else the same and in place. -/
-def Replaced (lower : String → K → Decl) (m m' : LNIR0.Module) (name : String) (k : K) : Prop :=
-  ∃ pre d post, m.decls = pre ++ d :: post ∧ d.name = name ∧
-    m' = { m with decls := pre ++ lower name k :: post }
-
-/-- The obligation on `install`: it answers exactly on the replaceable modules, only with the
-replaced module, and calls in that module have the meaning of `k`. -/
-def InstallSpec (lower : String → K → Decl)
-    (install : LNIR0.Module → String → K → Option LNIR0.Module) : Prop :=
-  ∀ (m : LNIR0.Module) (name : String) (k : K), k.wf = true → k.scalar = true →
-    (Replaceable m name k → ∃ m', install m name k = some m') ∧
-    (∀ m', install m name k = some m' →
-      Replaceable m name k ∧ Replaced lower m m' name k ∧
-      ∀ P : ProgEnv, P.decls = m'.decls → CallOK P name k)
-
-/-- `divisor_sum` as data. -/
-def kDivisorSum : K where
-  params := [.u64]
-  count := .param 0
-  init := .lit 0
-  step := .ite .eq (.bin .mod (.param 0) (.bin .add .idx (.lit 1))) (.lit 0)
-    (.bin .add .acc (.bin .add .idx (.lit 1))) .acc
-  result := .acc
-
-example : kDivisorSum.wf = true ∧ kDivisorSum.scalar = true := by decide
-example (x : UInt64) : kDivisorSum.denote x = kDivisorSum.value [x] := rfl
-
-/-- Subtraction: tells swapped parameters of equal type apart. -/
-def kSub : K where
-  params := [.u64, .u64]
-  count := .lit 0
-  init := .bin .sub (.param 0) (.param 1)
-  step := .acc
-  result := .acc
-
-example : kSub.wf = true ∧ kSub.scalar = true := by decide
-example : kSub.value [7, 2] = 5 ∧ kSub.value [2, 7] ≠ 5 := by decide
-
-/-- The value does not depend on the heap or on names: two calls in a row are both covered. -/
-theorem CallOK.ret {P name k} (H : CallOK P name k) (env : VarEnv) (h : Heap) (vars xs dst)
-    (hl : xs.length = k.params.length) (hv : vars.mapM env.lookup? = some (xs.map word)) :
-    OmniEval P env [] h (.call dst (.scalar .i64) name vars (.ret dst))
-      (fun v t => v = word (k.value xs) ∧ t = h) :=
-  H env [] h vars xs dst _ _ hl hv
-    (.ret (v := word (k.value xs)) (by simp [VarEnv.lookup?, VarEnv.bind]) (by simp [valWellFormed, word]) ⟨rfl, rfl⟩)
 
 end LeanNative.Replace

@@ -136,8 +136,8 @@ theorem wrapInto_linked {d : Desc} {M : LLVMModule} (h : d.fresh M = true) :
     d.Linked (wrapInto d M) := by
   have hn := d.fresh_name h
   have hn' := hn
-  simp only [Desc.fresh, Bool.and_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨_, h2⟩, _⟩, h3⟩ := h
+  simp only [Desc.fresh, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff] at h
+  obtain ⟨⟨⟨_, h2, _⟩, _⟩, h3⟩ := h
   have hx : ∀ g, [d.name, d.old, mkArray, mkBytes, decRef].contains g = true →
       M.fns.find? (fun f => f.name == g) = none := fun g hg => by
     refine List.find?_eq_none.mpr fun f hf e => ?_

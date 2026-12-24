@@ -28,9 +28,10 @@ def Desc.wide (d : Desc) : Bool :=
   match d.ret with | .word w => w == .i32 || w == .i64 | _ => true
 
 /-- All that is asked of the names: the wrapper is new in `M`, the runtime and the original function are
-external. -/
+external, and the latter is no thread operation. -/
 def Desc.fresh (d : Desc) (M : LLVMModule) : Bool :=
-  d.wide && !wrapTaken.contains d.name && !reserved.contains d.old && d.old != d.name &&
+  d.wide && !wrapTaken.contains d.name &&
+  !(reserved.contains d.old || "pthread_".toList.isPrefixOf d.old.toList) && d.old != d.name &&
   M.fns.all fun f => ![d.name, d.old, mkArray, mkBytes, decRef].contains f.name
 
 /-- The function called `g` in `M`. -/

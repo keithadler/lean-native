@@ -1,5 +1,6 @@
 import LeanNative
 import LeanNative.Driver.Telemetry
+import LeanNative.Driver.Par
 
 namespace LeanNative.Driver
 
@@ -445,6 +446,9 @@ def runMain (args : List String) : IO UInt32 := do
       let arch := TargetArch.hostDefault
       let enableDataflow := rest.contains "--enable-dataflow"
       let start ← IO.monoMsNow
+      let (built, parRefused) ← Par.tryBuild rest srcPath mode arch ltoMode optFlag outBin recPath enableDataflow
+        fromOlean?.isSome start (computeTargetDigest srcPath fromOlean?) stage4Out
+      if built then return 0
       let planRef ← IO.mkRef (none : Option (List LeanNative.Algorithm.Plan))
       let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
         (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p => planRef.set (some p))
@@ -463,9 +467,10 @@ def runMain (args : List String) : IO UInt32 := do
       let targetDigest ← computeTargetDigest srcPath fromOlean?
       let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag enableDataflow
       let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp cacheStats stage4Out
+      let json ← Par.sequentialJson recp.toJson outBin parRefused
       if !recPath.isEmpty then
-        IO.FS.writeFile recPath (recp.toJson ++ "\n")
-      IO.println recp.toJson
+        ArtifactCache.writeFileAtomic recPath (json ++ "\n")
+      IO.println json
       Telemetry.emit recp ((← IO.monoMsNow) - start)
       return 0
     | "optimize" :: rest =>

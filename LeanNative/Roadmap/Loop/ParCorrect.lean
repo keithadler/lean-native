@@ -46,7 +46,7 @@ theorem correct_slices {s : Nat} (hk : P.kind = .slices s) (hL : Linked M P W) (
     (he : st.globals.lookup (startName P.name) = some e) (hal : ∀ k, A.Heap k → k.base % 8 = 0)
     (hm : WF st.mem) (ha : ArgsRep st.mem P.params xs vs) (hok : P.seq.inBounds xs = true)
     (ht : P.rounds xs * s < 2 ^ 63) (hl : Lent st.mem xs vs p (P.seq.outSize xs))
-    (hr : A.Room (allocCost (P.ctlSize W)) st.mem) : RunsAsSeq M P A.oracle st xs vs p := by
+    (hr : A.Room (W * T.cost + allocCost (P.ctlSize W)) st.mem) : RunsAsSeq M P A.oracle st xs vs p := by
   have hx := shaped_of_rep ha
   have h := lower_correct hL st T he hal hm ha ((slices_ok hk hL.indep hx ht hL.pos).mp hok)
     (by simp only [total, hk]; exact ht) (seq_outSize ▸ hl) hr
@@ -67,7 +67,7 @@ theorem correct_reduce {u : List (BitVec 64)} {one join : List (Exp .i64)}
     {S : Nat → Nat → List (BitVec 64)}
     (hS : Splits (P.joinW join) u (P.value one xs) (P.rounds xs) S)
     (hl : Lent st.mem xs vs p (P.seq.outSize xs))
-    (hr : A.Room (allocCost (P.ctlSize W)) st.mem) : RunsAsSeq M P A.oracle st xs vs p := by
+    (hr : A.Room (W * T.cost + allocCost (P.ctlSize W)) st.mem) : RunsAsSeq M P A.oracle st xs vs p := by
   have hx := shaped_of_rep ha
   have hs := hL.small
   have hw := width_small hs
@@ -106,6 +106,33 @@ theorem find_name {l : List LLVMFn} (h : (l.map (·.name)).Nodup) {fn : LLVMFn} 
         rw [beq_eq_false_iff_ne]; exact fun e => h.1 (e ▸ List.mem_map_of_mem hf)
       rw [List.find?_cons, this]; exact ih h.2 hf
 
+theorem getArgs_quiet {p : Operand} (ts : List LLVMType) (a n : Nat) : (getArgs p a n ts).all quiet = true := by
+  induction ts generalizing a n with
+  | nil => rfl
+  | cons t r ih => simp [getArgs, quiet, gep, ih]
+
+theorem shallow_quiet {M : LLVMModule} {fn : LLVMFn} (h : M.fns.find? (fun f => f.name == fn.name) = some fn)
+    (hq : quietFn fn = true) (n : Nat) : ThreadRules.LL.shallow M (n + 1) fn.name = true := by
+  simp only [ThreadRules.LL.shallow, h, List.all_eq_true]
+  intro b hb i hi
+  have := List.all_eq_true.mp (List.all_eq_true.mp hq b hb) i hi
+  cases i <;> first | rfl | cases this
+
+/-- The start function calls the worker, which calls the code of the chunk, which calls nothing. -/
+theorem shallow_start {M : LLVMModule} (h1 : M.fns.find? (fun f => f.name == startName P.name) = some (startFn P.name))
+    (h2 : M.fns.find? (fun f => f.name == workerName P.name) = some P.workerFn)
+    (h3 : M.fns.find? (fun f => f.name == (lower P.chunk).name) = some (lower P.chunk))
+    (hq : quietFn (lower P.chunk) = true) : ThreadRules.LL.shallow M 3 (startName P.name) = true := by
+  have a1 : ThreadRules.LL.shallow M 1 P.chunk.name = true := shallow_quiet h3 hq 0
+  have a2 : ThreadRules.LL.shallow M 2 (workerName P.name) = true := by
+    rw [ThreadRules.LL.shallow, h2]
+    simp only [workerFn, List.all_cons, List.all_nil, List.all_append, a1, Bool.and_true, List.all_eq_true]
+    intro i hi
+    have := List.all_eq_true.mp (getArgs_quiet P.slotTys 0 1) i hi
+    cases i <;> first | rfl | cases this
+  rw [ThreadRules.LL.shallow, h1]
+  simp [startFn, a2]
+
 /-- **The check is right**: the module has all that the theorems need. -/
 theorem ok_linked (h : P.ok W = true) : Linked (P.parModule W) P W := by
   simp only [ok, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
@@ -128,7 +155,7 @@ theorem ok_linked (h : P.ok W = true) : Linked (P.parModule W) P W := by
   have m4 : finishFn P.name ∈ P.parFns W := by simp [parFns]
   have m5 : P.workerFn ∈ P.parFns W := by simp [parFns]
   refine ⟨⟨hf, fun g hg => hx g (by rcases hg with rfl | rfl | rfl | rfl <;> decide)⟩,
-    ⟨fun g hg => ?_, hf _ m1, hf _ m2, hf _ m3, hf _ m4, hx _ (by decide), hx _ (by decide)⟩,
+    ⟨fun g hg => ?_, hf _ m1, hf _ m2, hf _ m3, hf _ m4, hx _ (by decide), hx _ (by decide), ⟨rfl, ?_⟩⟩,
     hr (P.parentFn W) (by simp [parFns]), h1, quietB_ok h2, fun hi => ?_, h4, h5⟩
   · rcases hg with rfl | rfl | rfl | rfl | rfl
     · exact hr _ m1
@@ -136,6 +163,7 @@ theorem ok_linked (h : P.ok W = true) : Linked (P.parModule W) P W := by
     · exact hr _ m3
     · exact hr _ m4
     · exact hr _ m5
+  · exact shallow_start (hf _ m1) (hf _ m5) (hf (lower P.chunk) (by simp [parFns])) (quietB_ok h2).quiet
   · rcases h3 with h3 | h3
     · rw [hi] at h3; cases h3
     · exact quietB_ok h3
