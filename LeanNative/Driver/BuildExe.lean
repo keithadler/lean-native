@@ -20,6 +20,7 @@ import LeanNative.Dataflow.Extract
 import LeanNative.Dataflow.Lower
 import LeanNative.Driver.Algorithm
 import LeanNative.Driver.LoopABI
+import LeanNative.Driver.TreeRule
 
 /-!
 # Native & Hybrid Object-Linking Executable Builder (`LeanNative.Driver.BuildExe`)
@@ -692,7 +693,7 @@ def withIngestInput {α : Type} (filePath : String) (fromOlean? : Option Lean.Na
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
     (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false)
     (mutate : LNIR0.Module → LNIR0.Module := id) (enableDataflow : Bool := false)
-    (onPlan : List Algorithm.Plan → IO Unit := fun _ => pure ()) :
+    (onPlan : List Algorithm.Plan → List TreeRule.Plan → IO Unit := fun _ _ => pure ()) :
     IO (LNIR0.Module × BackendReceipt × String) :=
   withIngestInput filePath fromOlean?
     (fun validationStarted label targetMod => do
@@ -726,11 +727,12 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
             ["avx512f", "vpclmulqdq"].all (line.splitOn " " |>.contains ·)
           pure (plans.filter fun p => ok || p.2.abi != .crc)
         else pure plans
-        let syms := plans.map (·.1)
+        let trees ← if base.isSome then TreeRule.plans env (plans.map (·.1)) else pure []
+        let syms := plans.map (·.1) ++ trees.map (·.sym)
         let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
           enableDataflow cands (protectedSyms := syms)
-        if !plans.isEmpty then
-          onPlan plans
+        if !syms.isEmpty then
+          onPlan plans trees
           return (closedMod, { recp with provedDecls := recp.provedDecls.filter (!syms.contains ·), fullyProvedClosure := false }, cOut)
         return (closedMod, recp, cOut)
 
@@ -744,7 +746,8 @@ private def unusedSym (used : List String) (base : String) : String := Id.run do
 /-- The module with the kernels of `plans`, as text, and what was done with the plans that have a proved wrapper
 (`Wrapped.lean`): `wrap d` if all checks pass, otherwise the original function. If the module as a whole fails a
 check, it is emitted without these plans. -/
-partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan) (stockC : String) :
+partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan) (stockC : String)
+    (trees : List TreeRule.Plan := []) :
     Option (String × List String) := do
   let ll ← lowerModuleChecked m arch
   let stockNames := (stockC.splitOn "\n").filterMap extractExportedDefSym?
@@ -793,10 +796,16 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
   let kernels := programs.map Loop.lower
   let added := (LoopABI.deps ++ Wrapped.externs).filter fun e => !ll.externs.any (·.name == e.name) && (wrappers ++ kernels).any fun f => f.blocks.any fun b =>
     b.body.any fun ins => match ins with | .call _ _ name .. => name == e.name | _ => false
-  let some out := (Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
+  let (all, walks, treeNotes) := TreeRule.place m trees used { ll with
     externs := ll.externs ++ added
-    fns := kernels ++ wrappers ++ fns }).filter fun out => placed.all fun (w, k) => w.placed k out
+    fns := kernels ++ wrappers ++ fns }
+  notes := treeNotes ++ notes
+  let some out := (Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch all).filter fun out =>
+      placed.all (fun (w, k) => w.placed k out) && walks.all (·.placed out)
     | do
+      if !walks.isEmpty then
+        let (txt, rest) ← emitPlan m arch plans stockC
+        return (txt, "tree walks left out, Walk.placed or printer round trip" :: rest)
       guard (!placed.isEmpty)
       let (txt, _) ← emitPlan m arch (plans.filter (!Wrapped.isProved ·.2)) stockC
       return (txt, ["all original functions kept, Desc.placed or printer round trip"])

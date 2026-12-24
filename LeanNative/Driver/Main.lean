@@ -449,12 +449,12 @@ def runMain (args : List String) : IO UInt32 := do
       let (built, parRefused) ← Par.tryBuild rest srcPath mode arch ltoMode optFlag outBin recPath enableDataflow
         fromOlean?.isSome start (computeTargetDigest srcPath fromOlean?) stage4Out
       if built then return 0
-      let planRef ← IO.mkRef (none : Option (List LeanNative.Algorithm.Plan))
+      let planRef ← IO.mkRef (none : Option (List LeanNative.Algorithm.Plan × List LeanNative.TreeRule.Plan))
       let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
-        (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p => planRef.set (some p))
+        (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p t => planRef.set (some (p, t)))
       let (preLL?, cacheStats) ←
-        if let some plan ← planRef.get then do
-          let some (txt, notes) := emitPlan nativeMod arch plan stockC | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
+        if let some (plan, trees) ← planRef.get then do
+          let some (txt, notes) := emitPlan nativeMod arch plan stockC trees | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
           for n in notes do IO.eprintln s!"[K1] {n}"
           pure (some txt, ({} : ArtifactCache.DeclCacheStats))
         else if nativeMod.decls.isEmpty then
