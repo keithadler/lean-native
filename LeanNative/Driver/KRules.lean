@@ -152,7 +152,7 @@ def placements (stride leaf : Nat) : K :=
 private def mx (a b : Q) : Q := .sel (.cmp .slt a b) b a
 private def mn (a b : Q) : Q := .sel (.cmp .slt a b) a b
 
-def ranges (f : D → D) (init : Nat) : K :=
+private def mappedRanges (f : D → D) (init : Nat) : K :=
   let size := q 0 >>> 3
   let cur := q 1
   let best := q 2
@@ -178,6 +178,52 @@ def ranges (f : D → D) (init : Nat) : K :=
       .ite (.cmp .ne len 0) (block (seed ++ [.for_ 3 0 len 4 (block advance)] ++ join)) .skip,
       .for_ 3 (8*len) size 1 (block [.load .i64 50 (.inp 0) (8*i),
         .set .i64 1 (mx cur 0 + val 0), .set .i64 2 (mx best cur)])] }
+
+abbrev V := VExp 8 .i64
+private def v (j : Nat) : V := .var j
+private def spl (x : Nat) : V := .splat (lit x)
+private def put (j : Nat) (e : V) := Stmt.vset 8 .i64 j e
+
+-- Four successive elements from each of eight contiguous segments. Combine
+-- segments j and j+4, then transpose independently in each 256-bit half.
+def rangeColumns : Stmt :=
+  let load := (List.range 8).map fun j =>
+    Stmt.vload 4 .i64 j (.inp 0) (8*(q 3 + lit j*q 4))
+  let pair := (List.range 4).map fun j => put (10+j)
+    (.shuffle (List.range 8) (.var (n := 4) j) (.var (4+j)))
+  let inter := (List.range 4).map fun j =>
+    let a := 10 + 2*(j/2)
+    put (14+j) (.shuffle ([0,8,1,9,4,12,5,13].map (· + 2*(j%2))) (v a) (v (a+1)))
+  let cols := (List.range 4).map fun j =>
+    let a := 14+j/2
+    put (18+j) (.shuffle ([0,1,8,9,4,5,12,13].map (· + 2*(j%2))) (v a) (v (a+2)))
+  block (load ++ pair ++ inter ++ cols)
+
+def rangeAdvance (j : Nat) : Stmt :=
+  let x := VExp.bin .ashr (.bin .shl (v (18+j)) (spl 31)) (spl 32)
+  -- Each segment has < 2^29 Int32s, so every sum has magnitude < 2^60.
+  -- Differences with the -2^61 sentinel also fit. Keep selects vector-wide.
+  let neg := fun (d : V) => VExp.bin .and_ d (.bin .ashr d (spl 63))
+  let vmax := fun (a b : V) => VExp.bin .sub a (neg (.bin .sub a b))
+  block [put 0 (.bin .add (v 0) x), put 1 (vmax (v 1) (v 0)),
+    put 3 (vmax (v 3) (.bin .sub (v 0) (v 2))), put 2 (.bin .add (v 2) (neg (.bin .sub (v 0) (v 2))))]
+
+def rangeJoin (j : Nat) : Stmt :=
+  block [ .lane 8 .i64 10 (v 0) j, .lane 8 .i64 11 (v 1) j,
+    .lane 8 .i64 12 (v 2) j, .lane 8 .i64 13 (v 3) j,
+    .set .i64 2 (mx (q 2) (mx (q 13) (q 1+q 11))),
+    .set .i64 1 (mx (q 10-q 12) (q 1+q 10)) ]
+
+def ranges (f : D → D) (init : Nat) : K :=
+  if !(match f (.var 0) with | .var 0 => true | _ => false) then mappedRanges f init else
+  let size := q 0 >>> 3
+  let step := block (rangeColumns :: (List.range 4).map rangeAdvance)
+  { name := "e2_loop", params := [.bytes], out := .word .i64 (q 2)
+    body := block [.set .i64 2 (lit init), .set .i64 4 ((size >>> 5)*4),
+      .ite (.cmp .ne (q 4) 0) (block ([put 1 (spl (2^64-2^61)), put 3 (spl (2^64-2^61)),
+        .for_ 3 0 (q 4) 4 step] ++ (List.range 8).map rangeJoin)) .skip,
+      .for_ 3 (8*q 4) size 1 (block [.load .i64 50 (.inp 0) (8*q 3),
+        .set .i64 1 (mx (q 1) 0 + .conv true .i64 (slot 50)), .set .i64 2 (mx (q 2) (q 1))])] }
 
 def binary : K :=
   { name := "e2_check", params := [.bytes]
