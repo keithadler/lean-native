@@ -52,7 +52,7 @@ theorem accepted {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN :
     (h : threadsOk m ll f e W minN = true) : Accepted ll f e W minN := by
   unfold threadsOk at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, h5⟩, h6⟩, h7⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, h5⟩, h6⟩, h7⟩, -⟩, -⟩ := h
   have h2 := of_decide_eq_true h2
   simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, beq_iff_eq] at h3
   obtain ⟨s1, s2, s3⟩ := h3

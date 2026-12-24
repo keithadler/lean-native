@@ -111,6 +111,11 @@ def firstIn (n : String) (i : LLVMInstr) := onFn n fun x => { x with blocks := m
     try_ sqE (fun l => { l with externs := l.externs ++ [{ name := "f__seq", retTy := w64, paramTys := [] }] }),
     try_ sqE (fun l => { l with globals := [{ name := "p", ty := ptrTy, init := some (.global "f__par_worker") }] }),
     try_ sqE (fun l => { l with fns := l.fns.filter (·.name ≠ "f__par_spawn") }),
+    -- a runtime function defined in the module, or declared with other types
+    try_ sqE (fun l => { l with
+      externs := l.externs.filter (·.name ≠ "lean_native_rt_ctor_get_uint64")
+      fns := l.fns ++ [{ name := "lean_native_rt_ctor_get_uint64", retTy := w64, params := [{ name := "p", ty := ptrTy }, { name := "n", ty := w32 }], blocks := [{ label := "entry", term := .ret (some (w64, .constInt .i64 0)) }] }] }),
+    try_ sqE (fun l => { l with externs := l.externs.map fun x => if x.name = "lean_native_rt_ctor_get_uint64" then { x with retTy := w32 } else x }),
     (llOf sqE).map fun (m, ll) => threadsOk m ll "f" sqE 3 65536,
     (llOf sqE).map fun (m, ll) => threadsOk m ll "f" sqE 4 65535,
     (llOf sqE).map fun (m, ll) => threadsOk m ll "f" modE 4 65536 ].all (· == some false)
