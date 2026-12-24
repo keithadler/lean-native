@@ -166,6 +166,40 @@ def objs (ours other : List (String × String)) : Array LeanNative.Driver.Par.In
     objs (ourSyms.filter (·.2 != "pthread_join")) [], #[("/w/stock.o", some [])],
     #[("/w/lnir.o", some ourSyms), ("/w/stock.o", none)] ].all (!objectsOk · "f")
 
+/-! ## `threadStackOk` -/
+
+open LeanNative.Driver.Par (threadStackOk threadStack? asmOf) in
+/-- A dump with these two bodies; the instructions stand at 100, 101, … and 200, 201, … (hexadecimal). -/
+def stackOf (start worker : List String) : Option Nat × Bool :=
+  let fn (name : String) (at_ : String) (is : List String) :=
+    s!"0000000000000{at_}00 <{name}>:\n" ++ "\n".intercalate (is.zipIdx.map fun (i, k) => s!"     {at_}0{k}:\t{i}") ++ "\n\n"
+  let dump := "\nd/a.out:     file format elf64-x86-64\n\n" ++ fn "s" "1" start ++ fn "w" "2" worker
+  (do threadStack? (← asmOf dump "s") (← asmOf dump "w"), threadStackOk dump "s" "w")
+
+def callW : List String := ["push   %rax", "call   200 <w>", "pop    %rcx", "ret"]
+def leaf : List String := ["xor    %eax,%eax", "ret"]
+
+#guard stackOf leaf leaf == (some 136, true)
+#guard stackOf callW leaf == (some 152, true)
+#guard stackOf ["jmp    200 <w>"] ["sub    $0x18,%rsp", "mov    %rax,0x8(%rsp)", "add    $0x18,%rsp", "ret"] == (some 168, true)
+-- `add` of a negative constant lowers the stack too
+#guard stackOf callW ["add    $0xffffffffffffff80,%rsp", "sub    $0xffffffffffffff80,%rsp", "ret"] == (some 280, true)
+#guard stackOf callW ["push   %rbp", "mov    %rsp,%rbp", "pop    %rbp", "ret"] == (some 160, true)
+-- a loop below the pushes
+#guard stackOf callW ["push   %rbx", "dec    %rdi", "jne    201 <w+0x1>", "pop    %rbx", "ret"] == (some 160, true)
+-- the limit
+#guard stackOf leaf ["ret"] == (some 136, true) && stackOf callW ["sub    $0x368,%rsp", "ret"] == (some 1024, true)
+#guard stackOf callW ["sub    $0x370,%rsp", "ret"] == (some 1032, false)
+-- refused: a push in a loop, other ways to move the stack pointer, calls, unknown goals, no end, no code
+#guard
+  [ ["push   %rbx", "jne    200 <w>", "ret"], ["sub    %rax,%rsp", "ret"], ["and    $0xffffffffffffffc0,%rsp", "ret"],
+    ["mov    %rbp,%rsp", "ret"], ["lea    -0x28(%rbp),%rsp", "ret"], ["pop    %rsp", "ret"], ["xchg   %rax,%rsp", "ret"],
+    ["leave", "ret"], ["pushf", "ret"], ["call   300 <memset@plt>", "ret"], ["call   200 <w>", "ret"], ["call   *%rax", "ret"],
+    ["jmp    *%rax"], ["notrack jmp *%rax"], ["jmp    300 <g>"], ["jne    300 <g>", "ret"], ["(bad)", "ret"],
+    ["xor    %eax,%eax"], [] ].all fun w => stackOf callW w == (none, false)
+#guard stackOf ["call   201 <w+0x1>", "ret"] leaf == (none, false) && stackOf ["call   100 <s>", "ret"] leaf == (none, false)
+#guard !LeanNative.Driver.Par.threadStackOk "" "s" "w"
+
 /-! ## `markPar` -/
 
 def okSrc (n : UInt64) : UInt64 := (List.range n.toNat).foldl (fun acc i => let x := UInt64.ofNat i; acc + x * x) 0
