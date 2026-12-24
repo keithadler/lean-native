@@ -802,6 +802,12 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         let plans ← match base with
           | some init => Algorithm.plans init user
           | none => pure []
+        -- The C part defines and calls an exported function under its chosen name; a wrapper would never run.
+        let exported := (Lean.Compiler.LCNF.impureExt.getState user).toList.filterMap fun (n, _) =>
+          if Lean.isExport user n then some (n.mangle "l_") else none
+        for (s, _) in plans do
+          if exported.contains s then IO.eprintln s!"[K1] {s}: original function kept, it has a C name of its own"
+        let plans := plans.filter (!exported.contains ·.1)
         let plans ← if plans.any (fun p => p.2.abi == .crc) then do
           let cpu ← try IO.FS.readFile "/proc/cpuinfo" catch _ => pure ""
           let flags := (cpu.splitOn "\n").filter (·.startsWith "flags")
@@ -817,9 +823,12 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           let engine ← if useRules then RuleEngine.engineCode.get else pure {}
           let own := engine.toList.map (LCNFIngest.mangleDeclName "")
           let (ownDecls, decls) := rawMod.decls.partition (own.contains ·.name)
-          let rawMod := { rawMod with decls }
-          let initFallbacks := initFallbacks ++ ownDecls.map fun d => (d.name, "rules_engine_code")
+          -- The C part defines an exported function only under its chosen name, so nothing resolves to its other name.
           let env ← Lean.getEnv
+          let exported := (Lean.Compiler.LCNF.impureExt.getState env).toList.filterMap fun (n, _) =>
+            if Lean.isExport env n then some (LCNFIngest.mangleDeclName "" n) else none
+          let rawMod := { rawMod with decls, externSigs := rawMod.externSigs.filter (!exported.contains ·.1) }
+          let initFallbacks := initFallbacks ++ ownDecls.map fun d => (d.name, "rules_engine_code")
           let cands := if enableDataflow then dataflowCandidates env "" else []
           let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
             enableDataflow cands (protectedSyms := plans.map (·.1))
@@ -850,6 +859,8 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           for n in names do
             if own n then IO.eprintln s!"[route] {n}: K, proved kernel"
             else if changed.contains n then IO.eprintln s!"[route] {n}: R, rules"
+          let kept := (names.filter fun n => !own n && !changed.contains n && !n.isInternalDetail).map (·.toString)
+          IO.eprintln s!"[route] neither: {" ".intercalate (kept.toArray.qsort (· < ·)).toList}"
           -- A plan without a theorem is used only for a function the rules left as it was.
           let rest := names.filter fun n => !changed.contains n && borrows user n == borrows env n
           let rest := rest.map (·.mangle "l_")

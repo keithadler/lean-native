@@ -460,6 +460,10 @@ def runMain (args : List String) : IO UInt32 := do
           else if let some plan ← planRef.get then do
             let some r := emitPlan nativeMod arch plan stockC | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
             for n in r.notes do IO.eprintln s!"[K1] {n}"
+            -- with rules, `plan` has only proved plans whose wrapper was placed before; the rules must not change that
+            if useRules then
+              if let some p := plan.find? fun p => Wrapped.isProved p.2 && !r.placed.contains p.1 then
+                throw <| IO.userError s!"the kernel of {p.1} does not fit into the module with the rules' functions"
             pure (some r.text, ({} : ArtifactCache.DeclCacheStats))
           else
             match ← ArtifactCache.emitCachedModuleLLVMExtAttr? nativeMod arch ltoMode with
@@ -470,7 +474,7 @@ def runMain (args : List String) : IO UInt32 := do
       let withRules : IO _ := do
         if (← IO.getEnv "LEAN_NATIVE_RULES") == some "1" then
           try return ← build true
-          catch e => IO.eprintln s!"[lean-native] rules: build failed, building without rules: {(e.toString.take 2000)}"
+          catch e => IO.eprintln s!"[lean-native] rules: build failed, building without rules (the [route] lines above do not hold): {(e.toString.take 2000)}"
         build false
       let (recp, cacheStats) ← withRules
       let targetDigest ← computeTargetDigest srcPath fromOlean?
