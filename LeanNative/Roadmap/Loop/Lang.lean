@@ -87,6 +87,9 @@ inductive Stmt where
   | vstore (n : Nat) (w : IntWidth) (b : Nat) (off : Exp .i64) (e : VExp n w)
   /-- Word variable `x :=` lane `i` of `e`; 0 for `n ≤ i`. -/
   | lane (n : Nat) (w : IntWidth) (x : Nat) (e : VExp n w) (i : Nat)
+  /-- Ask the cache for the line of byte `off`, to be read soon; `loc` is LLVM's locality. It changes nothing, but `off`
+  must be in range. -/
+  | prefetch (src : Src) (off : Exp .i64) (loc : Fin 4)
   deriving Repr
 
 /-- A parameter. A word at position `j` is variable `j` of its width. A borrowed byte array at
@@ -387,6 +390,7 @@ def Stmt.exec (inp : Nat → ByteArray) : Stmt → St → St
       { s with bufs := s.bufs.modify b fun a => writeWords a o w.byteSize v }
     else s.need false
   | .lane _ w x e i, s => s.setVar (.int w, x) ((e.eval s.vars).toArray.getD i 0)
+  | .prefetch src off _, s => s.need (decide ((off.eval s.vars).toNat < (src.get inp s).size))
 
 /-! ## Programs -/
 
@@ -477,7 +481,7 @@ def PTy.check : PTy → Bool
 /-- Every input that is read is a `bytes` parameter; else the code would use a register that nothing
 defines (`Demo.badSource`), also in a branch that never runs. -/
 def Stmt.sources (ps : List PTy) : Stmt → Bool
-  | .load _ _ (.inp j) _ | .vload _ _ _ (.inp j) _ => ps[j]? == some .bytes
+  | .load _ _ (.inp j) _ | .vload _ _ _ (.inp j) _ | .prefetch (.inp j) _ _ => ps[j]? == some .bytes
   | .seq a b | .ite _ a b => a.sources ps && b.sources ps
   | .for_ _ _ _ _ body | .alloc _ _ body | .while_ _ _ body => body.sources ps
   | _ => true

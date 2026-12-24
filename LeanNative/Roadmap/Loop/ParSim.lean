@@ -525,6 +525,15 @@ theorem flow_adds {x s : Nat} (t : Stmt) : ∀ {g : Known} {D : List Var}, t.flo
     split at h
     · exact Known.set_adds h
     · cases h
+  | prefetch src off loc =>
+    intro g D h
+    cases src with
+    | priv => cases h
+    | inp j =>
+      simp only [Stmt.flow] at h
+      split at h
+      · cases h; exact .refl _ _
+      · cases h
   | store | vstore =>
     intro g D h
     simp only [Stmt.flow] at h
@@ -704,6 +713,18 @@ theorem flow_sim (hc : c.OK) (inp : Nat → ByteArray) : ∀ (t : Stmt) {g : Kno
       simp only [Stmt.shift, Stmt.exec, h1, h2]
       exact After.setVar hs hk h _ _
     · cases h
+  | prefetch src off loc =>
+    intro g D a b h hk hs
+    cases src with
+    | priv => cases h
+    | inp j =>
+      simp only [Stmt.flow] at h
+      split at h
+      · rename_i he
+        cases h
+        simp only [Stmt.shift, Stmt.exec, Src.get, ← off.within_eval hs.vars he]
+        exact ⟨hs.need _, ⟨fun _ _ => rfl, fun _ _ => rfl⟩, ⟨fun _ _ => rfl, fun _ _ => rfl⟩⟩
+      · cases h
   | store w n off e =>
     intro g D a b h hk hs
     simp only [Stmt.flow] at h

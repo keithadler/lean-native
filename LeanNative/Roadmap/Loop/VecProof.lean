@@ -820,6 +820,40 @@ theorem correct_vstore (k : Nat) (w : IntWidth) (b : Nat) (off : Exp .i64) (e : 
         rw [ha]
         exact hs2.mi.writes hG hq' (byteSize_pos w) ws (by rw [hwl]; exact hb)
 
+theorem step_prefetch (rc : RunCall) (st : ExecState) {p : Operand} {a : BitVec 64} (wr : Bool) (loc : Fin 4)
+    (hp : evalOperand st p = .ptr a) (hc : accessCheck st.mem a 1 1 false = none) :
+    stepInstrBy rc st (.prefetch p wr loc) = .inr st := by
+  simp only [stepInstrBy, hp, hc]
+
+theorem correct_prefetch (src : Src) (off : Exp .i64) (loc : Fin 4) : Correct (.prefetch src off loc) := by
+  intro G pm vm n l cur st s fn T r hG hs _ hok _ _
+  obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok off hs.vb hs.vr
+  have hs1 := hs.regs f1 m1 le
+  obtain ⟨o, ho⟩ : ∃ o : BitVec 64, o = off.eval s.vars := ⟨_, rfl⟩
+  have hb : o.toNat < (src.get G.inp s).size := by
+    subst ho
+    exact of_decide_eq_true (Bool.and_eq_true_iff.mp hok).2
+  have e1' : evalOperand st1 (lowerE vm off n).op = .bits .i64 o := by rw [ho]; exact e1
+  obtain ⟨q, hq, p, op', ep, h1, h2, h3, h4⟩ := hs1.src hG src (by omega)
+  have wf := hs1.mi.wf hG
+  let c := lowerE vm off n
+  let a := BitVec.ofNat 64 (p.toNat + o.toNat)
+  have ha : a.toNat = p.toNat + o.toNat := add_toNat (wf.sane q hq) (by omega)
+  let st2 := bindReg st1 (rn c.n) (.ptr a)
+  have f2 : Frame c.n st1 st2 := Frame.bind _ _ (Nat.le_refl _)
+  have hc : accessCheck st2.mem a 1 1 false = none :=
+    access_ok (m := st1.mem) wf hq (by decide) (by rw [ha]; omega) (by rw [ha]; omega) _ (by simp)
+  refine Goes.instrs (st' := st2) (fun rc => ?_) ?_ (f1.trans f2 le)
+  · have g1 := step_gep rc st1 c.n ep e1' (by omega)
+    have g2 := step_prefetch rc st2 false loc (eval_reg_bind _ _ _) hc
+    rw [execInstrs_append rc _ _ _ _ (r1 rc)]
+    simp only [execInstrsBy, c] at g1 g2 ⊢
+    rw [g1]
+    simp only []
+    rw [g2]
+  · subst ho
+    exact (hs1.regs (n' := c.n + 1) f2 rfl (Nat.le_succ _)).need _
+
 /-- The lowering of statements is correct. -/
 theorem lowerS_ok : ∀ s : Stmt, s.check = true → Correct s
   | .skip, _ => correct_skip
@@ -839,5 +873,6 @@ theorem lowerS_ok : ∀ s : Stmt, s.check = true → Correct s
     correct_vstore k w b off e h.1 h.2
   | .lane k w x e i, h => have h := Bool.and_eq_true_iff.mp h
     correct_lane k w x e i h.1 (of_decide_eq_true h.2)
+  | .prefetch src off loc, _ => correct_prefetch src off loc
 
 end LeanNative.Loop

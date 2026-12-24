@@ -209,7 +209,7 @@ def lowerV (vm : VMap) : {nl : Nat} → {w : IntWidth} → VExp nl w → Nat →
 
 /-- Variables that a statement may change. -/
 def Stmt.assigned : Stmt → List Var
-  | .skip | .store .. | .vstore .. => []
+  | .skip | .store .. | .vstore .. | .prefetch .. => []
   | .seq a b | .ite _ a b => a.assigned ++ b.assigned
   | .set w x _ | .load w x _ _ | .lane _ w x _ _ => [(.int w, x)]
   | .vset n w x _ | .vload n w x _ _ => [(.vec n w, x)]
@@ -328,6 +328,9 @@ def lowerS : Stmt → (pm : Nat → Operand) → (vm : VMap) → (n l cur : Nat)
     if i < nl then
       ⟨(c.is ++ [lane w c.n nl c.op i]).map .ins, vm.set (.int w, x) (reg c.n), c.n + 1, l, cur⟩
     else ⟨[], vm.set (.int w, x) (.constInt w 0), n, l, cur⟩
+  | .prefetch src off loc, pm, vm, n, l, cur =>
+    let c := lowerE vm off n
+    ⟨(c.is ++ [gep c.n (srcPtr pm src) c.op, .prefetch (reg c.n) false loc]).map .ins, vm, c.n + 1, l, cur⟩
 
 /-- Clear the `size` bytes at `p`, byte by byte (LLVM makes `memset` of it): blocks `b1` (test),
 `b2` (round) and `b3` (after), registers from `n` on. -/

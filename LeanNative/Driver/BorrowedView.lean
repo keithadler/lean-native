@@ -140,6 +140,7 @@ def Safe (inp : Nat → ByteArray) : Stmt → St → Prop
   | .load w _ src off,s => (off.eval s.vars).toNat + w.byteSize ≤ (src.get inp s).size
   | .store w j off _,s => (off.eval s.vars).toNat + w.byteSize ≤ (s.bufs.get j).size
   | .vload l w _ src off,s => (off.eval s.vars).toNat + l*w.byteSize ≤ (src.get inp s).size ∧ laneOk l w
+  | .prefetch src off _,s => (off.eval s.vars).toNat < (src.get inp s).size
   | .vstore l w j off _,s => (off.eval s.vars).toNat + l*w.byteSize ≤ (s.bufs.get j).size ∧ laneOk l w
   | .ite c a b,s => if truth (c.eval s.vars) then Safe inp a s else Safe inp b s
   | .alloc j size body,s => (size.eval s.vars).toNat < 2^63 ∧ Safe inp body (s.push j (size.eval s.vars).toNat)
@@ -162,7 +163,7 @@ theorem safe_exec (inp : Nat → ByteArray) (c : Stmt) (s : St) (ok : s.ok = tru
   induction c generalizing s with
   | skip | set | vset | lane => exact ok
   | seq a b ha hb => exact hb _ (ha _ ok safe.1) safe.2
-  | load | vload => simp only [Safe] at safe; simp [Stmt.exec,St.setVar,St.need,ok,safe]
+  | load | vload | prefetch => simp only [Safe] at safe; simp [Stmt.exec,St.setVar,St.need,ok,safe]
   | store | vstore => simp only [Safe] at safe; simp [Stmt.exec,ok,safe]
   | ite c a b ha hb =>
     simp only [Safe] at safe; simp only [Stmt.exec]; split at safe <;> rename_i h

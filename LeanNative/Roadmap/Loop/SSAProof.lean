@@ -552,6 +552,11 @@ theorem lowerS_ssa (s : Stmt) {ps : List PTy} (hs : s.sources ps = true) {pm : N
   | set w x e =>
     have he := lowerE_ssa e n hv
     exact .code l cur he.toCode ((hv.app _).set _ he.op)
+  | prefetch src off loc =>
+    have he := lowerE_ssa off n hv
+    have h := srcPtr_in hp hi' (src := src) (fun j e => by subst e; simpa [Stmt.sources] using hs)
+    exact .code l cur (he.toCode.append (.cons (gep_ok (subL h _) he.op) rfl
+      (.eff (by simp [Have, insOps]) rfl (.nil _ _)))) (hv.app _)
   | vset nl w x e =>
     have he := lowerV_ssa e n hv
     exact .code l cur he.toCode ((hv.app _).set _ he.op)

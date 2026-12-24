@@ -1,4 +1,4 @@
-import LeanNative.Roadmap.Loop.Lower
+import LeanNative.Roadmap.Loop.Ahead
 
 namespace LeanNative.CrcFold
 open Loop
@@ -74,7 +74,7 @@ def longBody : Stmt :=
   (.seq (join4 8) (.seq (join4 12) (join4 16))))))
 /-- The end of the last whole block: 256 bytes and a multiple of `longBlock`. -/
 def longBytes : Q := .bin .sub (q 0) (.bin .urem (.bin .sub (q 0) (c 256)) (c longBlock))
-def longKernel : K :=
+def longPlain : K :=
   let init : V := .shuffle [0,8,8,8,8,8,8,8] (spl 0xffffffff) (spl 0)
   let load := fun j i => Stmt.vload 8 .i64 j (.inp 0) i
   let main : Stmt :=
@@ -88,4 +88,6 @@ def longKernel : K :=
         set 3 (foldV 16 (v 3) (slide 2 (v 3))),set 3 (reducePair (v 3)),.lane 8 .i64 2 (v 3) 1])
       (.for_ 1 fullBytes (q 0) (c 1) tailByte))))
   { tailKernel with body := main }
+/-- `longPlain` with prefetches ahead of its steps (`K.ahead`). -/
+def longKernel : K := longPlain.ahead Loop.eightSteps
 end LeanNative.CrcFold
