@@ -90,8 +90,9 @@ def boxesP : Par where
   elem := boxesS
   kind := .slices 256
 
-/-- Threads are used above this size; no theorem depends on it. -/
-def matmulPays (_ : Nat) : Nat := 1023
+/-- Threads are used above this size; no theorem depends on it. Measured with the finished program: 2 threads win from
+2560 on (2048 is even), 4 and 8 threads from 2048 on (1536 is even). -/
+def matmulPays (W : Nat) : Nat := if W < 4 then 2559 else 2047
 
 def matmulS : PipeStage where
   name := "lean_native_matmul_s"

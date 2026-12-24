@@ -1,6 +1,6 @@
 import LeanNative.Roadmap.Loop.MatmulParFits
 import LeanNative.Roadmap.Loop.WrapUserMatmul
-import LeanNative.Roadmap.Loop.WrapUserPar
+import LeanNative.Roadmap.Loop.MatmulParDesc
 
 /-!
 # `matmul` in the user's file, on several threads
@@ -15,11 +15,6 @@ namespace LeanNative.Loop.E3
 open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst LeanNative.Loop
 open LeanNative.LoopABI (Ptr Object)
 open LeanNative.Loop.Walsh (slots size_slots)
-
-/-- The check of the finished module; as `matmulPlaced`, with the stage in the place of the kernel. -/
-def matmulPlacedPar (name word back old : String) (W : Nat) (M : LLVMModule) : Bool :=
-  !reserved.contains name && fnOf M name == some (natIn name word old) && fnOf M back == some (natOut back old) &&
-  (matmulDesc word back).stagePlaced matmulS W M
 
 /-- The memory of a call on `W` threads: that of the four phases and of the sequential kernel, and the result. -/
 def matmulNeedPar (W cost n : Nat) (a b : Array UInt32) : Nat :=

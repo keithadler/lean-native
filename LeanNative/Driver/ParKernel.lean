@@ -15,15 +15,15 @@ def kernelWorkers (args : List String) (mode : BackendMode) (enableDataflow from
   if (← IO.getEnv "LEAN_NATIVE_E2") != some "1" then return none
   IO.ofExcept (workersOf args mode enableDataflow fromOlean (← glibcHost))
 
-/-- The functions that run on a thread, from the outside to the inside. -/
-def kernelChain (s : Loop.Threaded) : List String :=
-  [ThreadRules.startName s.par.name, ThreadRules.workerName s.par.name, s.par.chunk.name]
+/-- For each loop the functions that run on a thread, from the outside to the inside. -/
+def kernelChains (s : Loop.Threaded) : List (List String) :=
+  s.pars.map fun P => [ThreadRules.startName P.name, ThreadRules.workerName P.name, P.chunk.name]
 
 /-- The entry of the receipt. -/
 def kernelEntry (f : String) (s : Loop.Threaded) (W : Nat) : String :=
   let pays := (Wrapped.table.findSome? fun q => q.parallel.bind fun p =>
     if p.stage.name == s.name then some (p.pays W) else none).getD ""
-  s!"\{\"decl\":\"{escJson f}\",\"kernel\":\"{escJson s.name}\",\"worker\":\"{escJson s.par.chunk.name}\",\"schedule\":\"static\",\"workers\":{W},\"threads_if\":\"{escJson pays}\"}"
+  s!"\{\"decl\":\"{escJson f}\",\"kernel\":\"{escJson s.name}\",\"worker\":\"{escJson (",".intercalate (s.pars.map (·.chunk.name)))}\",\"schedule\":\"static\",\"workers\":{W},\"threads_if\":\"{escJson pays}\"}"
 
 /-- The parallel executable, or the reason why there is none. With `useRules` every proved plan and every tree walk
 has to be placed: the rules left these functions to them. -/
@@ -51,7 +51,8 @@ def buildKernels (m : LNIR0.Module) (recp : BackendReceipt) (stockC : String)
     let names := threads.flatMap fun (f, s, W) => f :: (s.fns W).map (·.name)
     if !(← parLinkOk staged (← inputs.get) names) then return .error "link"
     for (_, s, _) in threads do
-      if !(← stackOk staged (kernelChain s)) then return .error "stack"
+      for chain in kernelChains s do
+        if !(← stackOk staged chain) then return .error "stack"
     IO.FS.rename (stage / (name ++ ".lnir.ll")) (outBin ++ ".lnir.ll")
     IO.FS.rename staged outBin
     for n in notes do IO.eprintln s!"[K1] {n}"

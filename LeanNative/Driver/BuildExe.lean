@@ -746,7 +746,7 @@ partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algori
         programs := next ++ programs
         wrappers := w.fns ++ wrappers
         placed := (sym, w, q.kernel) :: placed
-        if let .staged _ s W := w then threads := (sym, s, W) :: threads
+        if let some (s, W) := w.threads? then threads := (sym, s, W) :: threads
         fns := fns.map fun f => if f.name == sym then { f with name := old } else f
         notes := s!"{sym}: wrap d around {q.kernel.name}, original {old}; passed Desc.fresh, ssaCheck, Desc.placed, printer round trip" :: notes
       continue

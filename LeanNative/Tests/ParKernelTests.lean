@@ -24,8 +24,8 @@ def good (d : Desc) (s : Threaded) (W : Nat) (M : LLVMModule) : Bool :=
 
 def stages : List (Desc × Threaded) :=
   [(d1, Divisor.divisorS), (d2, MaxSub.maxsubS), (d3, Hist.histS)]
--- every stage of the table is here
-#guard (table.filterMap (·.parallel)).all fun p => stages.any (·.2.name == p.stage.name)
+-- every stage of the table is here, or it is the one with wrappers of its own (below)
+#guard (table.filterMap (·.parallel)).all fun p => stages.any (·.2.name == p.stage.name) || p.stage.name == E3.matmulS.name
 
 /-- Two stages in one module: accepted together, refused if one of them is not named as a stage. -/
 def both : LLVMModule :=
@@ -81,6 +81,35 @@ def rest : LLVMModule := { whole d1 Divisor.divisorS 4 with fns := [lower Diviso
 #guard choice 4 rest == some true && choice 1 rest == some false
 -- a name of the stage is taken
 #guard choice 4 { rest with fns := lower Divisor.divisorK :: [{ old d1 with name := Divisor.divisorS.name }] } == none
+
+/-! The matrix product: four loops in one stage, and two functions around the wrapper. -/
+
+def product (W : Nat) : Shape := .productPar "f" "f1" "f2" "f0" W
+def wholeProduct (W : Nat) : LLVMModule :=
+  let M := E3.matmulS.module W
+  { M with
+    triple := LeanNative.IR.TargetArch.x86_64.triple
+    externs := (ThreadRules.threadExterns ++ M.externs ++ LoopABI.deps ++ Wrapped.externs).eraseDupsBy (·.name == ·.name)
+    fns := lower E3.matmulK :: (product W).fns ++ [old d1] }
+def goodProduct (W : Nat) (M : LLVMModule) : Bool :=
+  (product W).placed E3.matmulK M && soleThreads M [(E3.matmulS, W)]
+
+#guard [2, 3, 4, 8, 16].all fun W => goodProduct W (wholeProduct W) && goodProduct W (withFn [] (wholeProduct W))
+#guard !goodProduct 3 (wholeProduct 4) && !goodProduct 4 (wholeProduct 3)
+#guard E3.matmulS.pars.length == 4
+-- a changed or missing function, among them the workers of all four loops
+#guard ((product 4).fns.map (·.name)).all fun n => !goodProduct 4 (spoil n (wholeProduct 4)) &&
+  !goodProduct 4 { wholeProduct 4 with fns := (wholeProduct 4).fns.filter (·.name != n) }
+-- a function of the program that names an inner function
+#guard (["pthread_create", "pthread_join"] ++ ((E3.matmulS.fns 4).map (·.name)).filter fun n =>
+    n != E3.matmulS.name && n != E3.matmulK.name).all fun n =>
+  !goodProduct 4 (withFn [.call none .void n []] (wholeProduct 4)) &&
+  !goodProduct 4 (withFn [.ptrtoint "q" 0 (.global n) .i64] (wholeProduct 4))
+-- names that are taken: the stage, one of its loops, a wrapper
+def before : LLVMModule := { wholeProduct 4 with fns := [lower E3.matmulK] }
+#guard (product 4).fresh before
+#guard (E3.matmulS.name :: "f1" :: "f2" :: E3.matmulS.pars.map (·.chunk.name)).all fun n =>
+  !(product 4).fresh { before with fns := { old d1 with name := n } :: before.fns }
 
 /-! Objects: every function of the stage once, in our object only. -/
 
