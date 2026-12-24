@@ -14,6 +14,7 @@ import LeanNative.IR.LCNFIngest
 import LeanNative.IR.IngestValidate
 import LeanNative.Transform.Pipeline
 import LeanNative.Backend.LLVMLower
+import LeanNative.Driver.RuleEngine
 import LeanNative.Driver.BackendMode
 import LeanNative.Driver.ArtifactCache
 import LeanNative.Dataflow.Extract
@@ -685,6 +686,90 @@ def withIngestInput {α : Type} (filePath : String) (fromOlean? : Option Lean.Na
       throw <| IO.userError s!"[lean-native] prebuilt .olean for '{targetMod}' not found (and source '{effectiveSrcPath}' is absent)"
   onSource effectiveSrcPath
 
+/-- The words of a C text that can be names. -/
+def cNames (c : String) : Std.HashSet String :=
+  (c.split fun ch => !(ch.isAlphanum || ch == '_')).fold (init := {}) fun s w => if w.isEmpty then s else s.insert w.toString
+
+private def unusedSym (used : Std.HashSet String) (base : String) : String := Id.run do
+  if !used.contains base then return base
+  for i in [0:used.size+1] do
+    let s := s!"{base}_{i}"
+    if !used.contains s then return s
+  return base
+
+/-- What `emitPlan` made: the module as text, what was done with each plan that has a proved wrapper, and the
+functions that got one. -/
+structure Emitted where
+  text : String
+  notes : List String
+  placed : List String
+
+/-- The module with the kernels of `plans`, as text, and what was done with the plans that have a proved wrapper
+(`Wrapped.lean`): `wrap d` if all checks pass, otherwise the original function. If the module as a whole fails a
+check, it is emitted without these plans. -/
+partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan) (stockC : String) :
+    Option Emitted := do
+  let ll ← lowerModuleChecked m arch
+  -- every word of the C text, so also a name the program gives to `extern` and does not define
+  let mut used := (cNames stockC).insertMany (ll.fns.map (·.name) ++ ll.externs.map (·.name) ++ ll.globals.map (·.name))
+  let mut programs := []
+  let mut wrappers := []
+  let mut fns := ll.fns
+  let mut placed := []
+  let mut notes := []
+  -- for example a function with a C name of its own, or one that stayed in the C part
+  let (plans, absent) := plans.partition fun p => m.decls.any (·.name == p.1) && ll.fns.any (·.name == p.1)
+  notes := absent.map fun p => s!"{p.1}: original function kept, not a native function of the module"
+  for (sym,k) in plans.filter (Wrapped.isProved ·.2) ++ plans.filter (!Wrapped.isProved ·.2) do
+    if k.abi == .crc then guard (arch == .x86_64)
+    let d ← m.decls.find? (·.name == sym)
+    let fn ← ll.fns.find? (·.name == sym)
+    let owned := fn.params.getLast!.ty == .ptr 0 && !d.params.getLast!.borrow
+    if k.abi == .stream then guard ((d.params.take 2).all (·.borrow))
+    let old := unusedSym used ("e2_fallback_" ++ sym)
+    if let some q := Wrapped.proved? k then
+      let shared := programs.any fun p : Loop.K => Loop.lower p == Loop.lower q.kernel
+      let next := if shared then [] else q.kernels
+      let others := { ll with fns := (next ++ programs).map Loop.lower ++ wrappers ++ fns.filter (·.name != sym) }
+      match if !shared && q.kernels.any (used.contains ·.name) then .error "kernel name taken"
+          else Wrapped.wrapper? q fn old owned (d.params.map (·.borrow)) (unusedSym (used.insert old)) arch others with
+      | .error why => notes := s!"{sym}: original function kept, {why}" :: notes
+      | .ok w =>
+        used := used.insertMany (old :: (next.map (·.name) ++ w.fns.map (·.name)))
+        programs := next ++ programs
+        wrappers := w.fns ++ wrappers
+        placed := (sym, w, q.kernel) :: placed
+        fns := fns.map fun f => if f.name == sym then { f with name := old } else f
+        notes := s!"{sym}: wrap d around {q.kernel.name}, original {old}; passed Desc.fresh, ssaCheck, Desc.placed, printer round trip" :: notes
+      continue
+    -- walsh_machine specifies the exact function name as well as its body.
+    let fixed := k.abi == .slots
+    let shared := fixed && programs.any (fun p : Loop.K => Loop.lower p == Loop.lower k.kernel)
+    -- A user export can own the theorem's symbol. Keep this root unchanged.
+    if fixed && !shared && used.contains k.kernel.name then continue
+    let kernel := if fixed then k.kernel else { k.kernel with name := unusedSym used k.kernel.name }
+    let checkInput := k.checkInput.map fun p => { p with name := unusedSym used p.name }
+    let next := if shared then [] else kernel :: checkInput.toList
+    used := used.insertMany (old :: next.map (·.name))
+    let fast ← LoopABI.wrap { k with kernel, checkInput } fn old owned
+    programs := next ++ programs
+    wrappers := fast :: wrappers
+    fns := fns.map fun f => if f.name == sym then { f with name := old } else f
+  guard (programs.all (·.check))
+  let kernels := programs.map Loop.lower
+  let added := (LoopABI.deps ++ Wrapped.externs).filter fun e => !ll.externs.any (·.name == e.name) && (wrappers ++ kernels).any fun f => f.blocks.any fun b =>
+    b.body.any fun ins => match ins with | .call _ _ name .. => name == e.name | _ => false
+  let some out := (Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
+    externs := ll.externs ++ added
+    fns := kernels ++ wrappers ++ fns }).filter fun out => placed.all fun (_, w, k) => w.placed k out
+    | do
+      guard (!placed.isEmpty)
+      let r ← emitPlan m arch (plans.filter (!Wrapped.isProved ·.2)) stockC
+      return { r with notes := ["all original functions kept, Desc.placed or printer round trip"] }
+  guard (kernels.all fun f => out.fns.find? (·.name == f.name) == some f)
+  guard (!out.fns.any fun f => f.name == "calloc" || f.name == "free")
+  return { text := Backend.LLVMAst.PP.ppModule out, notes, placed := placed.map (·.1) }
+
 /-- Inspect and classify a `.lean` source file or pre-elaborated `--from-olean <Mod>` module under `mode`,
     falling back to `withElaboratedFile` when a candidate `.olean` is absent, stale, or fails before
     validation starts (`withIngestInput`). Both routes run `ingestValidatedForMode`; `strict` makes
@@ -692,7 +777,7 @@ def withIngestInput {α : Type} (filePath : String) (fromOlean? : Option Lean.Na
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
     (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false)
     (mutate : LNIR0.Module → LNIR0.Module := id) (enableDataflow : Bool := false)
-    (onPlan : List Algorithm.Plan → IO Unit := fun _ => pure ()) :
+    (onPlan : List Algorithm.Plan → IO Unit := fun _ => pure ()) (useRules : Bool := false) :
     IO (LNIR0.Module × BackendReceipt × String) :=
   withIngestInput filePath fromOlean?
     (fun validationStarted label targetMod => do
@@ -711,14 +796,18 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           let env ← Lean.getEnv
           if env.header.imports.any (fun imp => imp.module != `Init) then
             Lean.throwError "[lean-native] --backend=lnir standalone driver supports only Init imports"
-        -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
-        let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
-        let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
-        let env ← Lean.getEnv
-        let cands := if enableDataflow then dataflowCandidates env "" else []
+        let user ← Lean.getEnv
+        -- The kernels are matched and certified here, before a rule can change anything: the environment holds the
+        -- user's functions and nothing else, so each theorem is about the user's function.
         let plans ← match base with
-          | some init => Algorithm.plans init env
+          | some init => Algorithm.plans init user
           | none => pure []
+        -- The C part defines and calls an exported function under its chosen name; a wrapper would never run.
+        let exported := (Lean.Compiler.LCNF.impureExt.getState user).toList.filterMap fun (n, _) =>
+          if Lean.isExport user n then some (n.mangle "l_") else none
+        for (s, _) in plans do
+          if exported.contains s then IO.eprintln s!"[K1] {s}: original function kept, it has a C name of its own"
+        let plans := plans.filter (!exported.contains ·.1)
         let plans ← if plans.any (fun p => p.2.abi == .crc) then do
           let cpu ← try IO.FS.readFile "/proc/cpuinfo" catch _ => pure ""
           let flags := (cpu.splitOn "\n").filter (·.startsWith "flags")
@@ -726,83 +815,62 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
             ["avx512f", "vpclmulqdq"].all (line.splitOn " " |>.contains ·)
           pure (plans.filter fun p => ok || p.2.abi != .crc)
         else pure plans
+        -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
+        let emitC := if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
+        let classify (plans : List Algorithm.Plan) := do
+          let cOut ← emitC
+          let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
+          let engine ← if useRules then RuleEngine.engineCode.get else pure {}
+          let own := engine.toList.map (LCNFIngest.mangleDeclName "")
+          let (ownDecls, decls) := rawMod.decls.partition (own.contains ·.name)
+          -- The C part defines an exported function only under its chosen name, so nothing resolves to its other name.
+          let env ← Lean.getEnv
+          let exported := (Lean.Compiler.LCNF.impureExt.getState env).toList.filterMap fun (n, _) =>
+            if Lean.isExport env n then some (LCNFIngest.mangleDeclName "" n) else none
+          let rawMod := { rawMod with decls, externSigs := rawMod.externSigs.filter (!exported.contains ·.1) }
+          let initFallbacks := initFallbacks ++ ownDecls.map fun d => (d.name, "rules_engine_code")
+          let cands := if enableDataflow then dataflowCandidates env "" else []
+          let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
+            enableDataflow cands (protectedSyms := plans.map (·.1))
+          return (closedMod, recp, cOut)
+        let plans ← if !useRules then pure plans else do
+          -- A function belongs to a kernel only if its proved wrapper passes every check of `emitPlan`, so build the
+          -- module once without rules. What the wrapper refuses is offered to the rules.
+          RuleEngine.engineCode.set {}
+          let proved := plans.filter (Wrapped.isProved ·.2)
+          let taken ← if proved.isEmpty then pure [] else do
+            let (m, _, c) ← classify proved
+            Lean.setEnv user
+            pure ((emitPlan m arch proved c).elim [] (·.placed))
+          let names := (Lean.Compiler.LCNF.impureExt.getState user).toList.map (·.1)
+          let own (n : Lean.Name) : Bool := taken.contains (n.mangle "l_")
+          let mut takenNames : Lean.NameSet := {}
+          for n in names do if own n then takenNames := takenNames.insert n
+          let clean := Lean.Compiler.LCNF.passManagerExt.modifyState user fun (ns, m) =>
+            (ns, { m with impurePasses := m.impurePasses.filter fun p => !Algorithm.passes.contains p.name })
+          let ctx ← read
+          let env ← RuleEngine.run clean ctx.fileName ctx.fileMap (← resolveLeanSysroot) takenNames
+          let changed ← RuleEngine.replacedCode.get
+          if let some n := takenNames.toList.find? changed.contains then
+            Lean.throwError m!"[lean-native] the rules changed {n}, which a proved kernel replaces"
+          Lean.setEnv env
+          let find (e : Lean.Environment) (n : Lean.Name) := (Lean.Compiler.LCNF.impureExt.getState e).find? n
+          let borrows (e : Lean.Environment) (n : Lean.Name) := (find e n).map (·.params.map (·.borrow))
+          for n in names do
+            if own n then IO.eprintln s!"[route] {n}: K, proved kernel"
+            else if changed.contains n then IO.eprintln s!"[route] {n}: R, rules"
+          let kept := (names.filter fun n => !own n && !changed.contains n && !n.isInternalDetail).map (·.toString)
+          IO.eprintln s!"[route] neither: {" ".intercalate (kept.toArray.qsort (· < ·)).toList}"
+          -- A plan without a theorem is used only for a function the rules left as it was.
+          let rest := names.filter fun n => !changed.contains n && borrows user n == borrows env n
+          let rest := rest.map (·.mangle "l_")
+          pure (plans.filter fun p => taken.contains p.1 || (!Wrapped.isProved p.2 && rest.contains p.1))
         let syms := plans.map (·.1)
-        let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
-          enableDataflow cands (protectedSyms := syms)
+        let (closedMod, recp, cOut) ← classify plans
         if !plans.isEmpty then
           onPlan plans
           return (closedMod, { recp with provedDecls := recp.provedDecls.filter (!syms.contains ·), fullyProvedClosure := false }, cOut)
         return (closedMod, recp, cOut)
-
-private def unusedSym (used : List String) (base : String) : String := Id.run do
-  if !used.contains base then return base
-  for i in [0:used.length+1] do
-    let s := s!"{base}_{i}"
-    if !used.contains s then return s
-  return base
-
-/-- The module with the kernels of `plans`, as text, and what was done with the plans that have a proved wrapper
-(`Wrapped.lean`): `wrap d` if all checks pass, otherwise the original function. If the module as a whole fails a
-check, it is emitted without these plans. -/
-partial def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan) (stockC : String) :
-    Option (String × List String) := do
-  let ll ← lowerModuleChecked m arch
-  let stockNames := (stockC.splitOn "\n").filterMap extractExportedDefSym?
-  let mut used := stockNames ++ ll.fns.map (·.name) ++ ll.externs.map (·.name) ++ ll.globals.map (·.name)
-  let mut programs := []
-  let mut wrappers := []
-  let mut fns := ll.fns
-  let mut placed := []
-  let mut notes := []
-  for (sym,k) in plans.filter (Wrapped.isProved ·.2) ++ plans.filter (!Wrapped.isProved ·.2) do
-    if k.abi == .crc then guard (arch == .x86_64)
-    let d ← m.decls.find? (·.name == sym)
-    let fn ← ll.fns.find? (·.name == sym)
-    let owned := fn.params.getLast!.ty == .ptr 0 && !d.params.getLast!.borrow
-    if k.abi == .stream then guard ((d.params.take 2).all (·.borrow))
-    let old := unusedSym used ("e2_fallback_" ++ sym)
-    if let some q := Wrapped.proved? k then
-      let shared := programs.any fun p : Loop.K => Loop.lower p == Loop.lower q.kernel
-      let next := if shared then [] else q.kernels
-      let others := { ll with fns := (next ++ programs).map Loop.lower ++ wrappers ++ fns.filter (·.name != sym) }
-      match if !shared && q.kernels.any (used.contains ·.name) then .error "kernel name taken"
-          else Wrapped.wrapper? q fn old owned (d.params.map (·.borrow)) (unusedSym (old :: used)) arch others with
-      | .error why => notes := s!"{sym}: original function kept, {why}" :: notes
-      | .ok w =>
-        used := old :: (next.map (·.name) ++ w.fns.map (·.name) ++ used)
-        programs := next ++ programs
-        wrappers := w.fns ++ wrappers
-        placed := (w, q.kernel) :: placed
-        fns := fns.map fun f => if f.name == sym then { f with name := old } else f
-        notes := s!"{sym}: wrap d around {q.kernel.name}, original {old}; passed Desc.fresh, ssaCheck, Desc.placed, printer round trip" :: notes
-      continue
-    -- walsh_machine specifies the exact function name as well as its body.
-    let fixed := k.abi == .slots
-    let shared := fixed && programs.any (fun p : Loop.K => Loop.lower p == Loop.lower k.kernel)
-    -- A user export can own the theorem's symbol. Keep this root unchanged.
-    if fixed && !shared && used.contains k.kernel.name then continue
-    let kernel := if fixed then k.kernel else { k.kernel with name := unusedSym used k.kernel.name }
-    let checkInput := k.checkInput.map fun p => { p with name := unusedSym used p.name }
-    let next := if shared then [] else kernel :: checkInput.toList
-    used := old :: (next.map (·.name) ++ used)
-    let fast ← LoopABI.wrap { k with kernel, checkInput } fn old owned
-    programs := next ++ programs
-    wrappers := fast :: wrappers
-    fns := fns.map fun f => if f.name == sym then { f with name := old } else f
-  guard (programs.all (·.check))
-  let kernels := programs.map Loop.lower
-  let added := (LoopABI.deps ++ Wrapped.externs).filter fun e => !ll.externs.any (·.name == e.name) && (wrappers ++ kernels).any fun f => f.blocks.any fun b =>
-    b.body.any fun ins => match ins with | .call _ _ name .. => name == e.name | _ => false
-  let some out := (Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch { ll with
-    externs := ll.externs ++ added
-    fns := kernels ++ wrappers ++ fns }).filter fun out => placed.all fun (w, k) => w.placed k out
-    | do
-      guard (!placed.isEmpty)
-      let (txt, _) ← emitPlan m arch (plans.filter (!Wrapped.isProved ·.2)) stockC
-      return (txt, ["all original functions kept, Desc.placed or printer round trip"])
-  guard (kernels.all fun f => out.fns.find? (·.name == f.name) == some f)
-  guard (!out.fns.any fun f => f.name == "calloc" || f.name == "free")
-  return (Backend.LLVMAst.PP.ppModule out, notes)
 
 /-- The `ingest-check` CLI gate: ingest `filePath` (or `--from-olean <modName>`, choosing the input
     through `withIngestInput` exactly as `classifyAndEmitSource` does) and run
@@ -945,6 +1013,15 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
     if clangBin == (sysroot / "bin" / "clang").toString && (← clangBuiltinInc.pathExists) then
       #["-isystem", clangBuiltinInc.toString]
     else #[]
+  let cpuFlags : Array String := match ← IO.getEnv "LEAN_NATIVE_MARCH" with
+    | some cpu => if cpu.isEmpty then #[] else #[s!"-march={cpu}"]
+    | none => #[]
+  -- the runtime header checks tags and bounds of every array access unless NDEBUG is set
+  let cpuFlags := if (← IO.getEnv "LEAN_NATIVE_RULES") == some "1" then
+      -- clang turns the selects of a search back into branches, which the data makes unpredictable
+      cpuFlags ++ #["-DNDEBUG", "-mllvm", "-x86-cmov-converter=false", "-mllvm", "-disable-cgp-select2branch"]
+    else cpuFlags
+  let bundledIncFlags := bundledIncFlags ++ cpuFlags
   let libLeanDir := (sysroot / "lib" / "lean").toString
   let nonce ← IO.monoNanosNow
   let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
@@ -1018,7 +1095,9 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
       linkInputs := if stockHasMain then #[stockObj] else #[mainObj, stockObj]
 
     let ltoFlags : Array String := if ltoMode == "thin" then #["-flto=thin"] else #[]
-    let ltoFlags := if (← IO.getEnv "LEAN_NATIVE_E2") == some "1" then ltoFlags.push "-march=native" else ltoFlags
+    -- `LEAN_NATIVE_MARCH` wins
+    let ltoFlags := if (← IO.getEnv "LEAN_NATIVE_E2") == some "1" && !cpuFlags.any (·.startsWith "-march=") then
+      ltoFlags.push "-march=native" else ltoFlags
 
     if !nativeMod.decls.isEmpty then
       let llText ← match preEmittedLLVM? with
@@ -1035,7 +1114,7 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
       | .prebuiltBitcode bcPath =>
         let prebuiltOk ← try
           let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath,
-            "-Xclang", "-mlink-builtin-bitcode", "-Xclang", bcPath.toString, "-o", lnirObj] ++ ltoFlags)
+            "-Xclang", "-mlink-builtin-bitcode", "-Xclang", bcPath.toString, "-o", lnirObj] ++ cpuFlags ++ ltoFlags)
           pure true
         catch e =>
           let cFallback? ← try some <$> resolveRuntimeCPath catch _ => pure none
@@ -1044,13 +1123,13 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
             let rtBc := (workDir / "lean_native_rt.bc").toString
             let _ ← runCheckedCmd clangBin (#["-c", "-emit-llvm", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[rtSrc.toString, "-o", rtBc])
             let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath,
-              "-Xclang", "-mlink-builtin-bitcode", "-Xclang", rtBc, "-o", lnirObj] ++ ltoFlags)
+              "-Xclang", "-mlink-builtin-bitcode", "-Xclang", rtBc, "-o", lnirObj] ++ cpuFlags ++ ltoFlags)
             pure true
           | none => throw e
         if !prebuiltOk then
           throw <| IO.userError "[lean-native] bitcode runtime link failed"
       | .prebuiltObject objPath =>
-        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath, "-o", lnirObj] ++ ltoFlags)
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath, "-o", lnirObj] ++ cpuFlags ++ ltoFlags)
         rtExtraLinkObjs := #[objPath.toString]
       | .cSource rtSrc =>
         -- Link the runtime as builtin bitcode into `lnir.o` when no prebuilt `.bc`/`.o` is present:
@@ -1058,7 +1137,7 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         let rtBc := (workDir / "lean_native_rt.bc").toString
         let _ ← runCheckedCmd clangBin (#["-c", "-emit-llvm", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[rtSrc.toString, "-o", rtBc])
         let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath,
-          "-Xclang", "-mlink-builtin-bitcode", "-Xclang", rtBc, "-o", lnirObj] ++ ltoFlags)
+          "-Xclang", "-mlink-builtin-bitcode", "-Xclang", rtBc, "-o", lnirObj] ++ cpuFlags ++ ltoFlags)
       -- Verify exact token-level `nm` symbols: `stock.o` keeps 0 overridden definitions (hybrid
       -- only), and `lnir.o` (when not bitcode LTO) defines every native decl as `T` with 0
       -- init/closed symbols leaked.
@@ -1087,8 +1166,12 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         else (if stockHasMain then #[] else #[mainObj]) ++ #[lnirObj] ++ rtExtraLinkObjs ++ #[stockObj]
 
     seeLinkInputs linkInputs
+    -- with link-time optimisation the linker generates the code
+    let selectFlags := if cpuFlags.contains "-disable-cgp-select2branch" && ltoMode == "thin" then
+        #["-Wl,-mllvm,-x86-cmov-converter=false", "-Wl,-mllvm,-disable-cgp-select2branch"]
+      else #[]
     let linkArgs : Array String :=
-      #[optFlag] ++ ltoFlags ++ linkInputs ++
+      #[optFlag] ++ cpuFlags ++ selectFlags ++ ltoFlags ++ linkInputs ++
       #[s!"-L{libLeanDir}", s!"-Wl,-rpath,{libLeanDir}", "-lleanshared", "-lm", "-lpthread", "-ldl", "-o", outBin]
     let _ ← runCheckedCmd clangBin linkArgs
     return (nativeMod, llOutPath, receipt)

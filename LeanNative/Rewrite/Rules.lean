@@ -3,6 +3,10 @@ import LeanNative.Rewrite.Subarray
 import LeanNative.Rewrite.Buckets
 import LeanNative.Rewrite.Search
 import LeanNative.Rewrite.Stages
+import LeanNative.Rewrite.Packed
+import LeanNative.Rewrite.Matmul
+import LeanNative.Rewrite.CrcFold
+import LeanNative.Rewrite.Trees
 /-! Library of proved program equations read by `LeanNative.Driver.RuleEngine`. One import per theorem file. -/
 
 namespace LeanNative.Rules

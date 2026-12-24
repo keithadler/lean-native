@@ -449,21 +449,34 @@ def runMain (args : List String) : IO UInt32 := do
       let (built, parRefused) ← Par.tryBuild rest srcPath mode arch ltoMode optFlag outBin recPath enableDataflow
         fromOlean?.isSome start (computeTargetDigest srcPath fromOlean?) stage4Out
       if built then return 0
-      let planRef ← IO.mkRef (none : Option (List LeanNative.Algorithm.Plan))
-      let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
-        (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p => planRef.set (some p))
-      let (preLL?, cacheStats) ←
-        if let some plan ← planRef.get then do
-          let some (txt, notes) := emitPlan nativeMod arch plan stockC | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
-          for n in notes do IO.eprintln s!"[K1] {n}"
-          pure (some txt, ({} : ArtifactCache.DeclCacheStats))
-        else if nativeMod.decls.isEmpty then
-          pure (none, ({} : ArtifactCache.DeclCacheStats))
-        else
-          match ← ArtifactCache.emitCachedModuleLLVMExtAttr? nativeMod arch ltoMode with
-          | some (txt, st) => pure (some txt, st)
-          | none => throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
-      let _ ← buildExecutableFromClassified nativeMod recp stockC outBin arch optFlag ltoMode preLL?
+      let build (useRules : Bool) := do
+        let planRef ← IO.mkRef (none : Option (List LeanNative.Algorithm.Plan))
+        let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
+          (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow) (onPlan := fun p => planRef.set (some p))
+          (useRules := useRules)
+        let (preLL?, cacheStats) ←
+          if nativeMod.decls.isEmpty then
+            pure (none, ({} : ArtifactCache.DeclCacheStats))
+          else if let some plan ← planRef.get then do
+            let some r := emitPlan nativeMod arch plan stockC | throw <| IO.userError "[E2] K ABI or AST roundtrip failure"
+            for n in r.notes do IO.eprintln s!"[K1] {n}"
+            -- with rules, `plan` has only proved plans whose wrapper was placed before; the rules must not change that
+            if useRules then
+              if let some p := plan.find? fun p => Wrapped.isProved p.2 && !r.placed.contains p.1 then
+                throw <| IO.userError s!"the kernel of {p.1} does not fit into the module with the rules' functions"
+            pure (some r.text, ({} : ArtifactCache.DeclCacheStats))
+          else
+            match ← ArtifactCache.emitCachedModuleLLVMExtAttr? nativeMod arch ltoMode with
+            | some (txt, st) => pure (some txt, st)
+            | none => throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
+        let _ ← buildExecutableFromClassified nativeMod recp stockC outBin arch optFlag ltoMode preLL?
+        return (recp, cacheStats)
+      let withRules : IO _ := do
+        if (← IO.getEnv "LEAN_NATIVE_RULES") == some "1" then
+          try return ← build true
+          catch e => IO.eprintln s!"[lean-native] rules: build failed, building without rules (the [route] lines above do not hold): {(e.toString.take 2000)}"
+        build false
+      let (recp, cacheStats) ← withRules
       let targetDigest ← computeTargetDigest srcPath fromOlean?
       let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag enableDataflow
       let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp cacheStats stage4Out
