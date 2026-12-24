@@ -91,14 +91,14 @@ def wrap (plan : Plan) (fn : LLVMFn) (old : String) (owned : Bool) : Option LLVM
   let entry : LLVMBlock := ⟨"entry",[],guardCode,.condBr (r "ok") (if grid then "check" else "fast") "fallback"⟩
   guard (args.map Prod.fst == (if grid then [ptr,ptr] else [ptr]) && fn.retTy == ptr)
   if plan.kernel.out.isInto then
-    guard (plan.abi == .slots)
+    guard (plan.abi == .slots || grid)
     let fast : LLVMBlock := ⟨"fast",[],[
       .shl "twice" .none .i64 n (c 1), .or_ "tag" .i64 (r "twice") (c 1),
-      .inttoptr "cap" .i64 (r "tag") 0, .call (some "new") ptr mkArray [(ptr,r "cap")],
+      .inttoptr "cap" .i64 (r "tag") 0, .call (some "new") ptr (if grid then mkBytes else mkArray) [(ptr,r "cap")],
       gep "dst" (r "new") 24, .call (some "filled") ptr plan.kernel.name (actual ++ [(ptr,r "dst"),(u,len)]),
       gep "newsz" (r "new") 8, .store false u n (r "newsz") 8] ++
       (if owned then [release a] else []), .ret (some (ptr,r "new"))⟩
-    return { fn with blocks := [entry,fallback,fast] }
+    return { fn with blocks := [entry,fallback] ++ checkBlocks ++ [fast] }
   let call := LLVMInstr.call (some "buf") ptr plan.kernel.name actual
   let fast : LLVMBlock := if !owned then ⟨"fast",[],[call],.br "fresh"⟩ else ⟨"fast",[],[call,
     .call (some "unique") (.int .i8) exclusive [(ptr,a)],

@@ -64,47 +64,42 @@ structure Stream where
 
 def stream (s : Stream) : K :=
   let ids := List.range 16
-  let lane := q 4
-  let pos := q 3 + lane*64
-  let counter : D := .conv false .i32 (pos >>> 6)
-  let init := fun i => if i == 12 then counter + lit s.start else (Exp.var (40+i) : D)
-  let word := fun i => (Exp.var (10+i) : D)
-  let addr := fun i => (lit (64*i) + 4*lane : Q)
+  let vec := fun i => (VExp.var i : VExp 16 .i32)
+  let set := fun i e => Stmt.vset 16 .i32 i e
+  let counter : D := .conv false .i32 (q 3 >>> 6)
+  let laneId := fun j => (VExp.splat (lit j) : VExp 1 .i32)
+  let two := fun j => (VExp.shuffle [0,1] (laneId j) (laneId (j+1)) : VExp 2 .i32)
+  let four := fun j => (VExp.shuffle (List.range 4) (two j) (two (j+2)) : VExp 4 .i32)
+  let eight := fun j => (VExp.shuffle (List.range 8) (four j) (four (j+4)) : VExp 8 .i32)
+  let index := VExp.shuffle ids (eight 0) (eight 8) (n := 16)
+  let init := fun i => if i == 12 then VExp.bin .add (.splat (counter + lit s.start)) index
+    else .splat (.var (40+i))
   let prepare := ids.flatMap fun i =>
     if i < 4 then [Stmt.set .i32 (40+i) (lit (s.constants[i]?.getD 0))]
     else if i == 12 then [] else
     [Stmt.load .i64 6 (.inp (if i < 12 then 0 else 1)) (lit (8*(if i < 12 then i-4 else i-13))),
      .set .i32 (40+i) (slot 6)]
-  let lanes := fun body => Stmt.for_ 4 0 16 1 (block body)
-  let add := fun i j => Stmt.set .i32 (10+i) (word i + word j)
+  let add := fun i j => set i (.bin .add (vec i) (vec j))
   let rotate := fun i j r =>
-    let x := word i ^^^ word j
-    Stmt.set .i32 (10+i) ((x <<< lit r) ||| (x >>> lit (32-r)))
+    let x := VExp.bin .xor (vec i) (vec j)
+    set i (.bin .or_ (.bin .shl x (.splat (lit r))) (.bin .lshr x (.splat (lit (32-r)))))
   let mix := s.schedule.flatMap fun row => match row, s.rotations with
     | [a,b,c,d], [r,t,u,v] => [add a b, rotate d a r, add c d, rotate b c t,
       add a b, rotate d a u, add c d, rotate b c v]
     | _,_ => []
-  let step := lanes ((ids.map fun i => Stmt.load .i32 (10+i) (.priv 1) (addr i)) ++ mix ++
-    (ids.map fun i => Stmt.store .i32 1 (addr i) (word i)))
-  let feed := lanes (ids.flatMap fun i =>
-    [Stmt.load .i32 7 (.priv 1) (addr i), .store .i32 1 (addr i) ((.var 7 : D) + init i)])
   -- Exchange one row-index bit with the corresponding column bit per stage.
-  let vec := fun i => (VExp.var i : VExp 16 .i32)
   let transpose := (List.range 4).flatMap fun stage => ids.map fun i =>
     let bit := 2^stage
     let first := i - i % (2*bit) + i % bit
     let mask := ids.map fun j => j - (j &&& bit) + (i &&& bit) + 16*((j/bit)%2)
     Stmt.vset 16 .i32 (16*(stage+1)+i) (.shuffle mask (vec (16*stage+first)) (vec (16*stage+first+bit)))
-  let finish := block ((ids.map fun i => Stmt.vload 16 .i32 i (.priv 1) (lit (64*i))) ++ transpose ++
+  let finish := block ((ids.map fun i => set i (.bin .add (vec i) (init i))) ++ transpose ++
     (ids.flatMap fun i =>
       let off := q 3 + lit (64*i)
       [Stmt.vload 16 .i32 80 (.inp 2) off, .vstore 16 .i32 0 off (.bin .xor (vec (64+i)) (vec 80))]))
   { name := "e2_stream", params := [.bytes,.bytes,.bytes], out := .into (q 2)
-    -- Give every vector phi a register input: the text parser does not
-    -- accept aggregate constants. These dead loads vanish under DCE.
-    body := .alloc 1 1024 (block (prepare ++ (List.range 81).map (fun i => Stmt.vload 16 .i32 i (.priv 1) 0) ++ [.for_ 3 0 (q 2) 1024 (block [
-      lanes (ids.map fun i => Stmt.store .i32 1 (addr i) (init i)),
-      .for_ 5 0 (lit s.rounds) 1 step, feed, finish])])) }
+    body := block (prepare ++ [.for_ 3 0 (q 2) 1024 (block [
+      block (ids.map fun i => set i (init i)), .for_ 5 0 (lit s.rounds) 1 (block mix), finish])]) }
 
 def saveFrame (depth : Nat) := block ((List.range 4).map fun j =>
   .store .i64 1 (lit ((4*depth+j)*8)) (q (j+1)))
@@ -152,7 +147,7 @@ def placements (stride leaf : Nat) : K :=
 private def mx (a b : Q) : Q := .sel (.cmp .slt a b) b a
 private def mn (a b : Q) : Q := .sel (.cmp .slt a b) a b
 
-def ranges (f : D → D) (init : Nat) : K :=
+private def mappedRanges (f : D → D) (init : Nat) : K :=
   let size := q 0 >>> 3
   let cur := q 1
   let best := q 2
@@ -178,6 +173,52 @@ def ranges (f : D → D) (init : Nat) : K :=
       .ite (.cmp .ne len 0) (block (seed ++ [.for_ 3 0 len 4 (block advance)] ++ join)) .skip,
       .for_ 3 (8*len) size 1 (block [.load .i64 50 (.inp 0) (8*i),
         .set .i64 1 (mx cur 0 + val 0), .set .i64 2 (mx best cur)])] }
+
+abbrev V := VExp 8 .i64
+private def v (j : Nat) : V := .var j
+private def spl (x : Nat) : V := .splat (lit x)
+private def put (j : Nat) (e : V) := Stmt.vset 8 .i64 j e
+
+-- Four successive elements from each of eight contiguous segments. Combine
+-- segments j and j+4, then transpose independently in each 256-bit half.
+def rangeColumns : Stmt :=
+  let load := (List.range 8).map fun j =>
+    Stmt.vload 4 .i64 j (.inp 0) (8*(q 3 + lit j*q 4))
+  let pair := (List.range 4).map fun j => put (10+j)
+    (.shuffle (List.range 8) (.var (n := 4) j) (.var (4+j)))
+  let inter := (List.range 4).map fun j =>
+    let a := 10 + 2*(j/2)
+    put (14+j) (.shuffle ([0,8,1,9,4,12,5,13].map (· + 2*(j%2))) (v a) (v (a+1)))
+  let cols := (List.range 4).map fun j =>
+    let a := 14+j/2
+    put (18+j) (.shuffle ([0,1,8,9,4,5,12,13].map (· + 2*(j%2))) (v a) (v (a+2)))
+  block (load ++ pair ++ inter ++ cols)
+
+def rangeAdvance (j : Nat) : Stmt :=
+  let x := VExp.bin .ashr (.bin .shl (v (18+j)) (spl 31)) (spl 32)
+  -- Each segment has < 2^29 Int32s, so every sum has magnitude < 2^60.
+  -- Differences with the -2^61 sentinel also fit. Keep selects vector-wide.
+  let neg := fun (d : V) => VExp.bin .and_ d (.bin .ashr d (spl 63))
+  let vmax := fun (a b : V) => VExp.bin .sub a (neg (.bin .sub a b))
+  block [put 0 (.bin .add (v 0) x), put 1 (vmax (v 1) (v 0)),
+    put 3 (vmax (v 3) (.bin .sub (v 0) (v 2))), put 2 (.bin .add (v 2) (neg (.bin .sub (v 0) (v 2))))]
+
+def rangeJoin (j : Nat) : Stmt :=
+  block [ .lane 8 .i64 10 (v 0) j, .lane 8 .i64 11 (v 1) j,
+    .lane 8 .i64 12 (v 2) j, .lane 8 .i64 13 (v 3) j,
+    .set .i64 2 (mx (q 2) (mx (q 13) (q 1+q 11))),
+    .set .i64 1 (mx (q 10-q 12) (q 1+q 10)) ]
+
+def ranges (f : D → D) (init : Nat) : K :=
+  if !(match f (.var 0) with | .var 0 => true | _ => false) then mappedRanges f init else
+  let size := q 0 >>> 3
+  let step := block (rangeColumns :: (List.range 4).map rangeAdvance)
+  { name := "e2_loop", params := [.bytes], out := .word .i64 (q 2)
+    body := block [.set .i64 2 (lit init), .set .i64 4 ((size >>> 5)*4),
+      .ite (.cmp .ne (q 4) 0) (block ([put 1 (spl (2^64-2^61)), put 3 (spl (2^64-2^61)),
+        .for_ 3 0 (q 4) 4 step] ++ (List.range 8).map rangeJoin)) .skip,
+      .for_ 3 (8*q 4) size 1 (block [.load .i64 50 (.inp 0) (8*q 3),
+        .set .i64 1 (mx (q 1) 0 + .conv true .i64 (slot 50)), .set .i64 2 (mx (q 2) (q 1))])] }
 
 def binary : K :=
   { name := "e2_check", params := [.bytes]
@@ -224,16 +265,55 @@ private def cell (src dst above row below x : Q) (a b : Nat) (single : Bool) : S
 -- 8*i + 7*(7-i) = 49+i. For expansion separate the two endpoint
 -- bits from the middle six to prevent a carry from positions 7 and 49.
 private def transpose : Q := lit 0x0002040810204081
+private def offsets : V :=
+  let pair := fun i => (VExp.shuffle [0,1] (.splat (n := 1) (lit i)) (.splat (lit (i+8))) : VExp 2 .i64)
+  let half := fun i => (VExp.shuffle (List.range 4) (pair i) (pair (i+16)) : VExp 4 .i64)
+  .shuffle (List.range 8) (half 0) (half 32)
+
 private def pack (index pos : Q) : Stmt :=
-  let terms := (List.range 8).map fun j => ((((q (21+j)*transpose) >>> 49) &&& 255) <<< (lit (8*j) : Q))
-  let loads := (List.range 8).map fun j => Stmt.load .i64 (21+j) (.inp 1) (64*index+lit (8*j))
-  block (loads ++ [.store .i64 1 (8*pos) (terms.foldl (· ||| ·) 0)])
+  let swapped := fun j => VExp.shuffle ((List.range 8).map (· ^^^ j)) (v 81) (v 81) (n := 8)
+  let bytes := VExp.bin .lshr (.bin .mul (v 80) (.splat transpose)) (spl 49)
+  block [.vload 8 .i64 80 (.inp 1) (64*index), put 81 (.bin .shl (.bin .and_ bytes (spl 255)) offsets),
+    put 81 (.bin .or_ (v 81) (swapped 4)), put 81 (.bin .or_ (v 81) (swapped 2)),
+    .lane 8 .i64 21 (.bin .or_ (v 81) (swapped 1)) 0, .store .i64 1 (8*pos) (q 21)]
 private def unpack (src pos index : Q) : Stmt :=
-  let stores := (List.range 8).map fun j =>
-    let chunk := (q 21 >>> (lit (8*j) : Q)) &&& 255
-    let middle : Q := ((chunk &&& 126) * transpose) &&& (lit 0x0001010101010100 : Q)
-    Stmt.store .i64 0 (64*index+lit (8*j)) (middle ||| (chunk &&& (1 : Q)) ||| ((chunk &&& (128 : Q)) <<< (49 : Q)))
-  block (.load .i64 21 (.priv 1) (src+8*pos) :: stores)
+  let middle := VExp.bin .and_ (.bin .mul (.bin .and_ (v 82) (spl 126)) (.splat transpose)) (spl 0x1010101010100)
+  let ends := VExp.bin .or_ (.bin .and_ (v 82) (spl 1)) (.bin .shl (.bin .and_ (v 82) (spl 128)) (spl 49))
+  block [.load .i64 21 (.priv 1) (src+8*pos),put 82 (.bin .lshr (.splat (q 21)) offsets),
+    .vstore 8 .i64 0 (64*index) (.bin .or_ middle ends)]
+
+private def vectorCell (src dst above row below x : Q) (a b : Nat) (single : Bool) : Stmt := Id.run do
+  let mut code := []
+  let mut col := []
+  for (y,j) in [above,row,below].zipIdx do
+    let pos := y+x
+    let get := fun i z => Stmt.vload 8 .i64 (3*j+i) (.priv 1) (src+8*z)
+    code := code ++ (if single then [get 0 pos] else [get 0 pos,get 1 (pos-1),get 2 (pos+1)])
+    let c := v (3*j)
+    let l := if single then c else v (3*j+1)
+    let r := if single then c else v (3*j+2)
+    let left := VExp.bin .or_ (.bin .shl c (spl 1)) (.bin .lshr l (spl 63))
+    let right := VExp.bin .or_ (.bin .lshr c (spl 1)) (.bin .shl r (spl 63))
+    col := col ++ (if j == 1 then [left,right] else [left,c,right])
+  let mut id := 10
+  let mut birth := spl (2^64-1)
+  let mut keep := v 3
+  for j in [0:4] do
+    let mut next := []
+    for _ in [0:8] do
+      let x::y::rest := col | break
+      let z := rest.headD (spl 0)
+      let xy := VExp.bin .xor x y
+      code := code ++ [put id (.bin .xor xy z),put (id+1) (.bin .or_ (.bin .and_ x y) (.bin .and_ xy z))]
+      col := rest.drop 1 ++ [v id]
+      next := next ++ [v (id+1)]
+      id := id+2
+    let t := col.headD (spl 0)
+    let inv := VExp.bin .xor t (spl (2^64-1))
+    birth := .bin .and_ birth (if a.testBit j then t else inv)
+    keep := .bin .and_ keep (if b.testBit j then t else inv)
+    col := next
+  return block (code ++ [.vstore 8 .i64 1 (dst+8*(row+x)) (.bin .or_ birth keep)])
 
 def grid (steps a b : Nat) : K :=
   let size := q 0
@@ -253,13 +333,14 @@ def grid (steps a b : Nat) : K :=
     .load .i64 8 (.priv 1) (p+8*r), .store .i64 1 (p+8*(r+len)) (q 8)]
   let swap := block [.set .i64 6 src, .set .i64 2 dst, .set .i64 3 (q 6)]
   let small := block [.for_ 4 0 size 1 (pack x (x+1)), halo 0 1 size,
-    .for_ 7 0 (lit steps) 1 (block [.for_ 4 0 size 1 (cell src dst 0 1 2 x a b true), halo dst 1 size, swap]),
+    .for_ 7 0 (lit steps) 1 (block [.for_ 4 0 size 8 (vectorCell src dst 0 1 2 x a b true), halo dst 1 size, swap]),
     .for_ 4 0 size 1 (unpack src (x+1) x)]
   let large := block [.for_ 5 0 size 1 (block [.for_ 4 0 w 1 (pack (y*w+x) (row+x)), halo 0 row w]),
     .for_ 7 0 (lit steps) 1 (block [.for_ 5 0 size 1 (block [
-      .for_ 4 0 w 1 (cell src dst above row below x a b false), halo dst row w]), swap]),
+      .for_ 4 0 ((w >>> 3)*8) 8 (vectorCell src dst above row below x a b false),
+      .for_ 4 ((w >>> 3)*8) w 1 (cell src dst above row below x a b false), halo dst row w]), swap]),
     .for_ 5 0 size 1 (.for_ 4 0 w 1 (unpack src (row+x) (y*w+x)))]
-  { name := "e2_loop", params := [.word .i64,.bytes], out := .buf (q 1)
+  { name := "e2_loop", params := [.word .i64,.bytes], out := .into (q 1)
     body := .alloc 1 (bytes*2) (.seq (.set .i64 3 bytes) (.ite one small large)) }
 
 end LeanNative.KRules
