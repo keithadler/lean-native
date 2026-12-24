@@ -16,54 +16,138 @@ def block (ss : List Stmt) := ss.foldr Stmt.seq .skip
 def q (i : Nat) : Q := .var i
 def slot (r : Nat) : D := .conv false .i32 (q r >>> 1)
 
-inductive ABI where | slots | scan | board | grid deriving BEq
+namespace WideWalsh
+open Loop.Walsh
+
+-- Each lane is an independent butterfly within the same group.
+private def pass (four : Bool) : Stmt :=
+  let addr := fun (i : Nat) => (q 12 + lit i * q 11 + q 13) <<< 2
+  let v := fun i => (VExp.var i : VExp 16 .i32)
+  let load := fun i => Stmt.vload 16 .i32 i (.priv 1) (addr i)
+  let store := fun i e => Stmt.vstore 16 .i32 1 (addr i) e
+  let body := if four then block [load 0,load 1,load 2,load 3,
+      .vset 16 .i32 4 (.bin .add (v 0) (v 1)), .vset 16 .i32 5 (.bin .sub (v 0) (v 1)),
+      .vset 16 .i32 6 (.bin .add (v 2) (v 3)), .vset 16 .i32 7 (.bin .sub (v 2) (v 3)),
+      store 0 (.bin .add (v 4) (v 6)), store 1 (.bin .add (v 5) (v 7)),
+      store 2 (.bin .sub (v 4) (v 6)), store 3 (.bin .sub (v 5) (v 7))]
+    else block [load 0,load 1,store 0 (.bin .add (v 0) (v 1)),store 1 (.bin .sub (v 0) (v 1))]
+  .for_ 12 0 (q 1) (q 11 <<< (if four then 2 else 1)) (.for_ 13 0 (q 11) 16 body)
+
+def kernel (elt bias : D) : K :=
+  -- The guard admits powers of two only. After the first two passes h is
+  -- divisible by 16. Reserve one vector for the outer branch's phi seeds.
+  let seeds := (List.range 8).map fun i => Stmt.vload 16 .i32 i (.priv 1) 0
+  let narrow := Exp.cmp .ult (q 11) 16
+  let stages := block [.set .i64 11 1,
+    .ite fits4 (.seq pass4one (.set .i64 11 4)) .skip,
+    .for_ 10 0 15 1 (.ite fits4 (.seq (.ite narrow pass4 (pass true)) (.set .i64 11 (q 11 <<< 2))) .skip),
+    .ite (.cmp .ult (q 11) (q 1)) (.ite narrow pass2 (pass false)) .skip]
+  { callerK elt bias with
+    body := .alloc 1 ((q 0 >>> 1) + 64) (block (seeds ++ [.set .i64 1 (q 0 >>> 3), unpack elt,
+      stages, repack bias])) }
+
+end WideWalsh
+
+inductive ABI where | slots | scan | board | grid | stream deriving BEq
 /-- The wrapper ABI and the exact programs installed in the host module. -/
 structure Plan where
   abi : ABI
   kernel : K
   checkInput : Option K := none
 
--- Parallel bit sums, expressed only with the word operations of Loop.K.
-private def count (x : Q) : Stmt :=
-  let t := q 6
-  let mask : Q := lit 0x3333333333333333
-  block [.set .i64 6 (x - ((x >>> 1) &&& lit 0x5555555555555555)),
-    .set .i64 6 ((t &&& mask) + ((t >>> 2) &&& mask)),
-    .set .i64 6 ((t + (t >>> 4)) &&& lit 0x0f0f0f0f0f0f0f0f),
-    .set .i64 6 ((t * lit 0x0101010101010101) >>> 56)]
+structure Stream where
+  constants : List Nat
+  schedule : List (List Nat)
+  rotations : List Nat
+  rounds : Nat
+  start : Nat
+
+def stream (s : Stream) : K :=
+  let ids := List.range 16
+  let lane := q 4
+  let pos := q 3 + lane*64
+  let counter : D := .conv false .i32 (pos >>> 6)
+  let init := fun i => if i == 12 then counter + lit s.start else (Exp.var (40+i) : D)
+  let word := fun i => (Exp.var (10+i) : D)
+  let addr := fun i => (lit (64*i) + 4*lane : Q)
+  let prepare := ids.flatMap fun i =>
+    if i < 4 then [Stmt.set .i32 (40+i) (lit (s.constants[i]?.getD 0))]
+    else if i == 12 then [] else
+    [Stmt.load .i64 6 (.inp (if i < 12 then 0 else 1)) (lit (8*(if i < 12 then i-4 else i-13))),
+     .set .i32 (40+i) (slot 6)]
+  let lanes := fun body => Stmt.for_ 4 0 16 1 (block body)
+  let add := fun i j => Stmt.set .i32 (10+i) (word i + word j)
+  let rotate := fun i j r =>
+    let x := word i ^^^ word j
+    Stmt.set .i32 (10+i) ((x <<< lit r) ||| (x >>> lit (32-r)))
+  let mix := s.schedule.flatMap fun row => match row, s.rotations with
+    | [a,b,c,d], [r,t,u,v] => [add a b, rotate d a r, add c d, rotate b c t,
+      add a b, rotate d a u, add c d, rotate b c v]
+    | _,_ => []
+  let step := lanes ((ids.map fun i => Stmt.load .i32 (10+i) (.priv 1) (addr i)) ++ mix ++
+    (ids.map fun i => Stmt.store .i32 1 (addr i) (word i)))
+  let feed := lanes (ids.flatMap fun i =>
+    [Stmt.load .i32 7 (.priv 1) (addr i), .store .i32 1 (addr i) ((.var 7 : D) + init i)])
+  -- Exchange one row-index bit with the corresponding column bit per stage.
+  let vec := fun i => (VExp.var i : VExp 16 .i32)
+  let transpose := (List.range 4).flatMap fun stage => ids.map fun i =>
+    let bit := 2^stage
+    let first := i - i % (2*bit) + i % bit
+    let mask := ids.map fun j => j - (j &&& bit) + (i &&& bit) + 16*((j/bit)%2)
+    Stmt.vset 16 .i32 (16*(stage+1)+i) (.shuffle mask (vec (16*stage+first)) (vec (16*stage+first+bit)))
+  let finish := block ((ids.map fun i => Stmt.vload 16 .i32 i (.priv 1) (lit (64*i))) ++ transpose ++
+    (ids.flatMap fun i =>
+      let off := q 3 + lit (64*i)
+      [Stmt.vload 16 .i32 80 (.inp 2) off, .vstore 16 .i32 0 off (.bin .xor (vec (64+i)) (vec 80))]))
+  { name := "e2_stream", params := [.bytes,.bytes,.bytes], out := .into (q 2)
+    -- Give every vector phi a register input: the text parser does not
+    -- accept aggregate constants. These dead loads vanish under DCE.
+    body := .alloc 1 1024 (block (prepare ++ (List.range 81).map (fun i => Stmt.vload 16 .i32 i (.priv 1) 0) ++ [.for_ 3 0 (q 2) 1024 (block [
+      lanes (ids.map fun i => Stmt.store .i32 1 (addr i) (init i)),
+      .for_ 5 0 (lit s.rounds) 1 step, feed, finish])])) }
+
+def saveFrame (depth : Nat) := block ((List.range 4).map fun j =>
+  .store .i64 1 (lit ((4*depth+j)*8)) (q (j+1)))
+def restoreFrame (depth : Nat) := block ((List.range 4).map fun j =>
+  .load .i64 (j+1) (.priv 1) (lit ((4*depth+j)*8)))
+
+def descend (stride depth : Nat) (child : Stmt) :=
+  let bit := q 5
+  block [.set .i64 5 (q 4 &&& (0-q 4)), .set .i64 4 (q 4 &&& (q 4-1)), saveFrame depth,
+    .set .i64 1 (q 1 ^^^ bit), .set .i64 2 ((q 2 ||| bit) <<< (lit stride : Q)),
+    .set .i64 3 ((q 3 ||| bit) >>> (lit stride : Q)), child, restoreFrame depth]
 
 -- Each level saves the three masks and residual choices in a disjoint frame.
 -- The body's free-bit loop has an exact trip count, not a worst-case fuel.
-private def visit (stride leaf : Nat) : Nat → Stmt
+def visit (stride leaf : Nat) : Nat → Stmt
   | 0 => .skip
   | depth+1 =>
     let left := q 1
     let up := q 2
     let down := q 3
     let free := q 4
-    let bit := q 5
-    let offset := fun j => (lit (32*depth+8*j) : Q)
-    let save := block ((List.range 4).map fun j => .store .i64 1 (offset j) (q (j+1)))
-    let restore := block ((List.range 4).map fun j => .load .i64 (j+1) (.priv 1) (offset j))
-    let step := block [.set .i64 5 (free &&& (0-free)), .set .i64 4 (free &&& (free-1)), save,
-      .set .i64 1 (left ^^^ bit), .set .i64 2 ((up ||| bit) <<< (lit stride : Q)),
-      .set .i64 3 ((down ||| bit) >>> (lit stride : Q)), visit stride leaf depth, restore]
+    let step := descend stride depth (visit stride leaf depth)
     block [.set .i64 4 (left &&& ((up ||| down) ^^^ (lit (2^64-1) : Q))),
       .ite (.cmp .eq (left &&& (left-1)) 0)
         (.set .i64 7 (q 7 + .sel (.cmp .ne free 0) (lit leaf) 0))
-        (.seq (count free) (.for_ 8 0 (q 6) 1 step))]
+        (.for_ 8 0 (.popcount free) 1 step)]
 
-def placements (stride leaf : Nat) : K :=
+def firstRow (stride leaf : Nat) : Stmt :=
   let size := q 0
   let half := size >>> 1
   let bit : Q := (1 : Q) <<< q 9
   let mask : Q := ((1 : Q) <<< size) - 1
-  { name := "e2_loop", params := [.word .i64], out := .word .i64 (q 7)
-    body := .ite (.cmp .ult size 2) (.set .i64 7 (lit leaf)) <| .alloc 1 1024 <|
-      .for_ 9 0 (half + (size &&& 1)) 1 <| block [
+  block [
         .set .i64 10 (q 7), .set .i64 7 0, .set .i64 1 (mask ^^^ bit),
         .set .i64 2 (bit <<< (lit stride : Q)), .set .i64 3 (bit >>> (lit stride : Q)),
-        visit stride leaf 31, .set .i64 7 (q 10 + q 7 * .sel (.cmp .ult (q 9) half) 2 1)] }
+        visit stride leaf 31, .set .i64 7 (q 10 + q 7 * .sel (.cmp .ult (q 9) half) 2 1)]
+
+def placements (stride leaf : Nat) : K :=
+  let size := q 0
+  let half := size >>> 1
+  { name := "e2_loop", params := [.word .i64], out := .word .i64 (q 7)
+    body := .ite (.cmp .ult size 2) (.set .i64 7 (lit leaf)) <| .alloc 1 1024 <|
+      .for_ 9 0 (half + (size &&& 1)) 1 (firstRow stride leaf) }
 
 private def mx (a b : Q) : Q := .sel (.cmp .slt a b) b a
 private def mn (a b : Q) : Q := .sel (.cmp .slt a b) a b

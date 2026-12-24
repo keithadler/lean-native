@@ -743,6 +743,7 @@ def emitPlan (m : LNIR0.Module) (arch : TargetArch) (plans : List Algorithm.Plan
     let d ← m.decls.find? (·.name == sym)
     let fn ← ll.fns.find? (·.name == sym)
     let owned := fn.params.getLast!.ty == .ptr 0 && !d.params.getLast!.borrow
+    if k.abi == .stream then guard ((d.params.take 2).all (·.borrow))
     let old := unusedSym used ("e2_fallback_" ++ sym)
     -- walsh_machine specifies the exact function name as well as its body.
     let fixed := k.abi == .slots

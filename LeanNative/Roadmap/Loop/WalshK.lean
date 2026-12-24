@@ -79,4 +79,7 @@ def walshK (elt bias : Exp .i32) : K where
 /-- The benchmark: element map `x`, start value `0`. -/
 def walsh : K := walshK (v32 0) (.lit 0)
 
+def callerK (elt bias : Exp .i32) : K :=
+  { walshK elt bias with out := .into (v64 0) }
+
 end LeanNative.Loop.Walsh

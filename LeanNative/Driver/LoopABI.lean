@@ -19,6 +19,18 @@ def deps : List LLVMExtern := [
   ⟨mkArray,ptr,[ptr],none,[]⟩, ⟨mkBytes,ptr,[ptr],none,[]⟩,
   ⟨"lean_native_rt_dec_ref",.void,[ptr],none,[]⟩, ⟨exclusive,.int .i8,[ptr],none,[]⟩]
 
+def arrayView (a : Operand) : List LLVMInstr :=
+  [gep "sz" a 8, .load "n" false u (r "sz") 8, gep "src" a 24]
+
+def slotView (a : Operand) : List LLVMInstr := arrayView a ++ [.shl "len" .none .i64 (r "n") (c 3)]
+
+def walshTest : List LLVMInstr :=
+  let n := r "n"
+  [.icmp "small" .ult u n (c (2^32)), .icmp "nz" .ne u n (c 0),
+    .sub "pred" .none .i64 n (c 1), .and_ "rest" .i64 n (r "pred"),
+    .icmp "power" .eq u (r "rest") (c 0), .and_ "fits" .i1 (r "small") (r "nz"),
+    .and_ "ok" .i1 (r "power") (r "fits")]
+
 -- The adapter never runs a kernel loop. The borrowed view ends before reuse.
 def wrap (plan : Plan) (fn : LLVMFn) (old : String) (owned : Bool) : Option LLVMFn := do
   let args := fn.params.map fun p => (p.ty,r p.name)
@@ -32,9 +44,24 @@ def wrap (plan : Plan) (fn : LLVMFn) (old : String) (owned : Bool) : Option LLVM
     let fast : LLVMBlock := ⟨"fast",[],[.call (some "ans") u plan.kernel.name [(u,r "size")]],
       .ret (some (u,r "ans"))⟩
     return { fn with blocks := [entry,fallback,fast] }
-  let view := [gep "sz" a 8, .load "n" false u (r "sz") 8, gep "src" a 24]
+  let view := arrayView a
   let n := r "n"
-  let slots := view ++ [.shl "len" .none .i64 n (c 3)]
+  if plan.abi == .stream then
+    guard (args.map Prod.fst == [ptr,ptr,ptr] && fn.retTy == ptr && plan.kernel.out.isInto)
+    let entry : LLVMBlock := ⟨"entry",[],view ++ [
+      .and_ "rem" .i64 n (c 1023), .icmp "whole" .eq u (r "rem") (c 0),
+      .icmp "small" .ult u n (c (2^63)), .and_ "ok" .i1 (r "whole") (r "small")],
+      .condBr (r "ok") "fast" "fallback"⟩
+    let fast : LLVMBlock := ⟨"fast",[],[
+      gep "key" args[0]!.2 24, gep "nonce" args[1]!.2 24,
+      .shl "twice" .none .i64 n (c 1), .or_ "tag" .i64 (r "twice") (c 1),
+      .inttoptr "cap" .i64 (r "tag") 0, .call (some "new") ptr mkBytes [(ptr,r "cap")],
+      gep "dst" (r "new") 24, .call (some "filled") ptr plan.kernel.name
+        [(ptr,r "key"),(u,c 64),(ptr,r "nonce"),(u,c 24),(ptr,r "src"),(u,n),(ptr,r "dst"),(u,n)],
+      gep "newsz" (r "new") 8, .store false u n (r "newsz") 8] ++
+      (if owned then [release a] else []), .ret (some (ptr,r "new"))⟩
+    return { fn with blocks := [entry,fallback,fast] }
+  let slots := slotView a
   let input := [(ptr,r "src"),(u,r "len")]
   if plan.abi == .scan then
     guard (args.map Prod.fst == [ptr] && fn.retTy == u)
@@ -47,11 +74,7 @@ def wrap (plan : Plan) (fn : LLVMFn) (old : String) (owned : Bool) : Option LLVM
   let len := if grid then n else r "len"
   let mut checkBlocks := []
   let mut actual := input
-  let mut guardCode := slots ++ [
-    .icmp "small" .ult u n (c (2^32)), .icmp "nz" .ne u n (c 0),
-    .sub "pred" .none .i64 n (c 1), .and_ "rest" .i64 n (r "pred"),
-    .icmp "power" .eq u (r "rest") (c 0), .and_ "fits" .i1 (r "small") (r "nz"),
-    .and_ "ok" .i1 (r "power") (r "fits")]
+  let mut guardCode := slots ++ walshTest
   if grid then
     let test ← plan.checkInput
     let dim := r "dim"
@@ -67,6 +90,15 @@ def wrap (plan : Plan) (fn : LLVMFn) (old : String) (owned : Bool) : Option LLVM
       .icmp "binary" .ule u (r "bad") (c 1)] (.condBr (r "binary") "fast" "fallback")]
   let entry : LLVMBlock := ⟨"entry",[],guardCode,.condBr (r "ok") (if grid then "check" else "fast") "fallback"⟩
   guard (args.map Prod.fst == (if grid then [ptr,ptr] else [ptr]) && fn.retTy == ptr)
+  if plan.kernel.out.isInto then
+    guard (plan.abi == .slots)
+    let fast : LLVMBlock := ⟨"fast",[],[
+      .shl "twice" .none .i64 n (c 1), .or_ "tag" .i64 (r "twice") (c 1),
+      .inttoptr "cap" .i64 (r "tag") 0, .call (some "new") ptr mkArray [(ptr,r "cap")],
+      gep "dst" (r "new") 24, .call (some "filled") ptr plan.kernel.name (actual ++ [(ptr,r "dst"),(u,len)]),
+      gep "newsz" (r "new") 8, .store false u n (r "newsz") 8] ++
+      (if owned then [release a] else []), .ret (some (ptr,r "new"))⟩
+    return { fn with blocks := [entry,fallback,fast] }
   let call := LLVMInstr.call (some "buf") ptr plan.kernel.name actual
   let fast : LLVMBlock := if !owned then ⟨"fast",[],[call],.br "fresh"⟩ else ⟨"fast",[],[call,
     .call (some "unique") (.int .i8) exclusive [(ptr,a)],

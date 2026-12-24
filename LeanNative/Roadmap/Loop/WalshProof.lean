@@ -5,6 +5,8 @@ import LeanNative.Roadmap.Loop.Witness
 
 /-! # `walshK` computes the naive Walsh transform -/
 
+abbrev LeanNative.Loop.Ty.i32 : LeanNative.Loop.Ty := .int .i32
+
 namespace LeanNative.Loop.Walsh
 
 open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst LeanNative.Loop.Demo
@@ -185,12 +187,12 @@ structure Ctx (N : Nat) (s : St) : Prop where
 def W (s : St) (i : Nat) : UInt32 := ⟨rd .i32 (s.bufs.get 1) i⟩
 
 theorem Ctx.exec {N : Nat} {s : St} (C : Ctx N s) {inp : Nat → ByteArray} {c : Stmt}
-    (h : (c.exec inp s).ok = true) (hv : (IntWidth.i64, 1) ∉ c.assigned) : Ctx N (c.exec inp s) :=
+    (h : (c.exec inp s).ok = true) (hv : (Ty.i64, 1) ∉ c.assigned) : Ctx N (c.exec inp s) :=
   ⟨h, (congrArg _ (exec_vars inp c hv s)).trans C.n, (exec_size ..).trans C.size0,
     (exec_size ..).trans C.size1⟩
 
 theorem Ctx.around {N : Nat} {s t : St} (C : Ctx N s) {c : Stmt} {x : Nat} (h : t.ok = true)
-    (A : Around c x s t) (hx : 1 ≠ x) (hv : (IntWidth.i64, 1) ∉ c.assigned) : Ctx N t :=
+    (A : Around c x s t) (hx : 1 ≠ x) (hv : (Ty.i64, 1) ∉ c.assigned) : Ctx N t :=
   ⟨h, (congrArg _ (A.vars _ (by simp [hx]) hv)).trans C.n, (A.size 0).trans C.size0,
     (A.size 1).trans C.size1⟩
 
@@ -350,8 +352,8 @@ theorem pass_ok {inp : Nat → ByteArray} {bd : Stmt} {stepE : Exp .i64} {s : St
     (G : (Nat → UInt32) → Nat → Nat → Nat → UInt32) (C : Ctx N s) (hN : N < 2 ^ 32) (hR : 0 < R)
     (hh : (s.vars.get (.i64, 11)).toNat = h) (h0 : 0 < h) (hQ : N = Q * (R * h)) (hQ0 : 0 < Q)
     (hst : EvN s.vars stepE (R * h))
-    (a1 : (IntWidth.i64, 1) ∉ bd.assigned) (a11 : (IntWidth.i64, 11) ∉ bd.assigned)
-    (a12 : (IntWidth.i64, 12) ∉ bd.assigned)
+    (a1 : (Ty.i64, 1) ∉ bd.assigned) (a11 : (Ty.i64, 11) ∉ bd.assigned)
+    (a12 : (Ty.i64, 12) ∉ bd.assigned)
     (hG : ∀ A B q i, (∀ c, c < R → A (pos R h q i c) = B (pos R h q i c)) → G A q i = G B q i)
     (hb : ∀ u q j, Ctx N u → (u.vars.get (.i64, 11)).toNat = h →
       (u.vars.get (.i64, 12)).toNat = q * (R * h) → (u.vars.get (.i64, 13)).toNat = j →
@@ -764,37 +766,59 @@ theorem alloc_exec {inp : Nat → ByteArray} {s : St} {z : Exp .i64} {b : Stmt} 
   · exact Bufs.get_put_ne (b.exec inp (s.push 1 _)).bufs (s.bufs.get 1) (by decide)
   · exact exec_used inp b ha (s.push 1 _)
 
-/-- The run stays in bounds, returns the slots of the naive answer, and asks for
-`12 * a.size + 64` bytes of address space. -/
+private theorem runPlaced (caller : Bool) (he : ∀ env : Env, elt.eval env = (e ⟨env.get (.i32, 0)⟩).toBitVec)
+    (hc : ∀ env : Env, bias.eval env = c.toBitVec) (a : Array UInt32)
+    (hp : ∃ m, a.size = 2 ^ m) (hN : a.size < 2 ^ 32) :
+    let k := if caller then callerK elt bias else walshK elt bias
+    (k.run [.bytes (slots a)]).ok = true ∧
+      (k.run [.bytes (slots a)]).bufs.get 0 = slots (naiveG e c a) ∧
+      (k.run [.bytes (slots a)]).used = if caller then 4 * a.size + 32 else 12 * a.size + 64 := by
+  intro k
+  obtain ⟨m, hm⟩ := hp
+  obtain ⟨s, hs, v0, b0, ok, hu⟩ : ∃ s, k.start [.bytes (slots a)] = s ∧
+      EvN s.vars (v64 0) (a.size * 8) ∧ (s.bufs.get 0).size = a.size * 8 ∧ s.ok = true ∧
+      s.used = (if caller then 0 else a.size * 8 + 32) := by
+    have v0 : (BitVec.ofNat 64 (slots a).size).toNat = a.size * 8 := by
+      rw [BitVec.toNat_ofNat, size_slots]; exact Nat.mod_eq_of_lt (by omega)
+    unfold k
+    cases caller <;> refine ⟨_, rfl, v0, ?_, ?_, ?_⟩
+    · exact (congrArg ByteArray.size (Bufs.get_put_same _ _ _)).trans ((size_zeros _).trans v0)
+    · show (true && decide ((BitVec.ofNat 64 (slots a).size).toNat < 2 ^ 63)) = true
+      rw [v0, Bool.true_and, decide_eq_true_eq]; omega
+    · show 0 + ((BitVec.ofNat 64 (slots a).size).toNat + 32) = a.size * 8 + 32
+      rw [v0]; omega
+    · exact (congrArg ByteArray.size (Bufs.get_put_same _ _ _)).trans ((size_zeros _).trans v0)
+    · show (true && decide ((BitVec.ofNat 64 (slots a).size).toNat < 2 ^ 63)) = true
+      rw [v0, Bool.true_and, decide_eq_true_eq]; omega
+    · rfl
+  have hz : ((lshr (v64 0) 1).eval s.vars).toNat = a.size * 4 :=
+    (v0.lshr (k := 1) (by omega)).trans (by omega)
+  have hrun : k.run [.bytes (slots a)] =
+      (Stmt.alloc 1 (lshr (v64 0) 1) (block (.set .i64 1 (lshr (v64 0) 3) :: unpack elt ::
+        (transform ++ [repack bias])))).exec (inputBuf [.bytes (slots a)]) s := by
+    rw [← hs]; unfold k; cases caller <;> rfl
+  obtain ⟨a1, a2, a3⟩ := alloc_exec (inp := inputBuf [.bytes (slots a)]) (b := block
+    (.set .i64 1 (lshr (v64 0) 3) :: unpack elt :: (transform ++ [repack bias]))) hz rfl
+  obtain ⟨b1, b2⟩ := body_ok (inp := inputBuf [.bytes (slots a)]) he hc hm hN rfl v0 b0 ok
+  rw [hrun]
+  exact ⟨a1.trans b1, a2.trans b2, a3.trans (by rw [hu]; split <;> omega)⟩
+
 theorem walshK_run (he : ∀ env : Env, elt.eval env = (e ⟨env.get (.i32, 0)⟩).toBitVec)
     (hc : ∀ env : Env, bias.eval env = c.toBitVec) (a : Array UInt32)
     (hp : ∃ m, a.size = 2 ^ m) (hN : a.size < 2 ^ 32) :
     ((walshK elt bias).run [.bytes (slots a)]).ok = true ∧
       ((walshK elt bias).run [.bytes (slots a)]).bufs.get 0 = slots (naiveG e c a) ∧
-      ((walshK elt bias).run [.bytes (slots a)]).used = 12 * a.size + 64 := by
-  obtain ⟨m, hm⟩ := hp
-  obtain ⟨s, hs, v0, b0, ok, hu⟩ : ∃ s, (walshK elt bias).start [.bytes (slots a)] = s ∧
-      EvN s.vars (v64 0) (a.size * 8) ∧ (s.bufs.get 0).size = a.size * 8 ∧ s.ok = true ∧
-      s.used = a.size * 8 + 32 := by
-    have v0 : (BitVec.ofNat 64 (slots a).size).toNat = a.size * 8 := by
-      rw [BitVec.toNat_ofNat, size_slots]; exact Nat.mod_eq_of_lt (by omega)
-    refine ⟨_, rfl, v0, ?_, ?_, ?_⟩
-    · exact (congrArg ByteArray.size (Bufs.get_put_same _ _ _)).trans ((size_zeros _).trans v0)
-    · show (true && decide ((BitVec.ofNat 64 (slots a).size).toNat < 2 ^ 63)) = true
-      rw [v0, Bool.true_and, decide_eq_true_eq]; omega
-    · show 0 + ((BitVec.ofNat 64 (slots a).size).toNat + 32) = _
-      rw [v0]; omega
-  have hz : ((lshr (v64 0) 1).eval s.vars).toNat = a.size * 4 :=
-    (v0.lshr (k := 1) (by omega)).trans (by omega)
-  have hrun : (walshK elt bias).run [.bytes (slots a)] =
-      (Stmt.alloc 1 (lshr (v64 0) 1) (block (.set .i64 1 (lshr (v64 0) 3) :: unpack elt ::
-        (transform ++ [repack bias])))).exec (inputBuf [.bytes (slots a)]) s := by
-    rw [← hs]; rfl
-  obtain ⟨a1, a2, a3⟩ := alloc_exec (inp := inputBuf [.bytes (slots a)]) (b := block
-    (.set .i64 1 (lshr (v64 0) 3) :: unpack elt :: (transform ++ [repack bias]))) hz rfl
-  obtain ⟨b1, b2⟩ := body_ok (inp := inputBuf [.bytes (slots a)]) he hc hm hN rfl v0 b0 ok
-  rw [hrun]
-  exact ⟨a1.trans b1, a2.trans b2, a3.trans (by omega)⟩
+      ((walshK elt bias).run [.bytes (slots a)]).used = 12 * a.size + 64 :=
+  runPlaced false he hc a hp hN
+
+theorem callerK_correct (he : ∀ env : Env, elt.eval env = (e ⟨env.get (.i32, 0)⟩).toBitVec)
+    (hc : ∀ env : Env, bias.eval env = c.toBitVec) (a : Array UInt32)
+    (hp : ∃ m, a.size = 2 ^ m) (hN : a.size < 2 ^ 32) :
+    (callerK elt bias).inBounds [.bytes (slots a)] = true ∧
+      (callerK elt bias).denote [.bytes (slots a)] = .buf (slots (naiveG e c a)) ∧
+      (callerK elt bias).used [.bytes (slots a)] = 4 * a.size + 32 :=
+  have h := runPlaced true he hc a hp hN
+  ⟨h.1, congrArg Res.buf h.2.1, h.2.2⟩
 
 /-- **Task 2, for every element map and start value.** -/
 theorem walshK_correct (he : ∀ env : Env, elt.eval env = (e ⟨env.get (.i32, 0)⟩).toBitVec)

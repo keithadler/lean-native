@@ -1,4 +1,4 @@
-import LeanNative.Roadmap.Loop.Mem
+import LeanNative.Roadmap.Loop.Into
 import LeanNative.Roadmap.Loop.Static
 
 /-!
@@ -138,7 +138,6 @@ theorem pow_bytes {w : IntWidth} (hw : w ≠ .i1) : 256 ^ w.byteSize = 2 ^ w.bit
   have h : w.bits = 8 * w.byteSize := by cases w <;> first | exact absurd rfl hw | rfl
   rw [h, Nat.pow_mul]
 
-theorem byteSize_pos (w : IntWidth) : 0 < w.byteSize := by cases w <;> decide
 
 /-- Word `i` of `b`, a sequence of words of width `w`. -/
 def rd (w : IntWidth) (b : ByteArray) (i : Nat) : BitVec w.bits :=
@@ -275,13 +274,10 @@ variable (s : St) (w : IntWidth) (b i : Nat) (v : BitVec w.bits)
 @[simp] theorem put_vars : (s.put w b i v).vars = s.vars := rfl
 @[simp] theorem put_ok : (s.put w b i v).ok = s.ok := rfl
 @[simp] theorem put_used : (s.put w b i v).used = s.used := rfl
-@[simp] theorem setVar_bufs (x : Var) (a : BitVec x.1.bits) : (s.setVar x a).bufs = s.bufs := rfl
-@[simp] theorem setVar_ok (x : Var) (a : BitVec x.1.bits) : (s.setVar x a).ok = s.ok := rfl
-@[simp] theorem setVar_used (x : Var) (a : BitVec x.1.bits) : (s.setVar x a).used = s.used := rfl
-@[simp] theorem setVar_same (x : Var) (a : BitVec x.1.bits) : (s.setVar x a).vars.get x = a :=
-  Env.get_set_same _ _ _
-theorem setVar_ne {x y : Var} (a : BitVec x.1.bits) (h : y ≠ x) :
-    (s.setVar x a).vars.get y = s.vars.get y := Env.get_set_ne _ _ h
+@[simp] theorem setVar_bufs (x : Var) (a : x.1.Val) : (s.setVar x a).bufs = s.bufs := rfl
+@[simp] theorem setVar_ok (x : Var) (a : x.1.Val) : (s.setVar x a).ok = s.ok := rfl
+@[simp] theorem setVar_used (x : Var) (a : x.1.Val) : (s.setVar x a).used = s.used := rfl
+attribute [simp] setVar_same
 
 end simps
 
@@ -315,7 +311,7 @@ theorem need_true (s : St) {p : Bool} (h : p = true) : s.need p = s := by
 theorem exec_load {inp : Nat → ByteArray} {s : St} {w : IntWidth} {x : Nat} {src : Src}
     {off : Exp .i64} {i : Nat} (ho : EvN s.vars off (i * w.byteSize))
     (hs : i * w.byteSize + w.byteSize ≤ (src.get inp s).size) :
-    (Stmt.load w x src off).exec inp s = s.setVar (w, x) (rd w (src.get inp s) i) := by
+    (Stmt.load w x src off).exec inp s = s.setVar (.int w, x) (rd w (src.get inp s) i) := by
   unfold EvN at ho
   simp only [Stmt.exec, ho]
   rw [need_true _ (decide_eq_true hs)]; rfl
@@ -337,9 +333,9 @@ theorem exec_ite {inp : Nat → ByteArray} {s : St} {c : Exp .i1} {a b : Stmt} {
 
 /-- Private buffers that a statement may change. -/
 def Stmt.writes : Stmt → List Nat
-  | .store _ b _ _ => [b]
+  | .store _ b _ _ | .vstore _ _ b _ _ => [b]
   | .seq a b | .ite _ a b => a.writes ++ b.writes
-  | .for_ _ _ _ _ body => body.writes
+  | .for_ _ _ _ _ body | .while_ _ _ body => body.writes
   | .alloc b _ body => body.writes.filter (· ≠ b)
   | _ => []
 
@@ -349,6 +345,13 @@ theorem loop_ind {f : Nat → St → St} {R : St → Prop} (hf : ∀ i s, R s �
   | zero => exact h
   | succ n ih => exact ih _ _ (hf _ _ h)
 
+theorem while_frame {α : Type} (g : St → α) (c : St → Bool) (f : St → St)
+    (hf : ∀ s, g (f s) = g s) (hn : ∀ s p, g (s.need p) = g s) (n : Nat) (s : St) :
+    g (whileLoop c f n s) = g s := by
+  induction n generalizing s with
+  | zero => exact hn s _
+  | succ n ih => rw [whileLoop]; split; exact (ih _).trans (hf _); rfl
+
 theorem exec_vars (inp : Nat → ByteArray) (c : Stmt) {v : Var} (hv : v ∉ c.assigned) (s : St) :
     (c.exec inp s).vars.get v = s.vars.get v := by
   induction c generalizing s with
@@ -356,11 +359,12 @@ theorem exec_vars (inp : Nat → ByteArray) (c : Stmt) {v : Var} (hv : v ∉ c.a
   | seq a b iha ihb =>
     simp only [Stmt.assigned, List.mem_append, not_or] at hv
     exact (ihb hv.2 _).trans (iha hv.1 _)
-  | set w x e =>
-    exact setVar_ne _ _ (fun e => hv (by simp [Stmt.assigned, e]))
-  | load w x src off =>
+  | set | load | vload | vset | lane =>
+    simp only [Stmt.exec, St.setVar, St.need]
     exact Env.get_set_ne _ _ (fun e => hv (by simp [Stmt.assigned, e]))
-  | store w b off e => simp only [Stmt.exec]; split <;> rfl
+  | store | vstore => simp only [Stmt.exec]; split <;> rfl
+  | while_ fuel cond body ih =>
+    exact while_frame (fun t => t.vars.get v) _ (body.exec inp) (ih hv) (fun _ _ => rfl) _ s
   | ite c a b iha ihb =>
     simp only [Stmt.assigned, List.mem_append, not_or] at hv
     simp only [Stmt.exec]; split
@@ -376,45 +380,16 @@ theorem exec_vars (inp : Nat → ByteArray) (c : Stmt) {v : Var} (hv : v ∉ c.a
         (fun i t ht => (ih hv' _).trans ((setVar_ne _ _ e).trans ht)) _ _ _ _ rfl
   | alloc b size body ih => exact ih hv _
 
-/-- No statement changes the size of a buffer that exists around it. -/
-theorem exec_size (inp : Nat → ByteArray) (c : Stmt) (s : St) (b : Nat) :
-    ((c.exec inp s).bufs.get b).size = (s.bufs.get b).size := by
-  induction c generalizing s with
-  | skip | set | load => rfl
-  | seq _ _ iha ihb => exact (ihb _).trans (iha _)
-  | store w b' off e =>
-    simp only [Stmt.exec]; split
-    · rename_i h
-      have := byteSize_pos w
-      show (Bufs.get (s.bufs.modify _ _) b).size = _
-      rw [get_modify _ _ _ _ (lt_of_get_size (by omega))]
-      split
-      · rename_i e; rw [e, size_writeLE]
-      · rfl
-    · rfl
-  | ite c _ _ iha ihb =>
-    simp only [Stmt.exec]; split
-    · exact iha _
-    · exact ihb _
-  | for_ x lo hi step body ih =>
-    exact loop_ind (f := fun i t => body.exec inp (t.setVar (.i64, x) (BitVec.ofNat 64 i)))
-      (R := fun t => (t.bufs.get b).size = (s.bufs.get b).size)
-      (fun i t ht => (ih _).trans ht) _ _ _ _ rfl
-  | alloc b' size body ih =>
-    simp only [Stmt.exec]
-    by_cases e : b = b'
-    · subst e; rw [Bufs.get_put_same]
-    · rw [Bufs.get_put_ne _ _ e, ih]
-      exact congrArg ByteArray.size (Bufs.get_put_ne _ _ e)
-
 theorem exec_bufs (inp : Nat → ByteArray) (c : Stmt) {b : Nat} (hb : b ∉ c.writes) (s : St) :
     (c.exec inp s).bufs.get b = s.bufs.get b := by
   induction c generalizing s with
-  | skip | set | load => rfl
+  | skip | set | load | vload | vset | lane => rfl
+  | while_ fuel cond body ih =>
+    exact while_frame (fun t => t.bufs.get b) _ (body.exec inp) (ih hb) (fun _ _ => rfl) _ s
   | seq _ _ iha ihb =>
     simp only [Stmt.writes, List.mem_append, not_or] at hb
     exact (ihb hb.2 _).trans (iha hb.1 _)
-  | store w b' off e =>
+  | store w b' off e | vstore _ w b' off e =>
     have hne : b ≠ b' := fun e => hb (by simp [Stmt.writes, e])
     simp only [Stmt.exec]; split
     · simp only [Bufs.get, Array.getD_eq_getD_getElem?, Array.getElem?_modify,
@@ -439,11 +414,13 @@ theorem exec_bufs (inp : Nat → ByteArray) (c : Stmt) {b : Nat} (hb : b ∉ c.w
 theorem exec_used (inp : Nat → ByteArray) (c : Stmt) (h : c.allocs = false) (s : St) :
     (c.exec inp s).used = s.used := by
   induction c generalizing s with
-  | skip | set | load => rfl
+  | skip | set | load | vload | vset | lane => rfl
+  | while_ fuel cond body ih =>
+    exact while_frame St.used _ (body.exec inp) (ih h) (fun _ _ => rfl) _ s
   | seq _ _ iha ihb =>
     simp only [Stmt.allocs, Bool.or_eq_false_iff] at h
     exact (ihb h.2 _).trans (iha h.1 _)
-  | store => simp only [Stmt.exec]; split <;> rfl
+  | store | vstore => simp only [Stmt.exec]; split <;> rfl
   | ite c _ _ iha ihb =>
     simp only [Stmt.allocs, Bool.or_eq_false_iff] at h
     simp only [Stmt.exec]; split

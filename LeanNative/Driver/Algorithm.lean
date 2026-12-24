@@ -19,8 +19,12 @@ private def same (env pat : Environment) (names : List (Name × Name)) (aliases 
     let some rhs := value env n | return false
     let renamed := lhs.replace fun x => do
       let .const c u := x | none
-      let (src,dst) ← (aliases ++ names).find? (fun (src,_) => src == c || src ++ `_proof_1 == c)
-      return .const (if src == c then dst else dst ++ `_proof_1) u
+      if let some dst := (aliases ++ names).lookup c then return .const dst u
+      let .str parent suffix := c | none
+      guard (suffix.startsWith "_proof_")
+      let dst ← names.lookup parent
+      guard ((pat.find? c).any (·.isTheorem) && (env.find? (.str dst suffix)).any (·.isTheorem))
+      return .const (.str dst suffix) u
     return clean renamed == clean rhs
 
 private def num (e : Expr) : Option Nat := do
@@ -80,7 +84,7 @@ def ETwoRoot (a : Array Int32) : Int64 :=
   return ⟨"suffix-max", p, [(`ETwoRoot,n), (`ETwoInner,worker), (`ETwoInner._unary,recName)],
     { abi := .scan, kernel := KRules.ranges f init }, []⟩
 
-private def walsh (n : Name) (body : Expr) : Option Rule := do
+private def walsh (lanes : Bool) (n : Name) (body : Expr) : Option Rule := do
   guard (body.isAppOfArity ``Nat.fold 4)
   let .lam _ _ (.lam _ _ (.lam _ _ push _) _) _ := body.getAppArgs[2]! | none
   guard (push.isAppOfArity ``Array.push 3 && push.appArg!.isAppOfArity ``Nat.fold 4)
@@ -97,9 +101,10 @@ def ETwoRoot (a : Array UInt32) : Array UInt32 :=
   a.size.fold (fun i _ out => out.push (a.size.fold (fun j _ acc =>
     if ETwoParity (i.toUInt64 &&& j.toUInt64) then acc - {term} else acc + {term}) {bias}))
     (Array.emptyWithCapacity a.size)\n"
+  let make := if lanes then KRules.WideWalsh.kernel else Loop.Walsh.callerK
   let word ← reify sign.appArg!.appArg!
   return ⟨"parity-fold", pat, [(`ETwoRoot,n), (`ETwoParity,parity)],
-    { abi := .slots, kernel := Loop.Walsh.walshK (word (.var 0)) (KRules.lit bias) }, []⟩
+    { abi := .slots, kernel := make (word (.var 0)) (KRules.lit bias) }, []⟩
 
 private def workers (p n : Name) := [(p,n),(p ++ `_f,n ++ `_f)]
 
@@ -165,6 +170,83 @@ def ETwoRoot (n : Nat) (g : ByteArray) : ByteArray := Nat.fold {k} (fun _ _ g =>
   return ⟨"bit-stencil", pat, [(`ETwoRoot,n), (`ETwoNear,near), (`ETwoStep,step)],
     { abi := .grid, kernel := KRules.grid k a b, checkInput := some KRules.binary }, []⟩
 
+private def chain : Expr → List Expr
+  | .letE _ _ v b _ => v :: chain b
+  | e => [e]
+
+private def streamRule (env : Environment) (n : Name) (body : Expr) : Option Rule := do
+  let .lam _ _ (.lam _ _ outer _) _ := body | none
+  guard (outer.isAppOfArity ``Nat.fold 4)
+  let .lam _ _ (.lam _ _ (.lam _ _ (.letE _ _ call inner _) _) _) _ := outer.getAppArgs[2]! | none
+  guard (call.getAppNumArgs == 3 && inner.isAppOfArity ``Nat.fold 4)
+  let blk ← call.getAppFn.constName?
+  guard (call.appArg!.isAppOfArity ``HAdd.hAdd 6)
+  let start ← num call.appArg!.appArg!
+  let byte ← (← inner.find? (·.isAppOfArity ``HXor.hXor 6)).appArg!.getAppFn.constName?
+  let .lam _ _ (.lam _ _ (.lam _ _ (.letE _ _ seed (.letE _ _ fold _ _) _) _) _) _ := clean (← value env blk) | none
+  let init ← seed.getAppFn.constName?
+  guard (fold.isAppOfArity ``Nat.fold 4)
+  let rounds ← num fold.getAppArgs[1]!
+  guard (rounds < 2^32)
+  let .lam _ _ (.lam _ _ (.lam _ _ step _) _) _ := fold.getAppArgs[2]! | none
+  let dbl ← step.getAppFn.constName?
+  let .lam _ state seq _ := clean (← value env dbl) | none
+  let alias ← state.constName?
+  let rows := chain seq
+  let quarter ← (← rows.head?).getAppFn.constName?
+  guard (rows.length == 8)
+  let schedule ← rows.mapM fun row => do
+    guard (row.getAppNumArgs == 5)
+    let xs ← (row.getAppArgs.toList.drop 1).mapM num
+    guard (xs.all (· < 16))
+    return xs
+  let .lam _ _ (.lam _ _ (.lam _ _ (.lam _ _ (.lam _ _ ops _) _) _) _) _ := clean (← value env quarter) | none
+  let changes := chain ops
+  let rotations ← [1,3,5,7].mapM fun i => do
+    let set ← changes[i]?
+    guard (set.isAppOfArity ``Vector.set 6)
+    let rot := set.getAppArgs[4]!
+    guard (rot.getAppNumArgs == 2)
+    return (← rot.getAppFn.constName?, ← num rot.appArg!)
+  let [(rot,r),(_,t),(_,u),(_,v)] := rotations | none
+  guard (rotations.all fun x => x.2 > 0 && x.2 < 32)
+  let mut list ← (← (clean (← value env init)).find? (·.isAppOfArity ``List.toArray 2)).getAppArgs.back?
+  let mut constants := []
+  for _ in [0:4] do
+    guard (list.isAppOfArity ``List.cons 3)
+    constants := constants ++ [← num list.getAppArgs[1]!]
+    list := list.appArg!
+  let cs := String.intercalate ", " (constants.map toString)
+  let steps := String.intercalate "\n  " (schedule.zipIdx.map fun (row,i) =>
+    (if i < 7 then "let s := " else "") ++ "EQ s " ++ String.intercalate " " (row.map toString))
+  let pat := s!"abbrev ES := Vector UInt32 16
+def ER (x r : UInt32) := (x <<< r) ||| (x >>> (32 - r))
+def EQ (s : ES) (a b c d : Fin 16) : ES :=
+  let s := s.set a (s[a] + s[b])
+  let s := s.set d (ER (s[d] ^^^ s[a]) {r})
+  let s := s.set c (s[c] + s[d])
+  let s := s.set b (ER (s[b] ^^^ s[c]) {t})
+  let s := s.set a (s[a] + s[b])
+  let s := s.set d (ER (s[d] ^^^ s[a]) {u})
+  let s := s.set c (s[c] + s[d])
+  s.set b (ER (s[b] ^^^ s[c]) {v})
+def ED (s : ES) : ES :=
+  {steps}
+def EI (k : Vector UInt32 8) (n : Vector UInt32 3) (ctr : UInt32) : ES :=
+  #v[{cs}, k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7], ctr, n[0], n[1], n[2]]
+def EB (k : Vector UInt32 8) (n : Vector UInt32 3) (ctr : UInt32) : ES :=
+  let s := EI k n ctr
+  let r := Nat.fold {rounds} (fun _ _ s => ED s) s
+  r.zipWith (· + ·) s
+def EY (s : ES) (i : Fin 64) : UInt8 := (s[i.val / 4] >>> (8 * (i.val % 4)).toUInt32).toUInt8
+def EX (k : Vector UInt32 8) (n : Vector UInt32 3) (msg : ByteArray) : ByteArray :=
+  (msg.size / 64).fold (fun b _ out =>
+    let s := EB k n (b.toUInt32 + {start})
+    Nat.fold 64 (fun i h out => out.push (msg.get! (64 * b + i) ^^^ EY s ⟨i, h⟩)) out)
+    (ByteArray.emptyWithCapacity msg.size)\n"
+  return ⟨"stream-fold",pat,[(`ES,alias),(`ER,rot),(`EQ,quarter),(`ED,dbl),(`EI,init),(`EB,blk),(`EY,byte),(`EX,n)],
+    { abi := .stream, kernel := KRules.stream ⟨constants,schedule,rotations.map Prod.snd,rounds,start⟩ },[]⟩
+
 /-- Snapshot the toolchain's Init before loading the user's imports. In particular
 neither LEAN_PATH nor the input module's extension state supplies pattern syntax. -/
 def patternBase (sysroot : System.FilePath) : IO Environment := do
@@ -178,13 +260,14 @@ def patternBase (sysroot : System.FilePath) : IO Environment := do
     searchPathRef.set saved
 
 def plans (base env : Environment) : IO (List Plan) := do
+  let lanes := (← IO.getEnv "LEAN_NATIVE_E2_WALSH_LANES") == some "1"
   let mut hits := []
   for (n,_) in (Compiler.LCNF.impureExt.getState env).toList do
     unless n.getPrefix.isAnonymous do continue
     let some e := value env n | continue
     let .lam _ _ body _ := clean e | continue
-    let some r := scan env n body <|> walsh n body <|> queens env n body <|>
-      stencil env n body | continue
+    let some r := scan env n body <|> walsh lanes n body <|> queens env n body <|>
+      stencil env n body <|> streamRule env n body | continue
     unless (declRangeExt.find? env n).isSome do continue
     -- Only decimal literals and the closed element grammar above vary in the text.
     let (pat,msgs) ← Elab.process r.pattern base {}
