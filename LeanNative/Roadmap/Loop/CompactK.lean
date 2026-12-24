@@ -1,7 +1,7 @@
 import LeanNative.Roadmap.Loop.CompactPred
 
 /-!
-# `compactK p`: the numbers that pass a test, as an `Array UInt32`
+# `compactK name p`: the numbers that pass a test, as an `Array UInt32`
 
 The input is the payload of a `ByteArray`, 4 bytes for each number. The caller's buffer is a Lean array object
 without its first 8 bytes: word 0 is its size, word 1 its capacity, then the slots. With `n` numbers the
@@ -64,9 +64,10 @@ def compactBody (p : Pred) : Stmt :=
   (.seq (.for_ 2 (q 1) (q 5) (c 4) (one p))
     (.store .i64 0 (c 0) (.bin .udiv (q 3 - c 16) (c 8))))))))
 
-/-- The program, for a buffer of `16 + 8 * (size / 4)` bytes. -/
-def compactK (p : Pred) : K where
-  name := "v4_compact"
+/-- The program, for a buffer of `16 + 8 * (size / 4)` bytes. Its name is a parameter: a module may filter with
+several tests. -/
+def compactK (name : String) (p : Pred) : K where
+  name := name
   params := [.bytes]
   body := compactBody p
   out := .into (c 16 + c 8 * .bin .udiv (q 0) (c 4))
