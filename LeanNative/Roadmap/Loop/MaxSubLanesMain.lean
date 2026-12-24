@@ -393,11 +393,11 @@ theorem outer_exec {s : St} {a : Array Int32} (hN : a.size ≤ 2 ^ 32) (hin : in
       (h1.congr (ar.vars (.i64, 1) (by decide) (by decide +kernel))) h11 hk P
     rwa [Nat.succ_mul]
 
-theorem lanes_run_eq (xs : List Arg) : maxlanesK.run xs = outer.exec (inputBuf xs)
-    ((set 1 (.bin .lshr (v64 0) (c64 3))).exec (inputBuf xs) (maxlanesK.start xs)) := rfl
+theorem lanes_run_eq (xs : List Arg) : maxlanesPlain.run xs = outer.exec (inputBuf xs)
+    ((set 1 (.bin .lshr (v64 0) (c64 3))).exec (inputBuf xs) (maxlanesPlain.start xs)) := rfl
 
 theorem lanes_denote_eq (xs : List Arg) :
-    maxlanesK.denote xs = .word .i64 ((maxlanesK.run xs).vars.get (.i64, 3)) := rfl
+    maxlanesPlain.denote xs = .word .i64 ((maxlanesPlain.run xs).vars.get (.i64, 3)) := rfl
 
 theorem lanes_used_eq (xs : List Arg) : maxlanesK.used xs = (maxlanesK.start xs).used :=
   exec_used (inputBuf xs) maxlanesK.body (by decide +kernel) (maxlanesK.start xs)
@@ -412,16 +412,17 @@ theorem lanes_start_ok (b : ByteArray) (hb : b.size < 2 ^ 63) :
     rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
   exact ⟨rfl, v0, rfl, rfl, rfl⟩
 
-/-- **The lane kernel.** For every array of at most `2 ^ 32` elements, with any `Int32` in it,
-`maxlanesK` returns the answer of the unchanged naive program. -/
-theorem maxlanes_denote (a : Array Int32) (hN : a.size ≤ 2 ^ 32) :
-    maxlanesK.inBounds [.bytes (slots32 a)] = true ∧
-      maxlanesK.denote [.bytes (slots32 a)] = .word .i64 (maxSubarray a).toBitVec := by
+/-- `maxlanes_denote` before the prefetches. -/
+theorem plain_denote (a : Array Int32) (hN : a.size ≤ 2 ^ 32) :
+    maxlanesPlain.inBounds [.bytes (slots32 a)] = true ∧
+      maxlanesPlain.denote [.bytes (slots32 a)] = .word .i64 (maxSubarray a).toBitVec := by
   rw [← onePass_eq a hN]
-  obtain ⟨ok, h0, h3, h4, _⟩ := lanes_start_ok (slots32 a) (by rw [size_slots32]; omega)
+  have start := lanes_start_ok (slots32 a) (by rw [size_slots32]; omega)
+  rw [show maxlanesK.start [.bytes (slots32 a)] = maxlanesPlain.start [.bytes (slots32 a)] from rfl] at start
+  obtain ⟨ok, h0, h3, h4, _⟩ := start
   rw [inBounds_eq, lanes_denote_eq, lanes_run_eq]
   have hin : inputBuf [.bytes (slots32 a)] 0 = slots32 a := rfl
-  generalize maxlanesK.start [.bytes (slots32 a)] = s at *
+  generalize maxlanesPlain.start [.bytes (slots32 a)] = s at *
   generalize inputBuf [.bytes (slots32 a)] = inp at *
   let s1 := s.setVar (.i64, 1) ((Exp.bin .lshr (v64 0) (c64 3)).eval s.vars)
   have e : (set 1 (.bin .lshr (v64 0) (c64 3))).exec inp s = s1 := rfl
@@ -431,6 +432,22 @@ theorem maxlanes_denote (a : Array Int32) (hN : a.size ≤ 2 ^ 32) :
     ⟨(setVar_ne s _ (by simp)).trans h4, (setVar_ne s _ (by simp)).trans h3⟩
   rw [e]
   exact ⟨r1, congrArg (Res.word .i64) r2.2⟩
+
+theorem plain_sized (b : ByteArray) (hb : b.size < 2 ^ 63) :
+    Sized maxlanesPlain.inputs (inputBuf [.bytes b]) (maxlanesPlain.start [.bytes b]) := by
+  have e : maxlanesPlain.inputs = [0] := by decide +kernel
+  rw [e]
+  intro j hj
+  obtain rfl := List.mem_singleton.mp hj
+  exact (lanes_start_ok b hb).2.1
+
+/-- **The lane kernel.** For every array of at most `2 ^ 32` elements, with any `Int32` in it,
+`maxlanesK` returns the answer of the unchanged naive program. -/
+theorem maxlanes_denote (a : Array Int32) (hN : a.size ≤ 2 ^ 32) :
+    maxlanesK.inBounds [.bytes (slots32 a)] = true ∧
+      maxlanesK.denote [.bytes (slots32 a)] = .word .i64 (maxSubarray a).toBitVec := by
+  have e := maxlanesPlain.ahead_eq eightSteps (plain_sized (slots32 a) (by rw [size_slots32]; omega))
+  exact ⟨e.2.1.trans (plain_denote a hN).1, e.1.trans (plain_denote a hN).2⟩
 
 /-- Both kernels return the same word. -/
 theorem maxlanes_eq_maxsub (a : Array Int32) (hN : a.size ≤ 2 ^ 32) :

@@ -1,4 +1,5 @@
 import LeanNative.Roadmap.Loop.MaxSubK
+import LeanNative.Roadmap.Loop.Ahead
 
 /-!
 # `maxlanesK`: the largest contiguous sum with 16 lanes
@@ -115,10 +116,13 @@ def chunk : Stmt :=
     (.ite (.cmp .ult (v32 0) (.lit (BitVec.ofNat 32 (2 ^ 18)))) joins .skip)
     (.for_ 2 (v64 28) (v64 30) (c64 1) step)))))
 
-def maxlanesK : K where
+def maxlanesPlain : K where
   name := "k1_max_subarray_lanes"
   params := [.bytes]
   body := .seq (set 1 (.bin .lshr (v64 0) (c64 3))) (.for_ 31 (c64 0) (v64 1) (c64 130048) chunk)
   out := .word .i64 (v64 3)
+
+/-- `maxlanesPlain` with prefetches (`K.ahead`). -/
+def maxlanesK : K := maxlanesPlain.ahead eightSteps
 
 end LeanNative.Loop.MaxSub
