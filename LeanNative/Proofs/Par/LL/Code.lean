@@ -455,7 +455,8 @@ bytes are read, and only inside. -/
 def ExpCode (ps : List LeanNative.Replace.Ty) (iv av : VarId) (st : LowerState) (c : Nat) (e : Exp) : Prop :=
   ∃ ins st1, ∃ x : Nat, ∃ o, (∀ ty F lbl phis acc k, lowerCodeCFG ty F lbl phis acc st (e.code iv av c k) =
       lowerCodeCFG ty (F - e.fresh) lbl phis (acc ++ ins) st1 (k x (c + e.fresh))) ∧
-    Grow st st1 c ∧ (∀ z : Nat, c + e.fresh ≤ z → st1.lookupVar? z = st.lookupVar? z) ∧ x < c + e.fresh ∧ Look st1 i64 x o ∧ (∀ i ∈ low ins, isCall i = false) ∧
+    Grow st st1 c ∧ ((∀ z : Nat, c + e.fresh ≤ z → st1.lookupVar? z = st.lookupVar? z) ∧
+      (c ≤ x ∨ x = iv ∨ x = av ∨ x < ps.length)) ∧ x < c + e.fresh ∧ Look st1 i64 x o ∧ (∀ i ∈ low ins, isCall i = false) ∧
     ∀ rc σ vs ws i a, Holds ps.length iv av st σ ws i a → Fits ps vs ws σ.mem → e.Runs ps vs i a →
       ∃ σ', execInstrsBy rc σ (low ins) = .inr σ' ∧ evalOperand σ' o = .bits .i64 (e.eval vs i a).toBitVec ∧
         Same st σ σ'
@@ -628,7 +629,7 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
   | lit n =>
     intro st c h hs v
     refine ⟨[], st.bindVar c i64 (.constInt .i64 (BitVec.ofNat 64 n)), c, _, ?_, grow_var st c i64 _ (Nat.le_refl _),
-      fun z hz => above_lit hz, Nat.lt_succ_self _, look_lit .., by simp, fun rc σ vs ws i a _ _ _ => ⟨σ, rfl, rfl, .refl _ _⟩⟩
+      ⟨fun z hz => above_lit hz, .inl (Nat.le_refl _)⟩, Nat.lt_succ_self _, look_lit .., by simp, fun rc σ vs ws i a _ _ _ => ⟨σ, rfl, rfl, .refl _ _⟩⟩
     intro ty F lbl phis acc k
     simp only [Exp.code, Exp.fresh, List.append_nil]
     exact cfg_lit ..
@@ -638,22 +639,22 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
       simp only [Exp.wf, beq_iff_eq] at h
       exact (List.getElem?_eq_some_iff.mp h).1
     obtain ⟨o, l⟩ := v.param p hp
-    exact ⟨[], st, p, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, fun _ _ => rfl, Nat.lt_of_lt_of_le hp v.np, l,
+    exact ⟨[], st, p, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, ⟨fun _ _ => rfl, .inr (.inr (.inr hp))⟩, Nat.lt_of_lt_of_le hp v.np, l,
       by simp, fun rc σ vs ws i a H M _ => ⟨σ, rfl, (H.param p hp o l).trans (by rw [← M.u64 p (beq_iff_eq.mp h)]; rfl), .refl _ _⟩⟩
   | idx =>
     intro st c h hs v
     obtain ⟨o, l⟩ := v.idx
-    exact ⟨[], st, iv, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, fun _ _ => rfl, v.iv, l,
+    exact ⟨[], st, iv, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, ⟨fun _ _ => rfl, .inr (.inl rfl)⟩, v.iv, l,
       by simp, fun rc σ vs ws i a H _ _ => ⟨σ, rfl, H.idx o l, .refl _ _⟩⟩
   | acc =>
     intro st c h hs v
     obtain ⟨o, l⟩ := v.acc
-    exact ⟨[], st, av, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, fun _ _ => rfl, v.av, l,
+    exact ⟨[], st, av, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, ⟨fun _ _ => rfl, .inr (.inr (.inl rfl))⟩, v.av, l,
       by simp, fun rc σ vs ws i a H _ _ => ⟨σ, rfl, H.acc o l, .refl _ _⟩⟩
   | size p =>
     intro st c h hs v
     refine ⟨[], st.bindVar c i64 (.constInt .i64 0#64), c, _, ?_, grow_var st c i64 _ (Nat.le_refl _),
-      fun z hz => above_lit hz, Nat.lt_succ_self _, look_lit .., by simp, fun rc σ vs ws i a _ _ r => r.elim⟩
+      ⟨fun z hz => above_lit hz, .inl (Nat.le_refl _)⟩, Nat.lt_succ_self _, look_lit .., by simp, fun rc σ vs ws i a _ _ r => r.elim⟩
     intro ty F lbl phis acc k
     simp only [Exp.code, Exp.fresh, List.append_nil]
     exact cfg_lit ..
@@ -668,9 +669,9 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
     have lp1 := lp.grow g1 (Nat.lt_of_lt_of_le hp v.np)
     refine ⟨i1 ++ [readC (varReg (c + j.fresh) s1.nextTmp) op ox], didRead s1 (c + j.fresh), c + j.fresh, _, ?_,
       g1.trans (grow_read ..) (Nat.le_add_right _ _),
-      fun z hz => by
+      ⟨fun z hz => by
         simp only [Exp.fresh] at hz
-        rw [above_read (by omega), a1 z (by omega)],
+        rw [above_read (by omega), a1.1 z (by omega)], .inl (by omega)⟩,
       Nat.lt_succ_self _, look_read .., ?_, ?_⟩
     · intro ty F lbl phis acc k
       simp only [Exp.code]
@@ -696,9 +697,9 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
     have l1' := l1.grow g2 x1
     obtain ⟨i3, s3, o, c3, g3, l3, n3, r3⟩ := op_code (c + a.fresh + b.fresh) l1' l2 op
     refine ⟨i1 ++ i2 ++ i3, s3, c + a.fresh + b.fresh, o, ?_, (g1.trans g2 (by omega)).trans g3 (by omega),
-      fun z hz => by
+      ⟨fun z hz => by
         simp only [Exp.fresh] at hz
-        rw [op_else l1' l2 op c3 z (Nat.ne_of_gt (by omega)), a2 z (by omega), a1 z (by omega)],
+        rw [op_else l1' l2 op c3 z (Nat.ne_of_gt (by omega)), a2.1 z (by omega), a1.1 z (by omega)], .inl (by omega)⟩,
       by simp only [Exp.fresh]; omega, l3, by simp only [low, List.flatMap_append, readOp_id n3]; exact noCall_append (noCall_append n1 n2) n3, ?_⟩
     · intro ty F lbl phis acc k
       simp only [Exp.code]
@@ -732,10 +733,10 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
     obtain ⟨i6, s6, o6, c6, g6, l6, n6, r6⟩ := select_code (c + a.fresh + b.fresh + t.fresh + e.fresh + 1) l5 lu5 lw5
     refine ⟨i1 ++ (i2 ++ (i3 ++ (i4 ++ (i5 ++ i6)))), s6, _, o6, ?_,
       g1.trans (g14.trans (g5.trans g6 (by omega)) (by omega)) (by omega),
-      fun z hz => by
+      ⟨fun z hz => by
         simp only [Exp.fresh] at hz
         rw [select_else l5 lu5 lw5 c6 z (Nat.ne_of_gt (by omega)), cmp_else lx ly op c5 z (Nat.ne_of_gt (by omega)),
-          a4 z (by omega), a3 z (by omega), a2 z (by omega), a1 z (by omega)],
+          a4.1 z (by omega), a3.1 z (by omega), a2.1 z (by omega), a1.1 z (by omega)], .inl (by omega)⟩,
       by simp only [Exp.fresh]; omega, l6,
       by simp only [low, List.flatMap_append, readOp_id n5, readOp_id n6]; exact noCall_append n1 (noCall_append n2 (noCall_append n3 (noCall_append n4 (noCall_append n5 n6)))), ?_⟩
     · intro ty F lbl phis acc k
