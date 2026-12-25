@@ -951,7 +951,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "a2309904dbf8f5b80079474681b8a3dd8c14bba40345be1cca61468a0c448c6c",
+  "continuity_tree_sha256": "db8ce9aa2b540a3641c1b9186dca5b2206068f93897008abfe9bd8ca748db03e",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1919,7 +1919,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "6549ce36071e87241a4641fab7adbfdcd4d7328ba50048b27a7266c57c12463f",
+  "evidence_tree_sha256": "d7490fcbf0060d6200a201cfbbaa4381ed727873cc01af6098b1f32d848c6c89",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2089,6 +2089,11 @@
       {
         "curated": false,
         "kind": "discovered_package",
+        "path": "verification/machine-code/"
+      },
+      {
+        "curated": false,
+        "kind": "discovered_package",
         "path": "verification/par-bytes/"
       },
       {
@@ -2113,7 +2118,7 @@
       }
     ]
   },
-  "git_revision": "9ba8d81138f98b5f2e8d481d38d2081747ca5867",
+  "git_revision": "a155554fd83634f72fd815416fd720c716b808c0",
   "hardware_targets": {
     "auto_bumped_cells": [],
     "discovered_target_dirs": {
@@ -3102,7 +3107,7 @@
     },
     "trusted_file_entries": [
       {
-        "lines": 567,
+        "lines": 556,
         "path": "runtime/lean_native_rt.c"
       },
       {
@@ -3110,7 +3115,7 @@
         "path": "LeanNative/Driver/Main.lean"
       },
       {
-        "lines": 830,
+        "lines": 823,
         "path": "LeanNative/IR/LCNFIngest.lean"
       },
       {
