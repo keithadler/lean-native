@@ -1,32 +1,177 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="42 20 428 472" width="512" height="512" fill="none">
-  <!-- Back corner sub-cubes -->
-  <polygon points="256.0,158.6 340.4,207.3 256.0,256.0 171.6,207.3" fill="#334155" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-  <polygon points="171.6,207.3 256.0,256.0 256.0,353.4 171.6,304.7" fill="#1E293B" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-  <polygon points="256.0,256.0 340.4,207.3 340.4,304.7 256.0,353.4" fill="#0F172A" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-<polygon points="139.5,225.8 223.9,274.6 139.5,323.3 55.1,274.6" fill="#334155" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-  <polygon points="55.1,274.6 139.5,323.3 139.5,420.7 55.1,372.0" fill="#1E293B" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-  <polygon points="139.5,323.3 223.9,274.6 223.9,372.0 139.5,420.7" fill="#0F172A" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-<polygon points="256.0,24.0 340.4,72.7 256.0,121.4 171.6,72.7" fill="#334155" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-  <polygon points="171.6,72.7 256.0,121.4 256.0,218.9 171.6,170.2" fill="#1E293B" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-  <polygon points="256.0,121.4 340.4,72.7 340.4,170.2 256.0,218.9" fill="#0F172A" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-<polygon points="372.5,225.8 456.9,274.6 372.5,323.3 288.1,274.6" fill="#334155" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-  <polygon points="288.1,274.6 372.5,323.3 372.5,420.7 288.1,372.0" fill="#1E293B" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-  <polygon points="372.5,323.3 456.9,274.6 456.9,372.0 372.5,420.7" fill="#0F172A" fill-opacity="0.88" stroke="#64748B" stroke-width="3.2" stroke-linejoin="round"/>
-  <!-- Central suspended core cube -->
-  <polygon points="256.0,181.8 320.3,218.9 256.0,256.0 191.7,218.9" fill="#F8FAFC" fill-opacity="0.96" stroke="#FFFFFF" stroke-width="4.2" stroke-linejoin="round"/>
-  <polygon points="191.7,218.9 256.0,256.0 256.0,330.2 191.7,293.1" fill="#BAE6FD" fill-opacity="0.96" stroke="#FFFFFF" stroke-width="4.2" stroke-linejoin="round"/>
-  <polygon points="256.0,256.0 320.3,218.9 320.3,293.1 256.0,330.2" fill="#38BDF8" fill-opacity="0.96" stroke="#FFFFFF" stroke-width="4.2" stroke-linejoin="round"/>
-  <!-- Front corner sub-cubes (with translucent front-most block revealing the core) -->
-  <polygon points="139.5,91.3 223.9,140.0 139.5,188.7 55.1,140.0" fill="#475569" fill-opacity="0.86" stroke="#CBD5E1" stroke-width="3.8" stroke-linejoin="round"/>
-  <polygon points="55.1,140.0 139.5,188.7 139.5,286.2 55.1,237.4" fill="#334155" fill-opacity="0.86" stroke="#CBD5E1" stroke-width="3.8" stroke-linejoin="round"/>
-  <polygon points="139.5,188.7 223.9,140.0 223.9,237.4 139.5,286.2" fill="#1E293B" fill-opacity="0.86" stroke="#CBD5E1" stroke-width="3.8" stroke-linejoin="round"/>
-<polygon points="256.0,293.1 340.4,341.8 256.0,390.6 171.6,341.8" fill="#475569" fill-opacity="0.86" stroke="#CBD5E1" stroke-width="3.8" stroke-linejoin="round"/>
-  <polygon points="171.6,341.8 256.0,390.6 256.0,488.0 171.6,439.3" fill="#334155" fill-opacity="0.86" stroke="#CBD5E1" stroke-width="3.8" stroke-linejoin="round"/>
-  <polygon points="256.0,390.6 340.4,341.8 340.4,439.3 256.0,488.0" fill="#1E293B" fill-opacity="0.86" stroke="#CBD5E1" stroke-width="3.8" stroke-linejoin="round"/>
-<polygon points="372.5,91.3 456.9,140.0 372.5,188.7 288.1,140.0" fill="#475569" fill-opacity="0.86" stroke="#CBD5E1" stroke-width="3.8" stroke-linejoin="round"/>
-  <polygon points="288.1,140.0 372.5,188.7 372.5,286.2 288.1,237.4" fill="#334155" fill-opacity="0.86" stroke="#CBD5E1" stroke-width="3.8" stroke-linejoin="round"/>
-  <polygon points="372.5,188.7 456.9,140.0 456.9,237.4 372.5,286.2" fill="#1E293B" fill-opacity="0.86" stroke="#CBD5E1" stroke-width="3.8" stroke-linejoin="round"/>
-<polygon points="256.0,158.6 340.4,207.3 256.0,256.0 171.6,207.3" fill="#BAE6FD" fill-opacity="0.16" stroke="#E2E8F0" stroke-width="3.2" stroke-linejoin="round"/>
-  <polygon points="171.6,207.3 256.0,256.0 256.0,353.4 171.6,304.7" fill="#7DD3FC" fill-opacity="0.16" stroke="#E2E8F0" stroke-width="3.2" stroke-linejoin="round"/>
-  <polygon points="256.0,256.0 340.4,207.3 340.4,304.7 256.0,353.4" fill="#38BDF8" fill-opacity="0.16" stroke="#E2E8F0" stroke-width="3.2" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="42 14 428 484" width="512" height="512" fill="none">
+  <defs>
+    <radialGradient id="ln-halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.46"/>
+      <stop offset="52%" stop-color="#0284C7" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#0284C7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ln-back-top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="100%" stop-color="#334155"/>
+    </linearGradient>
+    <linearGradient id="ln-back-left" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="ln-back-right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="ln-front-top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#64748B"/>
+      <stop offset="100%" stop-color="#334155"/>
+    </linearGradient>
+    <linearGradient id="ln-front-left" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="ln-front-right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="ln-core-top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E0F2FE"/>
+    </linearGradient>
+    <linearGradient id="ln-core-left" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#BAE6FD"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="ln-core-right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="ln-glass-top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#BAE6FD" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.20"/>
+    </linearGradient>
+    <linearGradient id="ln-glass-left" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#0284C7" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="ln-glass-right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0369A1" stop-opacity="0.30"/>
+    </linearGradient>
+    <linearGradient id="ln-glass-edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#BAE6FD"/>
+      <stop offset="50%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <clipPath id="ln-clip-0">
+      <path d="M 127.4 235.2 Q 133.9 231.5 140.4 235.2 L 209.7 275.3 Q 216.2 279.0 216.2 286.5 L 216.2 366.5 Q 216.2 374.0 209.7 377.7 L 140.4 417.8 Q 133.9 421.5 127.4 417.8 L 58.1 377.7 Q 51.6 374.0 51.6 366.5 L 51.6 286.5 Q 51.6 279.0 58.1 275.3 Z"/>
+    </clipPath>
+    <clipPath id="ln-clip-1">
+      <path d="M 371.6 235.2 Q 378.1 231.5 384.6 235.2 L 453.9 275.3 Q 460.4 279.0 460.4 286.5 L 460.4 366.5 Q 460.4 374.0 453.9 377.7 L 384.6 417.8 Q 378.1 421.5 371.6 417.8 L 302.3 377.7 Q 295.8 374.0 295.8 366.5 L 295.8 286.5 Q 295.8 279.0 302.3 275.3 Z"/>
+    </clipPath>
+    <clipPath id="ln-clip-2">
+      <path d="M 249.5 23.7 Q 256.0 20.0 262.5 23.7 L 331.8 63.8 Q 338.3 67.5 338.3 75.0 L 338.3 155.0 Q 338.3 162.5 331.8 166.2 L 262.5 206.3 Q 256.0 210.0 249.5 206.3 L 180.2 166.2 Q 173.7 162.5 173.7 155.0 L 173.7 75.0 Q 173.7 67.5 180.2 63.8 Z"/>
+    </clipPath>
+    <clipPath id="ln-clip-3">
+      <path d="M 127.4 94.2 Q 133.9 90.5 140.4 94.2 L 209.7 134.3 Q 216.2 138.0 216.2 145.5 L 216.2 225.5 Q 216.2 233.0 209.7 236.7 L 140.4 276.8 Q 133.9 280.5 127.4 276.8 L 58.1 236.7 Q 51.6 233.0 51.6 225.5 L 51.6 145.5 Q 51.6 138.0 58.1 134.3 Z"/>
+    </clipPath>
+    <clipPath id="ln-clip-4">
+      <path d="M 371.6 94.2 Q 378.1 90.5 384.6 94.2 L 453.9 134.3 Q 460.4 138.0 460.4 145.5 L 460.4 225.5 Q 460.4 233.0 453.9 236.7 L 384.6 276.8 Q 378.1 280.5 371.6 276.8 L 302.3 236.7 Q 295.8 233.0 295.8 225.5 L 295.8 145.5 Q 295.8 138.0 302.3 134.3 Z"/>
+    </clipPath>
+    <clipPath id="ln-clip-5">
+      <path d="M 249.5 305.7 Q 256.0 302.0 262.5 305.7 L 331.8 345.8 Q 338.3 349.5 338.3 357.0 L 338.3 437.0 Q 338.3 444.5 331.8 448.2 L 262.5 488.3 Q 256.0 492.0 249.5 488.3 L 180.2 448.2 Q 173.7 444.5 173.7 437.0 L 173.7 357.0 Q 173.7 349.5 180.2 345.8 Z"/>
+    </clipPath>
+    <clipPath id="ln-clip-core">
+      <path d="M 251.2 180.8 Q 256.0 178.0 260.8 180.8 L 318.7 214.2 Q 323.5 217.0 323.5 222.5 L 323.5 289.5 Q 323.5 295.0 318.7 297.8 L 260.8 331.2 Q 256.0 334.0 251.2 331.2 L 193.3 297.8 Q 188.5 295.0 188.5 289.5 L 188.5 222.5 Q 188.5 217.0 193.3 214.2 Z"/>
+    </clipPath>
+    <clipPath id="ln-clip-glass">
+      <path d="M 249.5 164.7 Q 256.0 161.0 262.5 164.7 L 331.8 204.8 Q 338.3 208.5 338.3 216.0 L 338.3 296.0 Q 338.3 303.5 331.8 307.2 L 262.5 347.3 Q 256.0 351.0 249.5 347.3 L 180.2 307.2 Q 173.7 303.5 173.7 296.0 L 173.7 216.0 Q 173.7 208.5 180.2 204.8 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Rear hardware sub-cubes -->
+  <g opacity="0.94">
+    <g clip-path="url(#ln-clip-0)">
+      <polygon points="133.9,231.5 216.2,279.0 133.9,326.5 51.6,279.0" fill="url(#ln-back-top)"/>
+      <polygon points="51.6,279.0 133.9,326.5 133.9,421.5 51.6,374.0" fill="url(#ln-back-left)"/>
+      <polygon points="133.9,326.5 216.2,279.0 216.2,374.0 133.9,421.5" fill="url(#ln-back-right)"/>
+      <path d="M 51.6 279.0 L 133.9 326.5 L 216.2 279.0" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M 133.9 326.5 L 133.9 421.5" stroke="#64748B" stroke-opacity="0.45" stroke-width="2.4"/>
+    </g>
+    <path d="M 127.4 235.2 Q 133.9 231.5 140.4 235.2 L 209.7 275.3 Q 216.2 279.0 216.2 286.5 L 216.2 366.5 Q 216.2 374.0 209.7 377.7 L 140.4 417.8 Q 133.9 421.5 127.4 417.8 L 58.1 377.7 Q 51.6 374.0 51.6 366.5 L 51.6 286.5 Q 51.6 279.0 58.1 275.3 Z" stroke="#64748B" stroke-width="3.8" stroke-linejoin="round"/>
+  </g>
+  <g opacity="0.94">
+    <g clip-path="url(#ln-clip-1)">
+      <polygon points="378.1,231.5 460.4,279.0 378.1,326.5 295.8,279.0" fill="url(#ln-back-top)"/>
+      <polygon points="295.8,279.0 378.1,326.5 378.1,421.5 295.8,374.0" fill="url(#ln-back-left)"/>
+      <polygon points="378.1,326.5 460.4,279.0 460.4,374.0 378.1,421.5" fill="url(#ln-back-right)"/>
+      <path d="M 295.8 279.0 L 378.1 326.5 L 460.4 279.0" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M 378.1 326.5 L 378.1 421.5" stroke="#64748B" stroke-opacity="0.45" stroke-width="2.4"/>
+    </g>
+    <path d="M 371.6 235.2 Q 378.1 231.5 384.6 235.2 L 453.9 275.3 Q 460.4 279.0 460.4 286.5 L 460.4 366.5 Q 460.4 374.0 453.9 377.7 L 384.6 417.8 Q 378.1 421.5 371.6 417.8 L 302.3 377.7 Q 295.8 374.0 295.8 366.5 L 295.8 286.5 Q 295.8 279.0 302.3 275.3 Z" stroke="#64748B" stroke-width="3.8" stroke-linejoin="round"/>
+  </g>
+  <g opacity="0.94">
+    <g clip-path="url(#ln-clip-2)">
+      <polygon points="256.0,20.0 338.3,67.5 256.0,115.0 173.7,67.5" fill="url(#ln-back-top)"/>
+      <polygon points="173.7,67.5 256.0,115.0 256.0,210.0 173.7,162.5" fill="url(#ln-back-left)"/>
+      <polygon points="256.0,115.0 338.3,67.5 338.3,162.5 256.0,210.0" fill="url(#ln-back-right)"/>
+      <path d="M 173.7 67.5 L 256.0 115.0 L 338.3 67.5" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M 256.0 115.0 L 256.0 210.0" stroke="#64748B" stroke-opacity="0.45" stroke-width="2.4"/>
+    </g>
+    <path d="M 249.5 23.7 Q 256.0 20.0 262.5 23.7 L 331.8 63.8 Q 338.3 67.5 338.3 75.0 L 338.3 155.0 Q 338.3 162.5 331.8 166.2 L 262.5 206.3 Q 256.0 210.0 249.5 206.3 L 180.2 166.2 Q 173.7 162.5 173.7 155.0 L 173.7 75.0 Q 173.7 67.5 180.2 63.8 Z" stroke="#64748B" stroke-width="3.8" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Core ambient glow -->
+  <circle cx="256" cy="256" r="142" fill="url(#ln-halo)"/>
+
+  <!-- Central verified kernel core -->
+  <g>
+    <g clip-path="url(#ln-clip-core)">
+      <polygon points="256.0,178.0 323.5,217.0 256.0,256.0 188.5,217.0" fill="url(#ln-core-top)"/>
+      <polygon points="188.5,217.0 256.0,256.0 256.0,334.0 188.5,295.0" fill="url(#ln-core-left)"/>
+      <polygon points="256.0,256.0 323.5,217.0 323.5,295.0 256.0,334.0" fill="url(#ln-core-right)"/>
+      <path d="M 188.5 217.0 L 256.0 256.0 L 323.5 217.0" stroke="#FFFFFF" stroke-width="3.2" stroke-linejoin="round"/>
+      <path d="M 256.0 256.0 L 256.0 334.0" stroke="#E0F2FE" stroke-width="3.0"/>
+    </g>
+    <path d="M 251.2 180.8 Q 256.0 178.0 260.8 180.8 L 318.7 214.2 Q 323.5 217.0 323.5 222.5 L 323.5 289.5 Q 323.5 295.0 318.7 297.8 L 260.8 331.2 Q 256.0 334.0 251.2 331.2 L 193.3 297.8 Q 188.5 295.0 188.5 289.5 L 188.5 222.5 Q 188.5 217.0 193.3 214.2 Z" stroke="#FFFFFF" stroke-width="4.4" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Mid-front hardware sub-cubes -->
+  <g opacity="0.96">
+    <g clip-path="url(#ln-clip-3)">
+      <polygon points="133.9,90.5 216.2,138.0 133.9,185.5 51.6,138.0" fill="url(#ln-front-top)"/>
+      <polygon points="51.6,138.0 133.9,185.5 133.9,280.5 51.6,233.0" fill="url(#ln-front-left)"/>
+      <polygon points="133.9,185.5 216.2,138.0 216.2,233.0 133.9,280.5" fill="url(#ln-front-right)"/>
+      <path d="M 51.6 138.0 L 133.9 185.5 L 216.2 138.0" stroke="#CBD5E1" stroke-opacity="0.52" stroke-width="2.6" stroke-linejoin="round"/>
+      <path d="M 133.9 185.5 L 133.9 280.5" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="2.6"/>
+    </g>
+    <path d="M 127.4 94.2 Q 133.9 90.5 140.4 94.2 L 209.7 134.3 Q 216.2 138.0 216.2 145.5 L 216.2 225.5 Q 216.2 233.0 209.7 236.7 L 140.4 276.8 Q 133.9 280.5 127.4 276.8 L 58.1 236.7 Q 51.6 233.0 51.6 225.5 L 51.6 145.5 Q 51.6 138.0 58.1 134.3 Z" stroke="#94A3B8" stroke-width="4.0" stroke-linejoin="round"/>
+  </g>
+  <g opacity="0.96">
+    <g clip-path="url(#ln-clip-4)">
+      <polygon points="378.1,90.5 460.4,138.0 378.1,185.5 295.8,138.0" fill="url(#ln-front-top)"/>
+      <polygon points="295.8,138.0 378.1,185.5 378.1,280.5 295.8,233.0" fill="url(#ln-front-left)"/>
+      <polygon points="378.1,185.5 460.4,138.0 460.4,233.0 378.1,280.5" fill="url(#ln-front-right)"/>
+      <path d="M 295.8 138.0 L 378.1 185.5 L 460.4 138.0" stroke="#CBD5E1" stroke-opacity="0.52" stroke-width="2.6" stroke-linejoin="round"/>
+      <path d="M 378.1 185.5 L 378.1 280.5" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="2.6"/>
+    </g>
+    <path d="M 371.6 94.2 Q 378.1 90.5 384.6 94.2 L 453.9 134.3 Q 460.4 138.0 460.4 145.5 L 460.4 225.5 Q 460.4 233.0 453.9 236.7 L 384.6 276.8 Q 378.1 280.5 371.6 276.8 L 302.3 236.7 Q 295.8 233.0 295.8 225.5 L 295.8 145.5 Q 295.8 138.0 302.3 134.3 Z" stroke="#94A3B8" stroke-width="4.0" stroke-linejoin="round"/>
+  </g>
+  <g opacity="0.96">
+    <g clip-path="url(#ln-clip-5)">
+      <polygon points="256.0,302.0 338.3,349.5 256.0,397.0 173.7,349.5" fill="url(#ln-front-top)"/>
+      <polygon points="173.7,349.5 256.0,397.0 256.0,492.0 173.7,444.5" fill="url(#ln-front-left)"/>
+      <polygon points="256.0,397.0 338.3,349.5 338.3,444.5 256.0,492.0" fill="url(#ln-front-right)"/>
+      <path d="M 173.7 349.5 L 256.0 397.0 L 338.3 349.5" stroke="#CBD5E1" stroke-opacity="0.52" stroke-width="2.6" stroke-linejoin="round"/>
+      <path d="M 256.0 397.0 L 256.0 492.0" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="2.6"/>
+    </g>
+    <path d="M 249.5 305.7 Q 256.0 302.0 262.5 305.7 L 331.8 345.8 Q 338.3 349.5 338.3 357.0 L 338.3 437.0 Q 338.3 444.5 331.8 448.2 L 262.5 488.3 Q 256.0 492.0 249.5 488.3 L 180.2 448.2 Q 173.7 444.5 173.7 437.0 L 173.7 357.0 Q 173.7 349.5 180.2 345.8 Z" stroke="#94A3B8" stroke-width="4.0" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Front-most frosted-glass sub-cube revealing the verified core -->
+  <g>
+    <g clip-path="url(#ln-clip-glass)">
+      <polygon points="256.0,161.0 338.3,208.5 256.0,256.0 173.7,208.5" fill="url(#ln-glass-top)"/>
+      <polygon points="173.7,208.5 256.0,256.0 256.0,351.0 173.7,303.5" fill="url(#ln-glass-left)"/>
+      <polygon points="256.0,256.0 338.3,208.5 338.3,303.5 256.0,351.0" fill="url(#ln-glass-right)"/>
+      <path d="M 173.7 208.5 L 256.0 256.0 L 338.3 208.5" stroke="#BAE6FD" stroke-opacity="0.72" stroke-width="2.8" stroke-linejoin="round"/>
+      <path d="M 256.0 256.0 L 256.0 351.0" stroke="#7DD3FC" stroke-opacity="0.62" stroke-width="2.8"/>
+    </g>
+    <path d="M 249.5 164.7 Q 256.0 161.0 262.5 164.7 L 331.8 204.8 Q 338.3 208.5 338.3 216.0 L 338.3 296.0 Q 338.3 303.5 331.8 307.2 L 262.5 347.3 Q 256.0 351.0 249.5 347.3 L 180.2 307.2 Q 173.7 303.5 173.7 296.0 L 173.7 216.0 Q 173.7 208.5 180.2 204.8 Z" stroke="url(#ln-glass-edge)" stroke-width="4.6" stroke-linejoin="round"/>
+  </g>
 </svg>
