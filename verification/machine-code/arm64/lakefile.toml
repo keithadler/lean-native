@@ -20,3 +20,9 @@ roots = [
   "AsmCore.Pure.FloatFormat",
   "AsmCore.Pure.SimdOps",
 ]
+
+[[lean_lib]]
+name = "Feas"
+srcDir = "proofs"
+roots = ["Feas.SumCheck"]
+leanOptions = { autoImplicit = false }
