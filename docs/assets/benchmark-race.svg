@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 422" width="860" height="422" role="img" aria-label="native-benchmarks race: expr_trees on AMD Ryzen 9 9950X">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 422" width="860" height="422" role="img" aria-label="native-benchmarks race: pipeline (map, filter, map, fold over 16.8M integers) on AMD Ryzen 9 9950X">
   <defs>
     <clipPath id="card-clip">
       <rect x="1" y="1" width="858" height="420" rx="12"/>
@@ -26,14 +26,14 @@
     .foot-note { fill: #5A6070; font: 400 11.5px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
     .foot-strong { fill: #111318; font-weight: 600; }
     .foot-link { fill: #0284C7; font: 600 11.5px "Lilex", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .b-expert_c { fill: #10855B; animation: race-move 1.25s linear infinite alternate; }
-    .b-lean_native { fill: #0284C7; animation: race-move 7.729s linear infinite alternate; }
-    .b-lean_stock { fill: #2D6FD1; animation: race-move 7.928s linear infinite alternate; }
-    .b-rattle { fill: #7C3AED; animation: race-move 26.732s linear infinite alternate; }
-    .b-c_naive { fill: #475569; animation: race-move 33.066s linear infinite alternate; }
-    .b-zig_naive { fill: #B37400; animation: race-move 38.631s linear infinite alternate; }
-    .b-rust_naive { fill: #CC4B24; animation: race-move 45.378s linear infinite alternate; }
-    @keyframes race-move { 0% { transform: translateX(0px); } 100% { transform: translateX(391.0px); } }
+    .b-lean_native_proto { fill: #0284C7; animation: race-move 1.15s linear infinite alternate; }
+    .b-expert_c { fill: #10855B; animation: race-move 1.205s linear infinite alternate; }
+    .b-rust_naive { fill: #CC4B24; animation: race-move 27.311s linear infinite alternate; }
+    .b-c_naive { fill: #475569; animation: race-move 27.366s linear infinite alternate; }
+    .b-zig_naive { fill: #B37400; animation: race-move 27.768s linear infinite alternate; }
+    .b-rattle { fill: #7C3AED; animation: race-move 53.981s linear infinite alternate; }
+    .b-lean_stock { fill: #2D6FD1; animation: race-move 78.013s linear infinite alternate; }
+    @keyframes race-move { 0% { transform: translateX(0px); } 100% { transform: translateX(373.0px); } }
     @media (prefers-color-scheme: dark) {
       .card { fill: #141414; stroke: #262626; }
       .hdr-band { fill: #181818; }
@@ -56,13 +56,13 @@
       .foot-note { fill: #8E8E93; }
       .foot-strong { fill: #F4F4F5; }
       .foot-link { fill: #38BDF8; }
+      .b-lean_native_proto { fill: #38BDF8; }
       .b-expert_c { fill: #199E70; }
-      .b-lean_native { fill: #38BDF8; }
-      .b-lean_stock { fill: #86AEE4; }
-      .b-rattle { fill: #A78BFA; }
+      .b-rust_naive { fill: #F07148; }
       .b-c_naive { fill: #94A3B8; }
       .b-zig_naive { fill: #E5A000; }
-      .b-rust_naive { fill: #F07148; }
+      .b-rattle { fill: #A78BFA; }
+      .b-lean_stock { fill: #86AEE4; }
     }
   </style>
 
@@ -76,62 +76,62 @@
   <rect class="card" fill="none" style="fill:none" x="0.6" y="0.6" width="858.8" height="420.8" rx="12"/>
 
   <!-- Header -->
-  <text class="title" x="22" y="28">native-benchmarks · expr_trees (8-pass algebraic tree transform, depth 20)</text>
-  <rect class="pill-bg" x="726" y="13" width="112" height="21" rx="10.5"/>
-  <text class="pill-txt" x="782" y="27.5" text-anchor="middle">LINEAR SPEED</text>
+  <text class="title" x="22" y="28">native-benchmarks · pipeline (map → filter → map → fold, 16.8M numbers)</text>
+  <rect class="pill-bg" x="668" y="13" width="170" height="21" rx="10.5"/>
+  <text class="pill-txt" x="753" y="27.5" text-anchor="middle">PROTOTYPE · LINEAR SPEED</text>
   <text class="sub" x="22" y="50">AMD Ryzen 9 9950X · 1 core · median of 11 interleaved rounds · exact digest verified</text>
 
   <!-- Subtle quarter-track guides -->
-  <line class="guide" x1="361.0" y1="74" x2="361.0" y2="362"/>
-  <line class="guide" x1="464.0" y1="74" x2="464.0" y2="362"/>
-  <line class="guide" x1="567.0" y1="74" x2="567.0" y2="362"/>
+  <line class="guide" x1="374.5" y1="74" x2="374.5" y2="362"/>
+  <line class="guide" x1="473.0" y1="74" x2="473.0" y2="362"/>
+  <line class="guide" x1="571.5" y1="74" x2="571.5" y2="362"/>
 
   <!-- Race lanes -->
-  <text class="lbl" x="24" y="97">Expert C</text>
-  <text class="tag" x="142" y="97">arena · 1 pass</text>
-  <rect class="track" x="258" y="84" width="412" height="18" rx="9"/>
-  <circle class="b-expert_c" cx="268.5" cy="93" r="6.5"/>
-  <text class="time" x="758" y="97" text-anchor="end">8.49 ms</text>
-  <text class="mult" x="836" y="97" text-anchor="end">1.0×</text>
-  <rect class="row-hi" x="12" y="117" width="836" height="38" rx="8"/>
-  <text class="lbl-hi" x="24" y="139">lean-native</text>
-  <text class="tag-hi" x="142" y="139">verified LNIR</text>
-  <rect class="track-hi" x="258" y="126" width="412" height="18" rx="9"/>
-  <circle class="b-lean_native" cx="268.5" cy="135" r="6.5"/>
-  <text class="time-hi" x="758" y="139" text-anchor="end">52.5 ms</text>
-  <text class="mult" x="836" y="139" text-anchor="end">6.2×</text>
-  <text class="lbl" x="24" y="181">Lean 4 (stock)</text>
-  <text class="tag" x="142" y="181">leanc -O3</text>
-  <rect class="track" x="258" y="168" width="412" height="18" rx="9"/>
-  <circle class="b-lean_stock" cx="268.5" cy="177" r="6.5"/>
-  <text class="time" x="758" y="181" text-anchor="end">53.8 ms</text>
-  <text class="mult" x="836" y="181" text-anchor="end">6.3×</text>
-  <text class="lbl" x="24" y="223">Rattle</text>
-  <text class="tag" x="142" y="223">unproved -O3</text>
-  <rect class="track" x="258" y="210" width="412" height="18" rx="9"/>
-  <circle class="b-rattle" cx="268.5" cy="219" r="6.5"/>
-  <text class="time" x="758" y="223" text-anchor="end">181.5 ms</text>
-  <text class="mult" x="836" y="223" text-anchor="end">21.4×</text>
-  <text class="lbl" x="24" y="265">C (naive)</text>
-  <text class="tag" x="142" y="265">clang -O3</text>
-  <rect class="track" x="258" y="252" width="412" height="18" rx="9"/>
-  <circle class="b-c_naive" cx="268.5" cy="261" r="6.5"/>
-  <text class="time" x="758" y="265" text-anchor="end">224.5 ms</text>
-  <text class="mult" x="836" y="265" text-anchor="end">26.5×</text>
-  <text class="lbl" x="24" y="307">Zig (naive)</text>
-  <text class="tag" x="142" y="307">ReleaseFast</text>
-  <rect class="track" x="258" y="294" width="412" height="18" rx="9"/>
-  <circle class="b-zig_naive" cx="268.5" cy="303" r="6.5"/>
-  <text class="time" x="758" y="307" text-anchor="end">262.2 ms</text>
-  <text class="mult" x="836" y="307" text-anchor="end">30.9×</text>
-  <text class="lbl" x="24" y="349">Rust (naive)</text>
-  <text class="tag" x="142" y="349">rustc -O</text>
-  <rect class="track" x="258" y="336" width="412" height="18" rx="9"/>
-  <circle class="b-rust_naive" cx="268.5" cy="345" r="6.5"/>
-  <text class="time" x="758" y="349" text-anchor="end">308.0 ms</text>
-  <text class="mult" x="836" y="349" text-anchor="end">36.3×</text>
+  <rect class="row-hi" x="12" y="75" width="836" height="38" rx="8"/>
+  <text class="lbl-hi" x="24" y="97">lean-native</text>
+  <text class="tag-hi" x="142" y="97">exp/int-12 · fused</text>
+  <rect class="track-hi" x="276" y="84" width="394" height="18" rx="9"/>
+  <circle class="b-lean_native_proto" cx="286.5" cy="93" r="6.5"/>
+  <text class="time-hi" x="758" y="97" text-anchor="end">1.44 ms</text>
+  <text class="mult" x="836" y="97" text-anchor="end">1.00×</text>
+  <text class="lbl" x="24" y="139">Expert C</text>
+  <text class="tag" x="142" y="139">hand-fused SIMD</text>
+  <rect class="track" x="276" y="126" width="394" height="18" rx="9"/>
+  <circle class="b-expert_c" cx="286.5" cy="135" r="6.5"/>
+  <text class="time" x="758" y="139" text-anchor="end">1.51 ms</text>
+  <text class="mult" x="836" y="139" text-anchor="end">1.05×</text>
+  <text class="lbl" x="24" y="181">Rust</text>
+  <text class="tag" x="142" y="181">rustc -O</text>
+  <rect class="track" x="276" y="168" width="394" height="18" rx="9"/>
+  <circle class="b-rust_naive" cx="286.5" cy="177" r="6.5"/>
+  <text class="time" x="758" y="181" text-anchor="end">34.3 ms</text>
+  <text class="mult" x="836" y="181" text-anchor="end">23.7×</text>
+  <text class="lbl" x="24" y="223">C</text>
+  <text class="tag" x="142" y="223">clang -O3</text>
+  <rect class="track" x="276" y="210" width="394" height="18" rx="9"/>
+  <circle class="b-c_naive" cx="286.5" cy="219" r="6.5"/>
+  <text class="time" x="758" y="223" text-anchor="end">34.4 ms</text>
+  <text class="mult" x="836" y="223" text-anchor="end">23.8×</text>
+  <text class="lbl" x="24" y="265">Zig</text>
+  <text class="tag" x="142" y="265">ReleaseFast</text>
+  <rect class="track" x="276" y="252" width="394" height="18" rx="9"/>
+  <circle class="b-zig_naive" cx="286.5" cy="261" r="6.5"/>
+  <text class="time" x="758" y="265" text-anchor="end">34.9 ms</text>
+  <text class="mult" x="836" y="265" text-anchor="end">24.1×</text>
+  <text class="lbl" x="24" y="307">Rattle</text>
+  <text class="tag" x="142" y="307">unproved -O3</text>
+  <rect class="track" x="276" y="294" width="394" height="18" rx="9"/>
+  <circle class="b-rattle" cx="286.5" cy="303" r="6.5"/>
+  <text class="time" x="758" y="307" text-anchor="end">67.8 ms</text>
+  <text class="mult" x="836" y="307" text-anchor="end">46.9×</text>
+  <text class="lbl" x="24" y="349">Lean 4 (stock)</text>
+  <text class="tag" x="142" y="349">leanc -O3</text>
+  <rect class="track" x="276" y="336" width="394" height="18" rx="9"/>
+  <circle class="b-lean_stock" cx="286.5" cy="345" r="6.5"/>
+  <text class="time" x="758" y="349" text-anchor="end">98.0 ms</text>
+  <text class="mult" x="836" y="349" text-anchor="end">67.8×</text>
 
-  <!-- Suite-wide context footer -->
-  <text class="foot-note" x="22" y="403">13-program median: <tspan class="foot-strong">1.0× stock Lean</tspan> · <tspan class="foot-strong">4.2× naive C</tspan> · <tspan class="foot-strong">345× expert C</tspan></text>
+  <!-- Prototype vs main disclosure footer -->
+  <text class="foot-note" x="22" y="403"><tspan class="foot-strong">exp/int-12</tspan> branch (18/39 expert-C passes; <tspan class="foot-strong">main</tspan> before merge: 105.3 ms)</text>
   <text class="foot-link" x="838" y="403" text-anchor="end">veritylabs.dev/lean-native-benchmark →</text>
 </svg>

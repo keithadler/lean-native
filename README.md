@@ -21,51 +21,38 @@
 >
 > **Compilers will discover parallelism, allocate it onto your hardware, and formally prove equivalence.**
 
-`lean-native` compiles Lean 4 code directly to native executables without going through Lean's default C backend. After Lean finishes type-checking your program, `lean-native` lowers it into a small intermediate language, optimizes it, and emits LLVM IR (or optional GPU and embedded code) — checking its transformations with machine-checked proofs in Lean itself.
-
-The goal is to reach hand-tuned C, SIMD, multicore, and GPU speed from simple, readable Lean 4 code, while proving that every optimization preserves what your program computes. It is not at expert-C speed across general programs yet; [Benchmarks](#benchmarks) and [What is proven, and what is not](#what-is-proven-and-what-is-not) show where things stand today.
+`lean-native` compiles Lean 4 programs to native executables without going through Lean's default C backend, lowering type-checked code into a small intermediate language (`LNIR`), optimizing it with machine-checked proofs, and emitting LLVM IR (or optional GPU and embedded code). The goal is to reach hand-tuned SIMD, multicore, and GPU speed from simple Lean 4 definitions; [Benchmarks](#benchmarks) and [What is proven, and what is assumed](#what-is-proven-and-what-is-assumed) show where things stand today.
 
 > [!NOTE]
-> `lean-native` is experimental and moves fast. Everything below describes what runs on `main` today; active work is tracked in [`ROADMAP.md`](ROADMAP.md).
+> `lean-native` is experimental and moves fast. Results below explicitly distinguish `main` from unmerged prototype branches; active work is tracked in [`ROADMAP.md`](ROADMAP.md).
 
 ## Benchmarks
 
 <p align="center">
   <a href="https://veritylabs.dev/lean-native-benchmark">
-    <img src="docs/assets/benchmark-race.svg" alt="native-benchmarks race: expr_trees on AMD Ryzen 9 9950X" width="100%" />
+    <img src="docs/assets/benchmark-race.svg" alt="native-benchmarks race: pipeline (map, filter, map, fold over 16.8M numbers) on AMD Ryzen 9 9950X" width="100%" />
   </a>
 </p>
 
-[**`native-benchmarks`**](https://github.com/Th0rgal/native-benchmarks) ([interactive races](https://veritylabs.dev/lean-native-benchmark)) compares 13 small programs written the same straightforward way in **Lean 4, C, Rust, Zig, Rattle, and Python** against hand-tuned SIMD/multicore **Expert C** and **CUDA C** on an AMD Ryzen 9 9950X and an NVIDIA DGX Spark:
+[**`native-benchmarks`**](https://github.com/Th0rgal/native-benchmarks) ([live races](https://veritylabs.dev/lean-native-benchmark)) compares 13 naive programs in **Lean 4, C, Rust, Zig, Rattle, and Python** against hand-tuned **Expert C** and **CUDA C** on an AMD Ryzen 9 9950X and an NVIDIA DGX Spark:
 
-| Benchmark | Result on `main` | Notes |
+| Benchmark | Measured result | Status & notes |
 | :--- | :--- | :--- |
-| **Tree transforms (`expr_trees`)** | **`52.5 ms`** (`4.3×` faster than naive C, `5.9×` faster than naive Rust; `6.2×` behind `8.49 ms` expert C) | Eight passes over an expression tree; in-place memory reuse avoids repeated heap allocation ([`RESULTS.md`](https://github.com/Th0rgal/native-benchmarks/blob/main/RESULTS.md)) |
-| **13-program suite median** (1 core) | **`~1.0×` stock Lean** · `4.2×` slower than naive C · `345×` behind expert SIMD C | Current gap before general algorithmic, SIMD, thread, and GPU passes land ([`GAPS.md`](https://github.com/Th0rgal/native-benchmarks/blob/main/GAPS.md) → issues [`#353`–`#363`](https://github.com/lfglabs-dev/lean-native/issues)) |
-| **Offline optimizer (`EqualArgs`)** | **`6.1×` faster** (`7.9 ms` vs `48.4 ms` baseline) | Inlines and folds arithmetic chains that `clang -O2` leaves unoptimized (`lean-native optimize benchmarks/EqualArgsBenchmark.lean`) |
-| **Verified library kernels** | **`1.98×`** xxHash64 · **`1.61×`** 2D SDF shapes · **`1.38×`** JSON scanner | Proved drop-in replacements used across [`lean-sys`](https://github.com/Th0rgal/lean-sys) and [`lean-ui`](https://github.com/Th0rgal/lean-ui) (`lean --run benchmarks/Wave3Dogfood/Runner.lean`) |
-| **Memory reuse & LLVM printing** | **`1.62×`** allocation suite · **`1.16×`** faster LLVM output (`-16%` peak RAM) | Verified allocation elision and linear-time LLVM IR formatting ([`docs/BENCHMARKING.md`](docs/BENCHMARKING.md)) |
+| **`pipeline` (`map → filter → map → fold`)** | **`1.44 ms`** vs `1.51 ms` Expert C (`24×` faster than Rust/C/Zig, **`68×` faster** than `98.0 ms` stock Lean) | **Prototype (`exp/int-12`)**: fuses 4 passes and sums 16-bit halves in 32-bit SIMD lanes (`18/39` expert-C passes; `main` today: `105.3 ms`) |
+| **13-program suite on `main`** (1 core) | **`~1.0×` stock Lean** median (`4.3×` faster than naive C on `expr_trees`; `345×` median behind Expert C) | Baseline before `exp/int-*` passes merge ([`RESULTS.md`](https://github.com/Th0rgal/native-benchmarks/blob/main/RESULTS.md), [`GAPS.md`](https://github.com/Th0rgal/native-benchmarks/blob/main/GAPS.md) → [`#353`–`#363`](https://github.com/lfglabs-dev/lean-native/issues)) |
+| **Offline optimizer & compiler passes** | **`6.1×`** `EqualArgs` · **`1.62×`** allocation elision · **`1.16×`** LLVM printing | **On `main`**: proved inlining/folding, Perceus reuse, and linear-time `.ll` formatting ([`docs/BENCHMARKING.md`](docs/BENCHMARKING.md)) |
+| **Verified library kernels** | **`1.98×`** xxHash64 · **`1.61×`** 2D SDF shapes · **`1.38×`** JSON scanner | **On `main`**: drop-in `@[csimp]` kernels for [`lean-sys`](https://github.com/Th0rgal/lean-sys) and [`lean-ui`](https://github.com/Th0rgal/lean-ui) (`lean --run benchmarks/Wave3Dogfood/Runner.lean`) |
 
 ## Quick Start
 
-Requires Lean `v4.36.0` (managed automatically by `elan` via `lean-toolchain`), `clang` (>= 16), `binutils`, and Python 3.11+.
+Requires Lean `v4.36.0` (via `elan`), `clang` (>= 16), `binutils`, and Python 3.11+.
 
 ```bash
-# 1. Pull cached build artifacts and build the compiler (without turbo-lean: LEAN_NUM_THREADS=2 lake build)
-turbo-lean cache pull && turbo-lean build
-
-# 2. Run the trust-boundary linter and differential self-tests
-./.lake/build/bin/lean-native lint
-./.lake/build/bin/lean-native self-test
-
-# 3. Compile a Lean file to a native binary (optionally running checked loops across 4 threads)
+turbo-lean cache pull && turbo-lean build                    # fallback without turbo-lean: LEAN_NUM_THREADS=2 lake build
+./.lake/build/bin/lean-native lint && ./.lake/build/bin/lean-native self-test
 ./.lake/build/bin/lean-native build-exe MyProg.lean --backend=hybrid --enable-dataflow --dataflow-workers=4
-
-# 4. Benchmark and optimize a file offline (emits proof certificates only when measurably faster)
 ./.lake/build/bin/lean-native optimize benchmarks/EqualArgsBenchmark.lean --out-dir /tmp/ln-opt --runs 11
-
-# 5. Build the formal proof suite and tests on demand
-turbo-lean build LeanNativeProofs LeanNativeTests
+turbo-lean build LeanNativeProofs LeanNativeTests            # build kernel proofs and tests on demand
 ```
 
 ## How it works
@@ -75,50 +62,45 @@ your .lean code ──lean──▶ compiler IR ──ingest──▶ LNIR ─�
                 type-check & erase proofs       pure Lean  verified  pure Lean          (or GPU / MCU)
 ```
 
-- **Works alongside `lake` and `lean`.** Lean still handles packages, type-checking, and proofs; `lean-native` only replaces the final code-generation step. Compiled CPU executables run standalone without `lake` or `lean` installed.
-- **Aggressive search, verified checks.** Heuristics, rewrite engines, and parallel schedulers can propose optimizations without being trusted: small Lean checkers verify each transformation and fall back cleanly to safe sequential code whenever a check fails or does not win on benchmarks.
-- **Gradual adoption (`hybrid` mode).** `--backend=lnir` (default) compiles everything through the verified pipeline and fails if a feature is unsupported; `--backend=hybrid` compiles supported functions natively and hands the rest to Lean's stock C backend; `--backend=lake-llvm` runs stock Lean as a baseline.
-- **Optional GPU and embedded targets.** By default only the CPU compiler builds. Experimental backends for CUDA, AMDGPU, SPIR-V, Apple Metal, StableHLO (TPU), and 32-bit microcontrollers can be built on demand (see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)).
+- **Replaces codegen, not `lake` or `lean`.** Lean handles packages, type-checking, and proofs; compiled CPU binaries run standalone without `lake` or `lean`.
+- **Untrusted search, verified gates.** Heuristics, e-graphs, and parallel schedulers propose rewrites outside the trust base; Lean checkers verify each rewrite and fall back to sequential code if any check fails.
+- **Three backend modes & optional targets.** `--backend=lnir` compiles purely through `LNIR`; `--backend=hybrid` compiles supported functions natively and delegates the rest to stock Lean; `--backend=lake-llvm` runs stock Lean. GPU (`CUDA`, `AMDGPU`, `SPIR-V`, `Metal`), `TPU`, and 32-bit MCU targets build on demand ([`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)).
 
-## What is proven, and what is not
+## What is proven, and what is assumed
 
-Lean's kernel checks **2,449 theorems** across the compiler ([`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean)) with zero `sorry` or compiler-trust shortcuts, paired with mutation tests ensuring the specifications reject broken code:
+**Proven in Lean's kernel** (audited against standard Lean axioms in [`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean) and paired with negative mutation tests):
 
-- **Compiler passes & parallel loops:** Optimization passes (inlining, tuple unboxing, reference-count reuse, bitwise peepholes, rewrite certificates) and multi-threaded loop splitting preserve program results on terminating runs.
-- **LLVM emission & machine-code slices:** Lowering from the intermediate representation to LLVM IR (and formatting/parsing the emitted `.ll` text) is proved for the supported scalar and straight-line object fragments, with machine-code validation on selected x86-64, RISC-V, AMDGPU, and SPIR-V slices.
+- **IR ingest & optimization passes:** Translating supported Lean compiler declarations into `LNIR`, and running the default passes (case/function inlining, scalar-tuple unboxing, single-threaded reference-count reuse, fixed-width arithmetic/bitwise peepholes, and checked rewrite DAGs), preserves evaluation outputs on terminating runs.
+- **Parallel loop splitting (`--dataflow-workers=W`):** Splitting a recognized `UInt64` sum-of-squares loop across `W` worker threads (with inline caller fallback when thread creation is refused) returns the sequential sum and leaves caller memory unchanged.
+- **LLVM emission & validated binary slices:** Lowering non-recursive scalar functions and call-free boxed-object wrappers to LLVM IR (including `.ll` text printing and parsing back) preserves results; decoded machine code is verified on fixed `x86-64` (`SipRound`), `RV32IMAC` (Sail), `AMDGPU` (`.hsaco` fixtures), `SPIR-V` (`.spv` word codec), and 2-lane PTX barrier (`Lachesis`) slices.
 
-What this does **not** mean:
+**Assumed without proof** (line-locked in [`TRUSTED.md`](TRUSTED.md); full `10 targets × 8 distinctions` matrix in [`observatory/REPORT.md`](observatory/REPORT.md)):
 
-- **Not every stage or program is proved end to end.** Theorem counts measure proof hygiene, not full-compiler coverage. Exact per-stage and per-target status (`10 targets × 8 distinctions`) is tracked automatically in [`observatory/REPORT.md`](observatory/REPORT.md) and [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
-- **External tools remain trusted ([`TRUSTED.md`](TRUSTED.md)).** Lean's type-checker and frontend passes, `clang`/LLVM and the system linker outside validated machine-code slices, the C runtime and POSIX threads, and the OS/hardware are trusted without proof.
-- **Current limitations.** Floating-point code (`Float`/`Float32`) falls back to stock Lean in `hybrid` mode; concurrent reference counting, infinite-loop equivalence, and physical GPU execution in CI are not yet covered.
+- **Lean frontend:** Lean `v4.36.0`'s kernel, elaborator, `@[csimp]` replacement dispatch, and general `Expr → LCNF` compiler passes.
+- **Toolchain, runtime & OS:** `clang`/LLVM codegen outside the validated binary slices above, the system linker (`lld`, `objcopy`, `nm`), Lean's C runtime (`libleanshared`, `<lean/lean.h>` layout, FFI), POSIX `pthreads`, the C11/CPU weak memory model, and hardware.
+- **Out of scope today:** `Float`/`Float32` (delegated to stock Lean in `hybrid` mode), concurrent reference counting on shared heap objects, non-terminating runs, and physical GPU execution in CI.
 
 ## Where things are
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanNative/`](LeanNative/) | Core IR, optimization passes, parallel dataflow, LLVM backend, CLI driver, linter, and optional GPU/TPU/MCU backends |
-| [`LeanNative/Semantics/`](LeanNative/Semantics/), [`Proofs/`](LeanNative/Proofs/) | Formal semantics, pass and lowering proofs, negative mutation tests, and [`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean) |
-| [`benchmarks/`](benchmarks/), [`verification/`](verification/) | Reproducible benchmark lab, verified library kernels, differential binary demos, and external ISA bridges |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Detailed IR design, all 14 Lake build targets, backend receipt format, telemetry options, and extension points |
-| [`docs/VERIFICATION.md`](docs/VERIFICATION.md) | Stage-by-stage theorem guide, formal assumptions, and reproduction commands |
-| [`docs/BENCHMARKING.md`](docs/BENCHMARKING.md) | Statistical benchmark protocol (`N >= 11` interleaved runs) and [`native-benchmarks`](https://github.com/Th0rgal/native-benchmarks) guide |
-| [`observatory/REPORT.md`](observatory/REPORT.md), [`site/`](site/) | Auto-generated verification matrix (`10 targets × 8 distinctions`), open gaps, and static HTML dashboard |
-| [`ROADMAP.md`](ROADMAP.md), [`registry/`](registry/) | Claimable tasks, active path reservations, benchmark-gap issues ([`#353`–`#363`](https://github.com/lfglabs-dev/lean-native/issues)), and JSON research registry |
-| [`SPEC_CARDS/`](SPEC_CARDS/README.md) | Short human-readable summaries of what each specification proves and assumes |
-| [`TRUSTED.md`](TRUSTED.md) | Complete line-locked list of everything trusted without a proof |
+| [`LeanNative/`](LeanNative/) | Core IR, passes, parallel dataflow, LLVM backend, CLI driver, linter, and optional GPU/TPU/MCU targets |
+| [`LeanNative/Semantics/`](LeanNative/Semantics/), [`Proofs/`](LeanNative/Proofs/) | Operational semantics, pass/lowering/thread proofs, mutation refutations, and [`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean) |
+| [`benchmarks/`](benchmarks/), [`verification/`](verification/) | `N >= 11` benchmark lab, `@[csimp]` kernels, differential ELF demos, and external ISA bridges |
+| [`docs/`](docs/) | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) (targets, receipts, telemetry), [`VERIFICATION.md`](docs/VERIFICATION.md), and [`BENCHMARKING.md`](docs/BENCHMARKING.md) |
+| [`observatory/REPORT.md`](observatory/REPORT.md), [`site/`](site/) | Auto-checked verification matrix, open proof gaps, and static HTML dashboard |
+| [`ROADMAP.md`](ROADMAP.md), [`SPEC_CARDS/`](SPEC_CARDS/README.md), [`TRUSTED.md`](TRUSTED.md) | Open tasks and issues ([`#353`–`#363`](https://github.com/lfglabs-dev/lean-native/issues)), human spec summaries, and line-locked trust manifest |
 
 <!-- thin-repo-kit:contributing -->
 ## Contributing
 
-Pull requests are automatically classified into `tier:docs-only`, `tier:mechanical-only` (fast-tracked), and `tier:spec-or-tcb-delta` (requires a short Spec Brief and maintainer review). See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full guide:
+Pull requests are triaged into `tier:docs-only`, `tier:mechanical-only` (fast-tracked), and `tier:spec-or-tcb-delta` (Spec Brief + maintainer review). See [`CONTRIBUTING.md`](CONTRIBUTING.md):
 
 ```bash
-turbo-lean cache pull
-turbo-lean pr-verify --base origin/main
+turbo-lean cache pull && turbo-lean pr-verify --base origin/main
 ```
 
-[Browse open tasks in `ROADMAP.md` and issues `#353`–`#363`, check claimed work, or ask for a maintainer decision.](CONTRIBUTING.md#start-here)
+[Browse open tasks in `ROADMAP.md` and issues `#353`–`#363`, check claimed work, or request a maintainer decision.](CONTRIBUTING.md#start-here)
 
 ## License
 
@@ -126,24 +108,24 @@ MIT — see [`LICENSE`](LICENSE).
 
 ## The Verity Lean Stack
 
-`lean-native` is part of **[The Verity Lean Stack](https://veritylabs.dev/tools)**, an open-source Lean 4 toolchain, runtime, compiler, and application ecosystem:
+`lean-native` is part of **[The Verity Lean Stack](https://veritylabs.dev/tools)**:
 
 ### Core Toolchain & Runtimes
 
 | Repository | Role |
 | --- | --- |
-| [`Th0rgal/turbo-lean`](https://github.com/Th0rgal/turbo-lean) | Incremental Lean 4 build engine, shared CAS cache (`turbo-lean cache pull` / `push`), background proof workers, and sandboxed PR/spec verification |
-| [`lfglabs-dev/lean-native`](https://github.com/lfglabs-dev/lean-native) *(this repo)* | Verified optimizing compiler backend for Lean 4 (`lnir`, `hybrid`, and `lake-llvm` modes, offline `optimize` certificates, and optional GPU/MCU targets) |
-| [`Th0rgal/lean-sys`](https://github.com/Th0rgal/lean-sys) | Standalone verified systems and networking runtime for Lean 4 (crash-safe storage, shared-memory IPC, zero-copy JSON/HTTP, and Landlock sandboxing) |
-| [`Th0rgal/lean-ui`](https://github.com/Th0rgal/lean-ui) | GPU-accelerated native desktop UI framework in Lean 4 (Wayland, Vulkan 1.3, HarfBuzz/FreeType) with kernel-checked layout, damage, and widget specs |
+| [`Th0rgal/turbo-lean`](https://github.com/Th0rgal/turbo-lean) | Incremental Lean 4 build engine, shared CAS cache, background proof workers, and sandboxed PR/spec verification |
+| [`lfglabs-dev/lean-native`](https://github.com/lfglabs-dev/lean-native) *(this repo)* | Verified optimizing compiler backend for Lean 4 (`lnir`, `hybrid`, and `lake-llvm` modes, offline `optimize`, and optional GPU/MCU targets) |
+| [`Th0rgal/lean-sys`](https://github.com/Th0rgal/lean-sys) | Standalone verified systems and networking runtime for Lean 4 (WAL/LSM storage, shared-memory IPC, JSON/HTTP, Landlock) |
+| [`Th0rgal/lean-ui`](https://github.com/Th0rgal/lean-ui) | GPU-accelerated Wayland/Vulkan 1.3 desktop UI framework in Lean 4 with kernel-checked layout, damage, and widget specs |
 
 ### Verified Compilers, Platforms & Applications
 
 | Repository | Role |
 | --- | --- |
-| [`Th0rgal/orb`](https://github.com/Th0rgal/orb) | Multi-agent orchestration platform backed by a formal Lean 4 decision kernel, native desktop shell, and Android client |
-| [`lfglabs-dev/verity`](https://github.com/lfglabs-dev/verity) | Formally verified EVM smart-contract compiler and embedded DSL in Lean 4 with Solidity import and differential testing |
-| [`Th0rgal/lean-ffmpeg`](https://github.com/lfglabs-dev/lean-ffmpeg) | In-process Lean 4 multimedia engine with verified container demuxing, decoding, filters, and muxing |
-| [`Th0rgal/folio-photos`](https://github.com/Th0rgal/folio-photos) + [`Th0rgal/fuji-bridge`](https://github.com/Th0rgal/fuji-bridge) | Local-first photo library and Fujifilm camera tethering built on `lean-sys`, `lean-ui`, and Android |
+| [`Th0rgal/orb`](https://github.com/Th0rgal/orb) | Multi-agent orchestration platform backed by a Lean 4 decision kernel, native desktop shell, and Android client |
+| [`lfglabs-dev/verity`](https://github.com/lfglabs-dev/verity) | Verified EVM smart-contract compiler and DSL in Lean 4 with Solidity import and differential testing |
+| [`Th0rgal/lean-ffmpeg`](https://github.com/Th0rgal/lean-ffmpeg) | In-process Lean 4 multimedia engine with verified demuxing, decoding, filters, and muxing |
+| [`Th0rgal/folio-photos`](https://github.com/Th0rgal/folio-photos) + [`Th0rgal/fuji-bridge`](https://github.com/Th0rgal/fuji-bridge) | Local-first photo library and Fujifilm camera bridge built on `lean-sys`, `lean-ui`, and Android |
 | [`Th0rgal/scribe`](https://github.com/Th0rgal/scribe) | Local-first Markdown, LaTeX, and multi-speaker voice notes app with a `lean-ui` desktop shell and Android client |
-| [`lfglabs-dev/lean-silicon`](https://github.com/lfglabs-dev/lean-silicon) | Verified Lean 4-to-RTL hardware assurance chain for a physical scalar coprocessor (`LSC-1` and Tiny Tapeout `LSC-1µ`) |
+| [`lfglabs-dev/lean-silicon`](https://github.com/lfglabs-dev/lean-silicon) | Lean 4-to-RTL hardware assurance chain for a scalar coprocessor (`LSC-1` and Tiny Tapeout `LSC-1µ`) |
