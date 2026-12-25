@@ -72,7 +72,8 @@ def allOps : List WOp := [.add, .sub, .mul, .div, .mod, .and, .or, .xor, .shl, .
 def WOp.const (w : W) (op : WOp) : Name := .str w.name op.fn
 
 /-- The conversion between two widths. -/
-def castName (a b : W) : Name := .str a.name s!"to{b.name}"
+def castName (a b : W) : Name :=
+  .str a.name (match b with | .w8 => "toUInt8" | .w32 => "toUInt32" | .w64 => "toUInt64")
 
 /-- The Lean term of `S`, with prelude constants only. -/
 def S.term (ws : List W) (comp : Nat → Expr) (x : Expr) : S → Expr

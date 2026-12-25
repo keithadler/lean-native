@@ -44,6 +44,9 @@ structure Small (top : Nat) (s : List Nat) (x : Nat) : Prop where
 theorem S.lit_of_typed {ws bo w n} (h : (S.lit w n).typed ws bo = true) : n % w.card = n :=
   Nat.mod_eq_of_lt (by simpa [S.typed] using h)
 
+theorem S.typed_cast {ws bo w a} (h : (S.cast w a).typed ws bo = true) : a.typed ws bo = true := by
+  simp only [S.typed, Bool.and_eq_true] at h; exact h.2
+
 /-- `S.bound` is an upper bound. -/
 theorem S.val_le {ws : List W} {bo : Bool} {top : Nat} {s : List Nat} {x : Nat} (hs : Small top s x) :
     ∀ e : S, e.typed ws bo = true → e.val s x ≤ e.bound top := by
@@ -54,7 +57,7 @@ theorem S.val_le {ws : List W} {bo : Bool} {top : Nat} {s : List Nat} {x : Nat} 
   | lit w n => intro h; simp only [S.val, S.bound, S.lit_of_typed h]; omega
   | cast w a ih =>
     intro h
-    have := ih (by simpa [S.typed] using h)
+    have := ih (S.typed_cast h)
     have h1 := Nat.mod_lt (a.val s x) w.card_pos
     have h2 := Nat.mod_le (a.val s x) w.card
     simp only [S.val, S.bound]; omega
@@ -203,7 +206,7 @@ theorem S.row_sound {ws : List W} {bo : Bool} {d m top : Nat} {s : List Nat} {x 
     exact ⟨by simp, by simp [S.val, lin_zero]⟩
   | cast w a ih =>
     intro A t h
-    have t : a.typed ws bo = true := by simpa [S.typed] using t
+    have t : a.typed ws bo = true := S.typed_cast t
     unfold S.row at h
     split at h
     · next hf =>

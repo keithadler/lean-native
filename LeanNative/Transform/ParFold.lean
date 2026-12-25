@@ -63,8 +63,8 @@ def S.width (ws : List W) : S → W
   | .byte => .w8
   | .lit w _ | .bin w _ _ _ | .cast w _ => w
 
-/-- Operands have the width of the operation, literals are written reduced, components exist, and a shift
-    is by a literal below the width. -/
+/-- Operands have the width of the operation, literals are written reduced, components exist, a shift
+    is by a literal below the width, and a conversion changes the width. -/
 def S.typed (ws : List W) (byteOk : Bool) : S → Bool
   | .comp i => decide (i < ws.length)
   | .byte => byteOk
@@ -74,7 +74,7 @@ def S.typed (ws : List W) (byteOk : Bool) : S → Bool
         | .shl, .lit _ n | .shr, .lit _ n => decide (n < w.bits)
         | .shl, _ | .shr, _ => false
         | _, _ => true)
-  | .cast _ a => a.typed ws byteOk
+  | .cast w a => a.width ws != w && a.typed ws byteOk
 
 /-- All ones, at least as large as `n`. -/
 def ones (n : Nat) : Nat := if n = 0 then 0 else 2 ^ (n.log2 + 1) - 1

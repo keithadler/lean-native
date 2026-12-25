@@ -99,7 +99,7 @@ theorem S.exp_eval {ws : List W} {bo : Bool} {top : Nat} {s : List Nat} {x : Nat
     exact is_lit (Nat.lt_of_lt_of_le h w.card_le)
   | cast w a ih =>
     intro h
-    have h : a.typed ws bo = true := by simpa [S.typed] using h
+    have h : a.typed ws bo = true := S.typed_cast h
     have ih := ih h
     exact is_wrap (y := a.val s x) (by rw [Nat.mod_eq_of_lt ih.lt]; exact ih) (S.val_le hs a h)
   | bin w op a b iha ihb =>
