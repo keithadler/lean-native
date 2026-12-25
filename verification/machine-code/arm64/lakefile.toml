@@ -24,5 +24,5 @@ roots = [
 [[lean_lib]]
 name = "Feas"
 srcDir = "proofs"
-roots = ["Feas.SumCheck"]
+roots = ["Feas.Exec", "Feas.Sum", "Feas.SumCheck", "Feas.Lanes", "Feas.Words", "Feas.SveOps", "Feas.Compact", "Feas.CompactCheck"]
 leanOptions = { autoImplicit = false }
