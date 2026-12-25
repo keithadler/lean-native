@@ -168,7 +168,7 @@ the runtime.
 
 ### Nullary constant reads and project FFI calls
 
-`LeanNative/IR/LCNFIngest.lean`, 859 lines\
+`LeanNative/IR/LCNFIngest.lean`, 867 lines\
 `LeanNative/Driver/BuildExe.lean`, 1128 lines
 
 - **Does:** A call to a nullary non-extern constant becomes a call to `__lnir_const_<sym>`, and

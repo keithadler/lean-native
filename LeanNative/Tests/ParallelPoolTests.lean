@@ -114,7 +114,17 @@ private def exercise (dir : System.FilePath) : IO Unit := do
     s!"@[noinline] def app (g : {String.join (List.replicate 17 "UInt64 → ")}UInt64) : UInt64 :=\n" ++
     s!"  g 1000 2 500 {" ".intercalate (List.replicate 14 "0")}\n" ++
     "def main : IO Unit := IO.println s!\"{app wide} {app pool}\"\n"
-  for (name, program, expected) in [("Sumsq", own "ln_pool_sumsq", "3\n"),
+  -- The same name with another number of parameters: LLVM must not adapt the call to the runtime's 17.
+  let clash (sym : String) (n : Nat) :=
+    let ps := " ".intercalate ((List.range n).map (s!"x{·}"))
+    s!"@[export {sym}, noinline] def own ({ps} : UInt64) : UInt64 := x{n - 1} + 1\n" ++
+    s!"@[extern \"{sym}\"] opaque pool ({ps} : UInt64) : UInt64\n" ++
+    s!"@[noinline] def call (x : UInt64) : UInt64 := pool {" ".intercalate (List.replicate n "x")} + 1\n" ++
+    "def main (xs : List String) : IO Unit := IO.println s!\"{call (xs.length.toUInt64 + 97)}\"\n"
+  for (name, program, expected) in [("Clash18", clash "ln_pool_sumsq" 18, "99\n"),
+      ("Clash19", clash "ln_pool_eqwork" 19, "99\n"), ("Clash2", clash "ln_pool_sumsq" 2, "99\n"),
+      ("Same17", clash "ln_pool_eqwork" 17, "99\n"),
+      ("Sumsq", own "ln_pool_sumsq", "3\n"),
       ("Eqwork", own "ln_pool_eqwork", "3\n"), ("Closure", closure, "2504 332833500\n")] do
     IO.FS.writeFile (path s!"{name}.lean") program
     for lto in ["off", "thin"] do

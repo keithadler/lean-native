@@ -775,7 +775,14 @@ def lowerableExtern (e : Option Lean.ExternEntry) : Bool :=
   | some (.inline ..) => false
   | some (.adhoc ..) => false
 
-/-- C-ABI view of callee `fn` (`none` when it has no impure signature or uses `Float`). -/
+/-- `sym` is one of the runtime's two 17-parameter entries, but the declaration that uses the name has another
+    signature. LLVM would adapt such a call to the entry's own signature when the runtime is linked into the
+    module, so the caller is left to stock C. -/
+def clashesWithPool (sym : String) (params : List LNIRType) (retTy : LNIRType) : Bool :=
+  ["ln_pool_sumsq", "ln_pool_eqwork"].contains sym &&
+    !(params == List.replicate 17 (.scalar .i64) && retTy == .scalar .i64)
+
+/-- C-ABI view of callee `fn` (`none` when it has no impure signature, uses `Float` or `clashesWithPool`). -/
 def calleeInfo? (pkgPfx : String) (localNames : List Lean.Name) (fn : Lean.Name) :
     Lean.CoreM (Option CalleeInfo) := do
   let env ← getEnv
@@ -799,6 +806,7 @@ def calleeInfo? (pkgPfx : String) (localNames : List Lean.Name) (fn : Lean.Name)
       else match Lean.getExportNameFor? env fn with
         | some (.str .anonymous s) => s
         | _ => Lean.getSymbolStem env fn
+  if clashesWithPool sym params retTy then return none
   let arity := sig.params.size
   let fromToolchain ← match env.getModuleIdxFor? fn with
     | some idx => isToolchainModule env.header.moduleNames[idx.toNat]!
