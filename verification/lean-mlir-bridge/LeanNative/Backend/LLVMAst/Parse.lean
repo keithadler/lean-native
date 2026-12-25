@@ -407,6 +407,20 @@ def parseAlign : List Char → Nat × List Char
     | none => (0, ',' :: ' ' :: 'a' :: 'l' :: 'i' :: 'g' :: 'n' :: ' ' :: rest)
   | cs => (0, cs)
 
+/-- Integer vector constants printed by ppBareVal (including K's phi seeds,
+shift masks and insert operands). Check the exact lane count and width. -/
+def parseIntLanes (w : IntWidth) : Nat → List Char → Option (Operand × List Char)
+  | 0, _ => none
+  | n+1, cs => do
+    let (u,r) ← parseIntWidth cs
+    guard (u == w)
+    let (x,r) ← parseNat (← parseLit [' '] r)
+    guard (x < 2^w.bits)
+    let h := Operand.constInt w (BitVec.ofNat w.bits x)
+    if n == 0 then return (.aggCons h .aggNil, ← parseLit ['>'] r)
+    let (t,r) ← parseIntLanes w n (← parseLit [',',' '] r)
+    return (.aggCons h t,r)
+
 def parseOp (ty : LLVMType) : List Char → Option (Operand × List Char)
   | '%' :: rest =>
     match parseIdent rest with
@@ -423,6 +437,7 @@ def parseOp (ty : LLVMType) : List Char → Option (Operand × List Char)
   | 'p' :: 'o' :: 'i' :: 's' :: 'o' :: 'n' :: rest => some (.poison, rest)
   | cs =>
     match ty with
+    | .vec n (.int w) => do parseIntLanes w n (← parseLit ['<'] cs)
     | .float .f64 =>
       match parseHex64 cs with
       | some (bv, rest') => some (.constFloat .f64 bv, rest')
