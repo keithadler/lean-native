@@ -15,7 +15,7 @@ open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 open LeanNative.IR.LNIR0 LeanNative.Replace
 
 theorem names_of_check {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat}
-    (h : threadsOk m ll f e W minN = true) : Names ll f := by
+    (h : threadsOk m ll f (.sum e) W minN = true) : Names ll f := by
   unfold threadsOk at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, h2⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hr⟩ := h
@@ -33,7 +33,7 @@ theorem names_of_check {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W 
 
 /-- `threads_ok` without a premise about names. -/
 theorem threads_ok_checked {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat}
-    (h : threadsOk m ll f e W minN = true) {O : Oracle} (R : Runtime O)
+    (h : threadsOk m ll f (.sum e) W minN = true) {O : Oracle} (R : Runtime O)
     {gl : List (GlobalSym × BitVec 64)} {a : BitVec 64} (ha : gl.lookup (startName f) = some a)
     (T : Threads O R.Room rtNames ll gl (startName f) a)
     (n : BitVec 64) {μ : ByteMem} (hm : Heap μ) (hr : R.Room ((2 + T.cost) * W) μ) :

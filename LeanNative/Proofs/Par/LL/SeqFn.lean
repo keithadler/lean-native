@@ -39,14 +39,15 @@ theorem look_start (sigs exts : Sigs) (p : LNIR0.Param) : Look (start sigs exts 
 theorem gc_exp {iv av : VarId} (e : Exp) : ∀ {c : VarId} {k : VarId → VarId → Code}, (∀ x c, guardedCountdown (k x c) = false) →
     guardedCountdown (e.code iv av c k) = false := by
   induction e with
-  | lit | size | read => intros; rfl
+  | lit | size => intros; rfl
+  | read p j ih => intro c k h; exact ih fun _ _ => by simp [guardedCountdown, LeanNative.Replace.i64]
   | param | idx | acc => intro c k h; exact h _ _
   | bin op a b iha ihb => intro c k h; exact iha fun _ _ => ihb fun _ _ => rfl
   | ite op a b t e iha ihb iht ihe => intro c k h; exact iha fun _ _ => ihb fun _ _ => iht fun _ _ => ihe fun _ _ => rfl
 
 theorem gc_body (k : K) : guardedCountdown k.body = false := gc_exp _ fun _ _ => gc_exp _ fun _ _ => rfl
 
-theorem seqK_wf {e : Exp} (h : ownE e = true) : (seqK e).wf = true := by
+theorem sumK_wf {e : Exp} (h : ownE e = true) : (seqK (.sum e)).wf = true := by
   have : e.wf [.u64] true true = true := by
     unfold ownE at h
     induction e with
@@ -56,31 +57,54 @@ theorem seqK_wf {e : Exp} (h : ownE e = true) : (seqK e).wf = true := by
     | ite c a b t e iha ihb iht ihe =>
       simp only [Exp.wf, Bool.and_eq_true] at h ⊢; exact ⟨⟨⟨iha h.1.1.1, ihb h.1.1.2⟩, iht h.1.2⟩, ihe h.2⟩
     | read p j ih => simp only [Exp.wf, Bool.and_eq_true] at h ⊢; exact ⟨h.1, ih h.2⟩
-  simp only [K.wf, seqK, Exp.wf, this]; rfl
+  simp only [K.wf, seqK, Exp.wf, Plan.step, Plan.extra, Plan.seed, this]; rfl
 
 /-- The sequential value, `for i < n: acc += e(n, i)`. -/
-def value (e : Exp) (n : BitVec 64) : BitVec 64 := ((seqK e).run [.u64 (UInt64.ofBitVec n)]).toBitVec
+def value (e : Exp) (n : BitVec 64) : BitVec 64 := ((seqK (.sum e)).run [.u64 (UInt64.ofBitVec n)]).toBitVec
 
-theorem seq_gives {ll : LLVMModule} {f : String} {e : Exp} {sigs : Sigs} {g : LLVMFn} {xs : List String} (he : ownE e = true)
-    (hf : ll.fns.find? (·.name == seqName f) = some g) (h : lowerDeclToFn sigs (lower (seqName f) (seqK e)) = some (g, xs))
+theorem readOp_id {is : List LLVMInstr} (h : ∀ i ∈ is, isCall i = false) : is.flatMap readOp = is := by
+  induction is with
+  | nil => rfl
+  | cons i is ih =>
+    rw [List.flatMap_cons, ih fun j hj => h j (List.mem_cons_of_mem _ hj)]
+    have := h i List.mem_cons_self
+    have : readOp i = [i] := by cases i <;> first | rfl | cases this
+    rw [this]; rfl
+
+/-- Code without the operations on arrays is not changed. -/
+theorem onBlocks_id {fn : LLVMFn} (h : ∀ b ∈ fn.blocks, b.body.flatMap readOp = b.body) : onBlocks readOp fn = fn := by
+  obtain ⟨⟩ := fn
+  simp only [onBlocks, LLVMFn.mk.injEq, true_and, and_true]
+  refine (List.map_congr_left fun b hb => ?_).trans (List.map_id _)
+  rw [h b hb]; rfl
+
+theorem seq_gives {ll : LLVMModule} {f : String} {e : Exp} {sigs exts : Sigs} {g0 g : LLVMFn} {xs : List String} (he : ownE e = true)
+    (hf : ll.fns.find? (·.name == seqName f) = some g) (h : lowerDeclToFn sigs (lower (seqName f) (seqK (.sum e))) (externSigs := exts) = some (g0, xs)) (ho : onBlocks readOp g0 = g)
     (O : Oracle) (gl : List (GlobalSym × BitVec 64)) (n : BitVec 64) (μ : ByteMem) :
     Gives ll O gl w64 (seqName f) [.bits .i64 n] μ (.bits .i64 (value e n)) μ := by
   let p : LNIR0.Param := { id := 0, ty := i64 }
   obtain ⟨s1, s2, bs, h1, h2, h3, e'⟩ := lower_one (p := p) rfl (gc_body _) h
-  have hw := seqK_wf he
-  obtain ⟨hl, P, rfl, -, -, -, R⟩ := loop_code (k := seqK e) (by simp [seqK]) hw (by simp [seqK]) (fresh_start sigs [] p)
-    (by intro q hq; obtain rfl : q = 0 := by simp [seqK] at hq; exact hq
-        exact ⟨_, look_start sigs [] p⟩) h1 h2 h3
-  have hgn : g.name = seqName f := by rw [e']; rfl
+  have hw := sumK_wf he
+  obtain ⟨hl, P, rfl, q1, q2, q3, R⟩ := loop_code (k := seqK (.sum e)) (by simp [seqK, Plan.extra]) hw (by simp [seqK, Plan.extra]) (fresh_start sigs exts p)
+    (by intro q hq; obtain rfl : q = 0 := by simp [seqK, Plan.extra] at hq; exact hq
+        exact ⟨_, look_start sigs exts p⟩) h1 h2 h3
   rw [hl, applyLatchMarks_nil] at e'
+  have hg : g = g0 := by
+    rw [← ho]
+    refine onBlocks_id fun b hb => ?_
+    rw [e'] at hb
+    simp only [blocksOf, List.mem_cons, List.not_mem_nil, or_false] at hb
+    rcases hb with rfl | rfl | rfl | rfl <;> first | rfl | exact readOp_id (by simpa using q1) | exact readOp_id q2 | exact readOp_id q3
+  subst hg
+  have hgn : g.name = seqName f := by rw [e']; rfl
   intro st dst e1 e2
   subst e1
   let s : ExecState := bindReg { mem := st.mem, globals := st.globals } (varReg 0 0) (.bits .i64 n)
   obtain ⟨Good, R⟩ := R [.u64 (UInt64.ofBitVec n)] s (by
     intro q hq o ho
-    obtain rfl : q = 0 := by simp [seqK] at hq; exact hq
+    obtain rfl : q = 0 := by simp [seqK, Plan.extra] at hq; exact hq
     have e := ho.look
-    rw [(look_start sigs [] p).look] at e
+    rw [(look_start sigs exts p).look] at e
     cases e
     exact eval_bind ..)
   have hb : g.blocks = blocksOf P [] := by rw [e']

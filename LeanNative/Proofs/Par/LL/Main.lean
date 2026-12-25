@@ -19,11 +19,12 @@ open LeanNative.Replace (Exp)
 
 /-- The value of chunk `j` of `W`. -/
 def chunk (e : Exp) (n : BitVec 64) (W j : Nat) : BitVec 64 :=
-  ((chunkK e).run [.u64 (UInt64.ofBitVec n), .u64 (UInt64.ofNat W), .u64 (UInt64.ofNat j)]).toBitVec
+  ((chunkK (.sum e)).run [.u64 (UInt64.ofBitVec n), .u64 (UInt64.ofNat W), .u64 (UInt64.ofNat j)]).toBitVec
 
 /-- What `threadsOk` says, as far as it is needed here. -/
 structure Accepted (ll : LLVMModule) (f : String) (e : Exp) (W minN : Nat) : Prop where
   own : ownE e = true
+  plan : (Plan.sum e).ok = true
   pos : 0 < W
   ltW : W < 2 ^ 64
   ltN : minN < 2 ^ 64
@@ -33,11 +34,11 @@ structure Accepted (ll : LLVMModule) (f : String) (e : Exp) (W minN : Nat) : Pro
   create : ll.fns.find? (fun g => g.name == "pthread_create") = none
   wait : ll.fns.find? (fun g => g.name == "pthread_join") = none
   only : onlyJoins ll = true
-  loads : ∃ g, ll.fns.find? (·.name == workerName f) = some g ∧ workerFnOk g = true
-  worker : ∃ sigs g0 g xs, ll.fns.find? (·.name == workerName f) = some g ∧
-    lowerDeclToFn sigs (loopWorker (workerName f) (chunkK e)) = some (g0, xs) ∧ pureWorker g0 = some g
-  seq : ∃ sigs g xs, ll.fns.find? (·.name == seqName f) = some g ∧
-    lowerDeclToFn sigs (LeanNative.Replace.lower (seqName f) (seqK e)) = some (g, xs)
+  loads : ∃ g, ll.fns.find? (·.name == workerName f) = some g ∧ workerFnOk false g = true
+  worker : ∃ sigs exts g0 g xs, ll.fns.find? (·.name == workerName f) = some g ∧
+    lowerDeclToFn sigs (loopWorker (workerName f) (chunkK (.sum e))) (externSigs := exts) = some (g0, xs) ∧ pureWorker (onBlocks readOp g0) = some g
+  seq : ∃ sigs exts g0 g xs, ll.fns.find? (·.name == seqName f) = some g ∧
+    lowerDeclToFn sigs (LeanNative.Replace.lower (seqName f) (seqK (.sum e))) (externSigs := exts) = some (g0, xs) ∧ onBlocks readOp g0 = g
   parent : ll.fns.find? (·.name == f) =
     some { retTy := .int .i64, name := f, params := [{ ty := .int .i64, name := varReg 0 0 }], blocks := parentBlocks f W minN }
 
@@ -50,7 +51,7 @@ theorem extern_free {ll : LLVMModule} {x : LLVMExtern} {r : List String}
   exact h.2.2 g.name (List.mem_map_of_mem hg) x.name (List.mem_append.mpr (.inl (List.mem_map_of_mem hx))) (beq_iff_eq.mp e)
 
 theorem accepted {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat}
-    (h : threadsOk m ll f e W minN = true) : Accepted ll f e W minN := by
+    (h : threadsOk m ll f (.sum e) W minN = true) : Accepted ll f e W minN := by
   unfold threadsOk at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, h5⟩, h6⟩, h7⟩, -⟩, h8⟩ := h
@@ -59,10 +60,10 @@ theorem accepted {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN :
   obtain ⟨s1, s2, s3⟩ := h3
   have ext : ∀ x ∈ threadExterns, x ∈ ll.externs := fun x hx => by
     simpa using List.all_eq_true.mp h4 x hx
-  have p : ownE e = true ∧ 0 < W ∧ W < 2 ^ 64 ∧ minN < 2 ^ 64 := by
+  have p : ownE e = true ∧ (Plan.sum e).ok = true ∧ 0 < W ∧ W < 2 ^ 64 ∧ minN < 2 ^ 64 := by
     simp only [parOk, Bool.and_eq_true, decide_eq_true_eq] at h1
-    simp [h1]
-  refine ⟨p.1, p.2.1, p.2.2.1, p.2.2.2, s1, s2, s3, extern_free h2 (ext _ (List.mem_cons_self ..)),
+    exact ⟨by have := h1.1.1.1.1.1.1.1; simp only [Plan.ok, Bool.and_eq_true] at this; exact this.1, h1.1.1.1.1.1.1.1, h1.1.1.1.1.1.2, h1.1.1.1.1.2, h1.1.1.1.2⟩
+  refine ⟨p.1, p.2.1, p.2.2.1, p.2.2.2.1, p.2.2.2.2, s1, s2, s3, extern_free h2 (ext _ (List.mem_cons_self ..)),
     extern_free h2 (ext _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))), ?_, ?_, ?_, ?_, ?_⟩
   · rw [rtOk, Bool.and_eq_true, Bool.and_eq_true] at h8; exact h8.1.1
   · split at h5
@@ -73,29 +74,31 @@ theorem accepted {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN :
   · split at h5
     · rename_i g g0 xs e1 e2
       rw [Bool.and_eq_true, beq_iff_eq] at h5
-      exact ⟨_, g0, g, xs, e1, e2, h5.2⟩
+      exact ⟨_, _, g0, g, xs, e1, e2, h5.2⟩
     · cases h5
   · split at h6
     · rename_i g g0 xs e1 e2
       rw [Bool.and_eq_true, beq_iff_eq] at h6
-      exact ⟨_, g, xs, e1, h6.1 ▸ e2⟩
+      exact ⟨_, _, g0, g, xs, e1, e2, h6.1⟩
     · cases h6
   · split at h7
     · rename_i g g0 xs e1 e2
       rw [Bool.and_eq_true, beq_iff_eq] at h7
+      obtain ⟨q, c⟩ := parent_code e2
+      rw [q] at h7
       rw [e1, ← h7.1]
-      exact congrArg some (parent_code e2)
+      exact congrArg some c
     · cases h7
 
 /-- The instructions that the worker may have: no call and no `alloca`. -/
-theorem worker_quiet {a : String} {is : List LLVMInstr} {ps : List String} (h : (is.foldlM (wordInstr a) ps).isSome = true) :
-    ∀ i ∈ is, ∃ ps ps', wordInstr a ps i = some ps' := by
+theorem worker_quiet {a : String} {is : List LLVMInstr} {ps : List String} (h : (is.foldlM (wordInstr a false) ps).isSome = true) :
+    ∀ i ∈ is, ∃ ps ps', wordInstr a false ps i = some ps' := by
   induction is generalizing ps with
   | nil => exact fun _ h => nomatch h
   | cons i is ih =>
     intro j hj
     rw [List.foldlM_cons] at h
-    cases e : wordInstr a ps i with
+    cases e : wordInstr a false ps i with
     | none => rw [e] at h; cases h
     | some ps' =>
       rw [e] at h
@@ -120,10 +123,10 @@ theorem Accepted.plain {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat} (
   simpa [startFn, shallow] using this
 
 theorem seq_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat}
-    (h : threadsOk m ll f e W minN = true) (O : Oracle) (gl : List (GlobalSym × BitVec 64)) (n : BitVec 64) (μ : ByteMem) :
+    (h : threadsOk m ll f (.sum e) W minN = true) (O : Oracle) (gl : List (GlobalSym × BitVec 64)) (n : BitVec 64) (μ : ByteMem) :
     Gives ll O gl w64 (seqName f) [.bits .i64 n] μ (.bits .i64 (value e n)) μ := by
-  obtain ⟨_, g, xs, h1, h2⟩ := (accepted h).seq
-  exact seq_gives (accepted h).own h1 h2 O gl n μ
+  obtain ⟨_, _, g0, g, xs, h1, h2, h3⟩ := (accepted h).seq
+  exact seq_gives (accepted h).own h1 h2 h3 O gl n μ
 
 theorem step_less (rc : RunCall) {st : ExecState} {d r : RegName} {a b : BitVec 64} (h : evalOperand st (.reg r) = .bits .i64 a) :
     stepInstrBy rc st (.icmp d .ult (.int .i64) (.reg r) (.constInt .i64 b)) =
@@ -137,7 +140,7 @@ theorem step_less (rc : RunCall) {st : ExecState} {d r : RegName} {a b : BitVec 
 /-- **Main theorem.** `threadsOk` accepted the module; then every call of `f` returns the value of the
 sequential loop, whichever starts are refused, and leaves the memory of the caller as it was. -/
 theorem threads_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat}
-    (h : threadsOk m ll f e W minN = true) (hn : Names ll f)
+    (h : threadsOk m ll f (.sum e) W minN = true) (hn : Names ll f)
     {O : Oracle} (R : Runtime O) {gl : List (GlobalSym × BitVec 64)} {a : BitVec 64}
     (ha : gl.lookup (startName f) = some a) (T : Threads O R.Room rtNames ll gl (startName f) a)
     (n : BitVec 64) {μ : ByteMem} (hm : Heap μ) (hr : R.Room ((2 + T.cost) * W) μ) :
@@ -174,7 +177,7 @@ theorem threads_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN
     rw [upd_bind.new]
   · have P : Par ll f gl a n (BitVec.ofNat 64 W) (chunk e n W) := by
       refine ⟨hn.rt, A.start, A.spawn, A.join, A.create, A.wait, A.plain, ha, ?_⟩
-      obtain ⟨_, g0, g, xs, h1, h2, h3⟩ := A.worker
+      obtain ⟨_, _, g0, g, xs, h1, h2, h3⟩ := A.worker
       intro O m k j hm hk h8 hs w0 w1 w2
       exact worker_gives A.own h1 h2 h3 O gl hm hk h8 hs w0 w1 w2
     have H0 : Hp R T n (BitVec.ofNat 64 W) (chunk e n W) μ μ (blks [] ++ μ.allocs) [] [] (0 + (2 + T.cost) * W) :=
@@ -206,8 +209,10 @@ theorem threads_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN
       simp only [parentBlocks, e1, firstB, seqB, List.find?_cons, e0, e7, e2, beq_self_eq_true]
     refine Ends.condBr (b := firstB minN) (x := 0#1) S1 (u1.new.trans (congrArg (LLVMVal.bits .i1) (ite_eq_right hlt))) rfl fb ?_
     have : value e n = sumFrom (chunk e n W) 0 W 0 := by
+      have hi : Input Arrays.none (.sum e) (UInt64.ofBitVec n) [] [] := .sum e _
       unfold value sumFrom
-      rw [← cuts_ok e A.own (UInt64.ofBitVec n) W A.pos A.ltW, total, List.range_eq_range']; rfl
+      rw [← cuts_ok A.plan hi A.pos A.ltW, total, List.range_eq_range']
+      exact (List.foldl_hom UInt64.toBitVec (init := (0 : UInt64)) fun _ _ => rfl).symm
     rw [this]
     exact e5
 

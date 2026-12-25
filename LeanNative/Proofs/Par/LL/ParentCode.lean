@@ -40,7 +40,7 @@ def missB (wk : String) (k t : Nat) : LLVMBlock :=
   { label := blkLabel (2 * k + 2 + 1), phis := [],
     body := [.call (some (varReg (V k 8) (t + 3))) (.int .i64) wk [(.ptr 0, .reg (aR k))]], term := .br (jpLabel k) }
 def nextI (k t : Nat) (o : Operand) : List LLVMInstr :=
-  [decI (cR k), decI (aR k), .add (varReg (V k 5) (t + 4)) .none .i64 o (.reg (jpPhiReg k (V k 4)))]
+  [decI (cR k), decI (aR k), .add (varReg (V k 9) (t + 4)) .none .i64 o (.reg (jpPhiReg k (V k 4)))]
 def phiOf (k t : Nat) : List PhiNode :=
   [{ dst := jpPhiReg k (V k 4), ty := .int .i64,
      incomings := [(.reg (varReg (V k 7) (t + 2)), blkLabel (2 * k + 2)), (.reg (varReg (V k 8) (t + 3)), blkLabel (2 * k + 2 + 1))] }]
@@ -51,7 +51,7 @@ def stage (jn wk : String) (ph : Nat → Nat → List PhiNode) :
   | 0, _, _, lbl, phis, acc, o => [{ label := lbl, phis, body := acc, term := .ret (some (.int .i64, o)) }]
   | n + 1, k, t, lbl, phis, acc, o =>
     testB lbl phis acc k t :: hitB jn k t :: missB wk k t ::
-      stage jn wk ph n (k + 1) (t + 5) (jpLabel k) (ph k t) (nextI k t o) (.reg (varReg (V k 5) (t + 4)))
+      stage jn wk ph n (k + 1) (t + 5) (jpLabel k) (ph k t) (nextI k t o) (.reg (varReg (V k 9) (t + 4)))
 
 /-- What the generator recorded about the join point of chunk `u`. -/
 structure IsJp (J : JPInfo) (u t : Nat) : Prop where
@@ -124,10 +124,10 @@ theorem args_two {st : LowerState} {v v' : VarId} {t t' : LNIRType} {o o' : Oper
   simp [List.mapM_cons, h, h']
 
 theorem V_ne {k j a b : Nat} (h : a ≠ b) (ha : a < 10) (hb : b < 10) : V k a ≠ V j b := by
-  have : 10 * (k + 1) + a ≠ 10 * (j + 1) + b := by omega
+  have : 256 * (k + 1) + a ≠ 256 * (j + 1) + b := by omega
   exact this
 theorem V_ne' {k j a b : Nat} (h : k ≠ j) (ha : a < 10) (hb : b < 10) : V k a ≠ V j b := by
-  have : 10 * (k + 1) + a ≠ 10 * (j + 1) + b := by omega
+  have : 256 * (k + 1) + a ≠ 256 * (j + 1) + b := by omega
   exact this
 
 /-- Lookup in the two lists of a state. -/
@@ -147,9 +147,9 @@ theorem lk_eq {vt : List (VarId × LNIRType)} {vo : List (VarId × Operand)} {x 
 macro "flat" "at" h:ident : tactic =>
   `(tactic| dsimp only [LowerState.bindVar, LowerState.addBlock, forked, scope, withJp, inJp, pend] at $h:ident)
 
-theorem collect_code (d : Decl) : ∀ (n k t : Nat) {lbl : BlockLabel} {acc : List LLVMInstr} {st s1 s2 : LowerState} {x : VarId} {o : Operand} {F B C : Nat},
-    At st k t → Chunks st k n → st.lookupVar? x = some (i64, o) → x < 10 * (k + 1) →
-    lowerCodeCFG (.int .i64) F lbl [] acc st (collectAll d (List.range' k n) x) = some s1 →
+theorem collect_code (e : LeanNative.Replace.Exp) (W : Nat) (d : Decl) : ∀ (n k t : Nat) {lbl : BlockLabel} {acc : List LLVMInstr} {st s1 s2 : LowerState} {x : VarId} {o : Operand} {F B C : Nat},
+    At st k t → Chunks st k n → st.lookupVar? x = some (i64, o) → x < 256 * (k + 1) →
+    lowerCodeCFG (.int .i64) F lbl [] acc st (collectAll (.sum e) d W (List.range' k n) x) = some s1 →
     drainDeferredJPs (.int .i64) B C s1 = some s2 →
     s2.blocks = st.blocks ++ stage "thread_join" d.name (fun _ _ => []) n k t lbl [] acc o ∧
       ∃ l, s2.allJps = st.allJps ++ l ∧ Joins n k t l := by
@@ -169,9 +169,10 @@ theorem collect_code (d : Decl) : ∀ (n k t : Nat) {lbl : BlockLabel} {acc : Li
     subst e1 e2 e3 e4 e5 e6
     rw [List.range'_succ] at h1
     unfold collectAll at h1
+    simp only [Plan.join, LeanNative.Replace.Exp.code, LeanNative.Replace.Op.prim] at h1
     obtain ⟨F, h1⟩ := peel_jp rfl rfl h1
-    generalize hb : (Code.rcDec (V nj 1) 1 <| .rcDec (V nj 2) 1 <| .letOp (V nj 5) i64 (.add .i64) [x, V nj 4] <|
-      collectAll d (List.range' (nj + 1) n) (V nj 5)) = body at h1
+    generalize hb : (Code.rcDec (V nj 1) 1 <| .rcDec (V nj 2) 1 <| .letOp (V nj 9) i64 (.add .i64) [x, V nj 4] <|
+      collectAll (.sum e) d W (List.range' (nj + 1) n) (V nj 9)) = body at h1
     flat at h1
     replace c1 : lk vt vo (V nj 1) = _ := c1
     replace c2 : lk vt vo (V nj 2) = _ := c2
@@ -202,11 +203,11 @@ theorem collect_code (d : Decl) : ∀ (n k t : Nat) {lbl : BlockLabel} {acc : Li
     obtain ⟨_, e5, h1⟩ := (fun hx => peel_dec (r := aR nj) hx h1) ((lk_ne (V_ne (by decide) (by decide) (by decide))).trans c2)
     flat at h1
     have x4 : x ≠ V nj 4 := by
-      have : x ≠ 10 * (nj + 1) + 4 := Nat.ne_of_lt (Nat.lt_of_lt_of_le hlt (Nat.le_add_right _ _))
+      have : x ≠ 256 * (nj + 1) + 4 := Nat.ne_of_lt (Nat.lt_of_lt_of_le hlt (Nat.le_add_right _ _))
       exact this
     obtain ⟨_, h1⟩ := (fun hx hy => peel_add (oa := o) (ob := .reg (jpPhiReg nj (V nj 4))) hx hy h1) ((lk_ne x4).trans hx) lk_eq
     flat at h1
-    obtain ⟨b, l, j, J⟩ := (fun ha hc hx hl => ih (nj + 1) (nt + 5) (o := .reg (varReg (V nj 5) (nt + 4))) ha hc hx hl h1 h9) (by
+    obtain ⟨b, l, j, J⟩ := (fun ha hc hx hl => ih (nj + 1) (nt + 5) (o := .reg (varReg (V nj 9) (nt + 4))) ha hc hx hl h1 h9) (by
         refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun I hI => ?_⟩
         rcases List.mem_append.mp hI with hI | hI
         · exact ⟨Nat.lt_succ_of_lt (hj I hI).1, (hj I hI).2⟩
@@ -219,7 +220,7 @@ theorem collect_code (d : Decl) : ∀ (n k t : Nat) {lbl : BlockLabel} {acc : Li
         · exact (lk_ne (V_ne (by decide) (by decide) (by decide))).trans ((lk_ne (V_ne (by decide) (by decide) (by decide))).trans c1)
         · exact (lk_ne (V_ne (by decide) (by decide) (by decide))).trans ((lk_ne (V_ne (by decide) (by decide) (by decide))).trans c2)
         · exact (lk_ne (V_ne (by decide) (by decide) (by decide))).trans ((lk_ne (V_ne (by decide) (by decide) (by decide))).trans c3))
-      lk_eq (by have : 10 * (nj + 1) + 5 < 10 * (nj + 1 + 1) := by omega
+      lk_eq (by have : 256 * (nj + 1) + 9 < 256 * (nj + 1 + 1) := by omega
                 exact this)
     refine ⟨b.trans ?_, _ :: l, j.trans (by rw [← List.append_cons]), _, l, rfl, ⟨rfl, rfl, rfl, rfl⟩, J⟩
     simp only [List.append_assoc, List.cons_append, List.nil_append]

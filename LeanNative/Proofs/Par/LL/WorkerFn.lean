@@ -69,10 +69,10 @@ theorem got_fresh {st : LowerState} (h : Fresh st) (j : VarId) : Fresh (got st j
   have := Fresh.extern (st := { st with nextTmp := st.nextTmp + 1 }) ⟨h.jps, h.act, h.blocks, h.blk, h.uid, h.arm, h.watch, h.fast⟩ getSym
   exact ⟨this.jps, this.act, this.blocks, this.blk, this.uid, this.arm, this.watch, this.fast⟩
 
-theorem loadArg_get (r x : RegName) {n : Nat} (h : n % 8 = 0) (h' : n < 24) :
+theorem loadArg_get (r x : RegName) {n : Nat} (h : n % 8 = 0) (h' : n < 32) :
     loadArg (getAt r x n) = [at_ (r ++ "_p") x (8 + n), .load r false w64 (.reg (r ++ "_p")) 8] := by
   have e : (BitVec.ofNat 32 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  show (if (BitVec.ofNat 32 n).toNat % 8 = 0 ∧ (BitVec.ofNat 32 n).toNat < 24 then
+  show (if (BitVec.ofNat 32 n).toNat % 8 = 0 ∧ (BitVec.ofNat 32 n).toNat < 32 then
       [at_ (r ++ "_p") x (8 + (BitVec.ofNat 32 n).toNat), .load r false w64 (.reg (r ++ "_p")) 8] else []) = _
   rw [e, ite_eq_left ⟨h, h'⟩]
 
@@ -90,7 +90,7 @@ theorem get_steps {M : LLVMModule} {O : Oracle} {st : ExecState} {k : AllocBlock
     (hx : evalOperand st (.reg x) = .ptr (BitVec.ofNat 64 k.base)) (hm : Heap st.mem) (hk : k ∈ st.mem.allocs) (h8 : k.base % 8 = 0)
     (hs : 32 ≤ k.size) (h : n % 8 = 0) (h' : n < 24) (hv : word st.mem (k.base + (8 + n)) = v) :
     Steps M O st (loadArg (getAt r x n)) (bindReg (bindReg st (r ++ "_p") (.ptr (BitVec.ofNat 64 (k.base + (8 + n))))) r v) := by
-  rw [loadArg_get r x h h', ← hv]
+  rw [loadArg_get r x h (by omega), ← hv]
   exact Steps.cons (fun rc => step_at rc hx (by omega))
     (Steps.one fun rc => load8 rc r (st := bindReg st _ _) hm (eval_bind ..) (by omega) hk (by omega) (by omega))
 
@@ -98,29 +98,50 @@ theorem eval_ne {σ : ExecState} {r r' : RegName} {v : LLVMVal} (h : r' ≠ r) :
     evalOperand (bindReg σ r v) (.reg r') = evalOperand σ (.reg r') := by
   simp only [evalOperand, lookup_bind_ne σ v h]
 
-theorem worker_gives {ll : LLVMModule} {f : String} {e : Exp} {sigs : Sigs} {g0 g : LLVMFn} {xs : List String} (he : ownE e = true)
+theorem sumChunk_wf {e : Exp} (h : ownE e = true) : (chunkK (.sum e)).wf = true := by
+  have : (shift e).wf three true true = true := by
+    unfold ownE at h
+    induction e with
+    | acc => rfl
+    | lit => exact h
+    | idx => rfl
+    | param p => match p, h with
+      | 0, _ => rfl
+      | p + 1, h => simp [Exp.wf] at h
+    | size p => match p, h with
+      | 0, h => simp [Exp.wf] at h
+      | p + 1, h => simp [Exp.wf] at h
+    | read p j => match p, h with
+      | 0, h => simp [Exp.wf] at h
+      | p + 1, h => simp [Exp.wf] at h
+    | bin op a b iha ihb => simp only [shift, Exp.wf, Bool.and_eq_true] at h ⊢; exact ⟨iha h.1, ihb h.2⟩
+    | ite c a b t e iha ihb iht ihe =>
+      simp only [shift, Exp.wf, Bool.and_eq_true] at h ⊢; exact ⟨⟨⟨iha h.1.1.1, ihb h.1.1.2⟩, iht h.1.2⟩, ihe h.2⟩
+  simp only [K.wf, chunkK, Exp.wf, Plan.step, Plan.extra, shift, List.append_nil, this]; rfl
+
+theorem worker_gives {ll : LLVMModule} {f : String} {e : Exp} {sigs exts : Sigs} {g0 g : LLVMFn} {xs : List String} (he : ownE e = true)
     (hf : ll.fns.find? (·.name == workerName f) = some g)
-    (h : lowerDeclToFn sigs (loopWorker (workerName f) (chunkK e)) = some (g0, xs)) (hp : pureWorker g0 = some g)
+    (h : lowerDeclToFn sigs (loopWorker (workerName f) (chunkK (.sum e))) (externSigs := exts) = some (g0, xs)) (hp : pureWorker (onBlocks readOp g0) = some g)
     (O : Oracle) (gl : List (GlobalSym × BitVec 64)) {μ : ByteMem} {k : AllocBlock} (hm : Heap μ) (hk : k ∈ μ.allocs)
     (h8 : k.base % 8 = 0) (hs : 32 ≤ k.size) {n w j : BitVec 64} (w0 : word μ (k.base + 8) = .bits .i64 n)
     (w1 : word μ (k.base + 16) = .bits .i64 w) (w2 : word μ (k.base + 24) = .bits .i64 j) :
     Gives ll O gl w64 (workerName f) [.ptr (BitVec.ofNat 64 k.base)] μ
-      (.bits .i64 ((chunkK e).run [.u64 (UInt64.ofBitVec n), .u64 (UInt64.ofBitVec w), .u64 (UInt64.ofBitVec j)]).toBitVec) μ := by
-  obtain ⟨a, ha, hd⟩ : ∃ a : Nat, (∀ i, i < 3 → a ≠ i) ∧ loopWorker (workerName f) (chunkK e) =
+      (.bits .i64 ((chunkK (.sum e)).run [.u64 (UInt64.ofBitVec n), .u64 (UInt64.ofBitVec w), .u64 (UInt64.ofBitVec j)]).toBitVec) μ := by
+  obtain ⟨a, ha, hd⟩ : ∃ a : Nat, (∀ i, i < 3 → a ≠ i) ∧ loopWorker (workerName f) (chunkK (.sum e)) =
       { name := workerName f, params := [{ id := a, ty := .obj, borrow := true }], retTy := i64,
         body := .letOp 0 i64 (.projScalar 0 .i64) [a] <| .letOp 1 i64 (.projScalar 8 .i64) [a] <|
-          .letOp 2 i64 (.projScalar 16 .i64) [a] (chunkK e).body } :=
+          .letOp 2 i64 (.projScalar 16 .i64) [a] (chunkK (.sum e)).body } :=
     ⟨_, fun i hi => Nat.ne_of_gt (Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _)), rfl⟩
   rw [hd] at h
   let p : LNIR0.Param := { id := a, ty := .obj, borrow := true }
   let x := varReg a 0
   obtain ⟨s1, s2, bs, h1, h2, h3, e'⟩ := lower_one (p := p) rfl rfl h
-  have hw := chunkK_wf e he
-  let t0 := start sigs [] p
+  have hw := sumChunk_wf he
+  let t0 := start sigs exts p
   let t1 := got t0 0
   let t2 := got t1 1
   let t3 := got t2 2
-  have l0 : t0.lookupVar? a = some (.obj, .reg x) := (look_start sigs [] p).look
+  have l0 : t0.lookupVar? a = some (.obj, .reg x) := (look_start sigs exts p).look
   have l1 : t1.lookupVar? a = some (.obj, .reg x) := by rw [got_look, ite_eq_right (ha 0 (by decide))]; exact l0
   have l2 : t2.lookupVar? a = some (.obj, .reg x) := by rw [got_look, ite_eq_right (ha 1 (by decide))]; exact l1
   have n1 : t1.nextTmp = 2 := got_tmp _ _
@@ -130,10 +151,10 @@ theorem worker_gives {ll : LLVMModule} {f : String} {e : Exp} {sigs : Sigs} {g0 
   have c1 := cfg_letOp (get_op (j := 1) (n := 8) l1 (by decide))
   have c2 := cfg_letOp (get_op (j := 2) (n := 16) l2 (by decide))
   let pre : List LLVMInstr := [getAt (varReg 0 1) x 0, getAt (varReg 1 2) x 8, getAt (varReg 2 3) x 16]
-  replace h1 : lowerCodeCFG (.int .i64) (4096 - 1 - 1 - 1) "entry" [] pre t3 (chunkK e).body = some s1 := by
+  replace h1 : lowerCodeCFG (.int .i64) (4096 - 1 - 1 - 1) "entry" [] pre t3 (chunkK (.sum e)).body = some s1 := by
     rw [← h1]
     show _ = lowerCodeCFG _ _ _ _ _ t0 (.letOp 0 i64 (.projScalar 0 .i64) [a] <| .letOp 1 i64 (.projScalar 8 .i64) [a] <|
-      .letOp 2 i64 (.projScalar 16 .i64) [a] (chunkK e).body)
+      .letOp 2 i64 (.projScalar 16 .i64) [a] (chunkK (.sum e)).body)
     rw [c0, c1, c2, n1, n2]
     rfl
   have L0 : Look t3 i64 0 (.reg (varReg 0 1)) :=
@@ -143,8 +164,8 @@ theorem worker_gives {ll : LLVMModule} {f : String} {e : Exp} {sigs : Sigs} {g0 
     ⟨by rw [got_look, ite_eq_right (by decide), got_look, ite_eq_left rfl, n1], .inl ⟨_, rfl, .inl (.inl ⟨1, 2, by rw [n3]; decide, rfl⟩)⟩⟩
   have L2 : Look t3 i64 2 (.reg (varReg 2 3)) :=
     ⟨by rw [got_look, ite_eq_left rfl, n2], .inl ⟨_, rfl, .inl (.inl ⟨2, 3, by rw [n3]; decide, rfl⟩)⟩⟩
-  obtain ⟨hl, P, rfl, q1, q2, q3, R⟩ := loop_code (k := chunkK e) (by simp [chunkK, three]) hw (by simp [chunkK, three])
-    (got_fresh (got_fresh (got_fresh (fresh_start sigs [] p) 0) 1) 2)
+  obtain ⟨hl, P, rfl, q1, q2, q3, R⟩ := loop_code (k := chunkK (.sum e)) (by simp [chunkK, three, Plan.extra]) hw (by simp [chunkK, three, Plan.extra])
+    (got_fresh (got_fresh (got_fresh (fresh_start sigs exts p) 0) 1) 2)
     (by intro q hq
         match q, hq with
         | 0, _ => exact ⟨_, L0⟩
@@ -156,8 +177,17 @@ theorem worker_gives {ll : LLVMModule} {f : String} {e : Exp} {sigs : Sigs} {g0 
     simp only [pureWorker, Option.bind_eq_bind, Option.bind_eq_some_iff] at hp
     obtain ⟨_, -, hp⟩ := hp
     cases hp
-    rw [e']
-    simp only [blocksOf, List.map_cons, List.map_nil, List.flatMap_append, loadArg_id q1, loadArg_id q2, loadArg_id q3]
+    have q : onBlocks readOp g0 = g0 := by
+      refine onBlocks_id fun b hb => ?_
+      rw [e'] at hb
+      simp only [blocksOf, List.mem_cons, List.not_mem_nil, or_false] at hb
+      rcases hb with rfl | rfl | rfl | rfl <;> first
+        | rfl
+        | (rw [List.flatMap_append, readOp_id q1]; rfl)
+        | exact readOp_id q2
+        | exact readOp_id q3
+    rw [q, e']
+    simp only [onBlocks, blocksOf, List.map_cons, List.map_nil, List.flatMap_append, loadArg_id q1, loadArg_id q2, loadArg_id q3]
     rfl
   have hgn : g.name = workerName f := by rw [hg, e']
   intro st dst e1 e2

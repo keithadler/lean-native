@@ -25,15 +25,15 @@ structure Far (k : Nat) (d : RegName) : Prop where
   c : ∀ j, cR j ≠ d
   a : ∀ j, aR j ≠ d
   s : ∀ j, sR j ≠ d
-  sum : ∀ j t, j < k → varReg (V j 5) t ≠ d
+  sum : ∀ j t, j < k → varReg (V j 9) t ≠ d
 
 /-- 5 is the sum of a chunk; 6, 7 and 8 are the registers of its join and of its direct call. -/
-theorem far_var {k t : Nat} : Far k (varReg (V k 5) t) ∧ Far k (varReg (V k 6) t) ∧
+theorem far_var {k t : Nat} : Far k (varReg (V k 9) t) ∧ Far k (varReg (V k 6) t) ∧
     Far k (varReg (V k 7) t) ∧ Far k (varReg (V k 8) t) := by
   have far : ∀ a, 4 ≤ a → a < 10 → Far k (varReg (V k a) t) := fun a h h' => by
     refine ⟨fun j e => ?_, fun j e => ?_, fun j e => ?_, fun j s hj e => V_ne' (by omega) (by decide) h' (varReg_inj e).1⟩ <;>
       exact V_ne (by omega) (by decide) h' (varReg_inj e).1
-  exact ⟨far 5 (by decide) (by decide), far 6 (by decide) (by decide), far 7 (by decide) (by decide),
+  exact ⟨far 9 (by decide) (by decide), far 6 (by decide) (by decide), far 7 (by decide) (by decide),
     far 8 (by decide) (by decide)⟩
 theorem far_tmp {k t : Nat} : Far k (tmpReg t) :=
   ⟨fun _ => varReg_ne_tmpReg _ _ _, fun _ => varReg_ne_tmpReg _ _ _, fun _ => varReg_ne_tmpReg _ _ _, fun _ _ _ => varReg_ne_tmpReg _ _ _⟩
@@ -41,7 +41,7 @@ theorem far_phi {k u p : Nat} : Far k (jpPhiReg u p) :=
   ⟨fun _ => varReg_ne_jpPhiReg _ _ _ _, fun _ => varReg_ne_jpPhiReg _ _ _ _, fun _ => varReg_ne_jpPhiReg _ _ _ _, fun _ _ _ => varReg_ne_jpPhiReg _ _ _ _⟩
 
 /-- The operands that hold the sum before chunk `k`. -/
-def SumOp (k : Nat) (o : Operand) : Prop := o = .constInt .i64 0 ∨ ∃ j t, j < k ∧ o = .reg (varReg (V j 5) t)
+def SumOp (k : Nat) (o : Operand) : Prop := o = .constInt .i64 0 ∨ ∃ j t, j < k ∧ o = .reg (varReg (V j 9) t)
 
 theorem SumOp.typed {k : Nat} {o : Operand} (h : SumOp k o) (st : ExecState) (ty : LLVMType) :
     evalTypedOperand st ty o = evalOperand st o := by
@@ -277,10 +277,10 @@ theorem collect_run (P : Par ll f gl e n w g) {fn : LLVMFn} : ∀ (N k t : Nat) 
       have L4 := L3.trans (u4.later far_phi)
       obtain ⟨s5, t5, u5, h5⟩ := run_free P (st := bindReg s3 (jpPhiReg x.j (V x.j 4)) (.bits .i64 (g x.j))) h3 (L4.regs x (hr x (List.mem_cons_self ..)))
       have L5 := L4.trans u5.later
-      have u6 : Upd s5 (bindReg s5 (varReg (V x.j 5) (t + 4)) (.bits .i64 (z + g x.j : BitVec 64))) _ _ := upd_plain
+      have u6 : Upd s5 (bindReg s5 (varReg (V x.j 9) (t + 4)) (.bits .i64 (z + g x.j : BitVec 64))) _ _ := upd_plain
       have L6 := L5.trans (u6.later far_var.1)
       obtain ⟨b, rest, m', e1, e2, e3, e4, e5⟩ := ih (x.j + 1) (t + 5) (lbl := jpLabel x.j) (phis := phiOf x.j t) (acc := nextI x.j t o)
-        (o := .reg (varReg (V x.j 5) (t + 4))) (st := s3) (st1 := bindReg s5 (varReg (V x.j 5) (t + 4)) (.bits .i64 (z + g x.j : BitVec 64))) (z := z + g x.j)
+        (o := .reg (varReg (V x.j 9) (t + 4))) (st := s3) (st1 := bindReg s5 (varReg (V x.j 9) (t + 4)) (.bits .i64 (z + g x.j : BitVec 64))) (z := z + g x.j)
         hl (fun y hy => L6.regs y (hr y (List.mem_cons_of_mem _ hy))) (L6.globals.trans hg) (.inr ⟨x.j, _, Nat.lt_succ_self _, rfl⟩) u6.new h5
         (by rw [hp]; exact t5.append (Steps.one fun rc => step_sum rc ((L5.sum o ho).trans hz) ((u5.same _).trans u4.new)))
         (fun l hl => by

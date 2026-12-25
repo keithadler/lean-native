@@ -434,12 +434,12 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
       by simp, fun rc σ vs i a H => ⟨σ, rfl, H.acc o l, .refl _ _⟩⟩
   | size p =>
     intro st c h v
-    simp only [Exp.wf, beq_iff_eq] at h
-    cases hps _ (List.mem_of_getElem? h)
+    simp only [Exp.wf, Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with h | h <;> cases hps _ (List.mem_of_getElem? h)
   | read p j =>
     intro st c h v
-    simp only [Exp.wf, Bool.and_eq_true, beq_iff_eq] at h
-    cases hps _ (List.mem_of_getElem? h.1)
+    simp only [Exp.wf, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+    rcases h.1 with h | h <;> cases hps _ (List.mem_of_getElem? h)
   | bin op a b iha ihb =>
     intro st c h v
     simp only [Exp.wf, Bool.and_eq_true] at h

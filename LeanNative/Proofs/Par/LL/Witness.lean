@@ -117,7 +117,7 @@ open LeanNative.IR.LNIR0 LeanNative.Replace in
 /-- `threads_ok` with its assumptions discharged by the oracle above: whichever threads are refused
 and however the others interleave, from every memory with `96 * W` bytes left above its last block. -/
 theorem threads_ok_orc {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat}
-    (h : threadsOk m ll f e W minN = true) (hn : Names ll f) (refuse : BitVec 64 → ByteMem → Bool)
+    (h : threadsOk m ll f (.sum e) W minN = true) (hn : Names ll f) (refuse : BitVec 64 → ByteMem → Bool)
     (mix : BitVec 64 → ByteMem → Nat → MemByte → MemByte) {gl : List (GlobalSym × BitVec 64)} {a : BitVec 64} (ha : gl.lookup (startName f) = some a)
     (n : BitVec 64) {μ : ByteMem} (hm : Heap μ) (hr : top μ.allocs + 48 * (2 * W) ≤ 2 ^ 64) :
     ∃ μ', μ'.allocs = μ.allocs ∧ Keeps (fun _ => True) μ μ' ∧

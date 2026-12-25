@@ -22,19 +22,19 @@ structure Off (st st' : LowerState) : Prop where
   watch : st'.countdownUid = st.countdownUid
   fast : st'.fastArmUid = st.fastArmUid
 
-theorem V_lt {j a i : Nat} (h : j < i) (ha : a < 10) : V j a < 10 * (i + 1) := by
-  have : 10 * (j + 1) + a < 10 * (i + 1) := by omega
+theorem V_lt {j a i : Nat} (h : j < i) (ha : a < 10) : V j a < 256 * (i + 1) := by
+  have : 256 * (j + 1) + a < 256 * (i + 1) := by omega
   exact this
-theorem lt_V {j a x : Nat} (h : x < 10 * (j + 1)) : x ≠ V j a := by
-  have : x ≠ 10 * (j + 1) + a := by omega
+theorem lt_V {j a x : Nat} (h : x < 256 * (j + 1)) : x ≠ V j a := by
+  have : x ≠ 256 * (j + 1) + a := by omega
   exact this
 
 theorem start_code (d : Decl) {ty : LLVMType} {lbl : BlockLabel} {phis : List PhiNode} {nO wO zO : Operand} {r : Code} {s : LowerState} :
     ∀ (n i : Nat) {acc : List LLVMInstr} {st : LowerState} {F : Nat}, st.nextTmp = 3 + 3 * i →
     st.lookupVar? 0 = some (i64, nO) → st.lookupVar? 1 = some (i64, wO) → st.lookupVar? 2 = some (i64, zO) →
-    lowerCodeCFG ty F lbl phis acc st (startAll d (List.range' i n) r) = some s →
+    lowerCodeCFG ty F lbl phis acc st (startAll d [] (List.range' i n) r) = some s →
     ∃ F' st', lowerCodeCFG ty F' lbl phis (acc ++ startC (startOf d) nO wO zO n i) st' r = some s ∧ Off st st' ∧
-      st'.nextTmp = 3 + 3 * (i + n) ∧ (∀ x, x < 10 * (i + 1) → st'.lookupVar? x = st.lookupVar? x) ∧ Chunks st' i n := by
+      st'.nextTmp = 3 + 3 * (i + n) ∧ (∀ x, x < 256 * (i + 1) → st'.lookupVar? x = st.lookupVar? x) ∧ Chunks st' i n := by
   intro n
   induction n with
   | zero =>
@@ -70,7 +70,7 @@ theorem start_code (d : Decl) {ty : LLVMType} {lbl : BlockLabel} {phis : List Ph
     obtain ⟨_, e3, h⟩ := (fun hx hy => peel_call (args_two (t := .obj) (t' := .obj) (o := .reg (cR i)) (o' := .reg (aR i)) hx hy) h)
       ((lk_ne (V_ne (by decide) (by decide) (by decide))).trans lk_eq) lk_eq
     flat at h
-    have old : ∀ {x : Nat}, x < 10 * (i + 1) → ∀ {t0 t1 t2 t3 : LNIRType} {o0 o1 o2 o3 : Operand},
+    have old : ∀ {x : Nat}, x < 256 * (i + 1) → ∀ {t0 t1 t2 t3 : LNIRType} {o0 o1 o2 o3 : Operand},
         lk ((V i 3, t3) :: (V i 2, t2) :: (V i 1, t1) :: (V i 0, t0) :: vt) ((V i 3, o3) :: (V i 2, o2) :: (V i 1, o1) :: (V i 0, o0) :: vo) x = lk vt vo x :=
       fun hx => (lk_ne (lt_V hx)).trans ((lk_ne (lt_V hx)).trans ((lk_ne (lt_V hx)).trans (lk_ne (lt_V hx))))
     obtain ⟨F', st', h, O, T, X, Cs⟩ := (fun ht a b c => ih (i + 1) ht a b c h)
@@ -163,7 +163,7 @@ theorem att_stage {all : List JPInfo} {jn wk : String} : ∀ (n k t : Nat) {lbl 
   | succ n ih =>
     intro k t lbl phis acc o hJ h
     obtain ⟨J, j1, j2⟩ := hJ 0 (by omega)
-    have := ih (k + 1) (t + 5) (lbl := jpLabel k) (phis := phiOf k t) (acc := nextI k t o) (o := .reg (varReg (V k 5) (t + 4))) (fun j hj => by
+    have := ih (k + 1) (t + 5) (lbl := jpLabel k) (phis := phiOf k t) (acc := nextI k t o) (o := .reg (varReg (V k 9) (t + 4))) (fun j hj => by
       have := hJ (j + 1) (by omega)
       rw [show k + (j + 1) = k + 1 + j by omega, show t + 5 * (j + 1) = t + 5 + 5 * j by omega] at this; exact this)
       (fun body term => att_jp j1 j2)
@@ -259,12 +259,66 @@ def parentBlocks (f : String) (W minN : Nat) : List LLVMBlock :=
   firstB minN :: seqB f :: stage (joinName f) (workerName f) phiOf W 0 (3 + 3 * W) (blkLabel 1) []
     (startC (spawnName f) nReg (.constInt .i64 (BitVec.ofNat 64 W)) (.constInt .i64 0) W 0) (.constInt .i64 0)
 
+theorem worker_plain (f : String) : workerName f ≠ sizeOp ∧ workerName f ≠ viewOp := by
+  have : ∀ g : String, g.toList.count 'p' = 0 → workerName f ≠ g := fun g hg e => by
+    have h := congrArg (fun s : String => s.toList.count 'p') e
+    simp only [workerName, String.toList_append, List.count_append, hg] at h
+    exact absurd h (by simp +decide)
+  exact ⟨this _ (by decide), this _ (by decide)⟩
+
+/-- An instruction that `readOp` leaves alone. -/
+def Kept (i : LLVMInstr) : Prop := readOp i = [i]
+theorem Kept.all {is : List LLVMInstr} (h : ∀ i ∈ is, Kept i) : is.flatMap readOp = is := by
+  induction is with
+  | nil => rfl
+  | cons i is ih =>
+    rw [List.flatMap_cons, ih fun j hj => h j (List.mem_cons_of_mem _ hj), show readOp i = [i] from h i List.mem_cons_self]; rfl
+theorem kept_dec (r : RegName) : Kept (decI r) := by simp +decide [Kept, decI, readOp]
+
+theorem startC_kept (sp : String) (nO wO zO : Operand) : ∀ (n i : Nat), ∀ x ∈ startC sp nO wO zO n i, Kept x := by
+  intro n
+  induction n with
+  | zero => intro i x hx; cases hx
+  | succ n ih =>
+    intro i x hx
+    rcases List.mem_append.mp hx with hx | hx
+    · simp only [startI, List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+    · exact ih _ x hx
+
+theorem stage_kept (f jn : String) {ph : Nat → Nat → List PhiNode} : ∀ (n k t : Nat) {lbl : BlockLabel} {phis : List PhiNode} {acc : List LLVMInstr} {o : Operand},
+    (∀ i ∈ acc, Kept i) → ∀ b ∈ stage jn (workerName f) ph n k t lbl phis acc o, ∀ i ∈ b.body, Kept i := by
+  intro n
+  induction n with
+  | zero => intro k t lbl phis acc o h b hb; obtain rfl := List.mem_singleton.mp hb; exact h
+  | succ n ih =>
+    intro k t lbl phis acc o h b hb
+    simp only [stage, List.mem_cons] at hb
+    rcases hb with rfl | rfl | rfl | hb
+    · intro i hi
+      rcases List.mem_append.mp hi with hi | hi
+      · exact h i hi
+      · obtain rfl := List.mem_singleton.mp hi; rfl
+    · intro i hi
+      simp only [hitB, List.mem_cons, List.not_mem_nil, or_false] at hi
+      rcases hi with rfl | rfl <;> rfl
+    · intro i hi
+      simp only [missB, List.mem_cons, List.not_mem_nil, or_false] at hi
+      subst hi
+      simp only [Kept, readOp, (worker_plain f).1, (worker_plain f).2, ite_false]
+    · refine ih _ _ (fun i hi => ?_) b hb
+      simp only [nextI, List.mem_cons, List.not_mem_nil, or_false] at hi
+      rcases hi with rfl | rfl | rfl
+      · exact kept_dec _
+      · exact kept_dec _
+      · rfl
+
 theorem parent_code {f : String} {e : Exp} {W minN : Nat} {sigs exts : Sigs} {g : LLVMFn} {xs : List String}
-    (h : lowerDeclToFn sigs (parDecl f e W minN) (externSigs := exts) = some (g, xs)) :
-    ({ g with blocks := g.blocks.map (redir f) } : LLVMFn) =
+    (h : lowerDeclToFn sigs (parDecl f (.sum e) W minN) (externSigs := exts) = some (g, xs)) :
+    onBlocks readOp g = g ∧ ({ g with blocks := g.blocks.map (redir f) } : LLVMFn) =
       { retTy := .int .i64, name := f, params := [{ ty := .int .i64, name := varReg 0 0 }], blocks := parentBlocks f W minN } := by
   obtain ⟨s1, s2, bs, h1, h2, h3, rfl⟩ := lower_one (p := { id := 0, ty := i64 }) rfl rfl h
-  simp only [parDecl, chunks] at h1
+  simp only [parDecl, parBody, chunks, extraVars, Plan.finish, Plan.seed, Exp.code, Plan.fin, Plan.ret] at h1
   rw [cfg_lit] at h1
   dsimp only [start] at h1
   flat at h1
@@ -278,7 +332,7 @@ theorem parent_code {f : String} {e : Exp} {W minN : Nat} {sigs exts : Sigs} {g 
   flat at hD
   obtain ⟨_, st', h4, O, T, X, Cs⟩ := (fun ht a b c => start_code _ W 0 (nO := nReg) (zO := .constInt .i64 0)
       (wO := .constInt .i64 (BitVec.ofNat 64 W)) ht a b c hD) rfl rfl rfl rfl
-  obtain ⟨b, l, j, J⟩ := collect_code _ W 0 (3 + 3 * (0 + W)) ⟨O.uid, T, O.blk, O.arm, O.watch, O.fast, by rw [O.jps]; intro J hJ; cases hJ⟩
+  obtain ⟨b, l, j, J⟩ := collect_code e W _ W 0 (3 + 3 * (0 + W)) ⟨O.uid, T, O.blk, O.arm, O.watch, O.fast, by rw [O.jps]; intro J hJ; cases hJ⟩
     Cs (o := .constInt .i64 0) ((X 2 (by decide)).trans rfl) (by decide) h4 h2
   rw [O.jps] at j
   rw [O.blocks] at b
@@ -292,6 +346,11 @@ theorem parent_code {f : String} {e : Exp} {W minN : Nat} {sigs exts : Sigs} {g 
   rw [b, List.mapM_append, a0, att_stage W 0 _ (lbl := blkLabel 1) (phis := []) J.find (fun body term => att_no fun u => blkLabel_ne_jpLabel _ _)] at h3
   obtain rfl := Option.some.inj h3
   rw [j, J.back, applyLatchMarks_nil]
+  refine ⟨onBlocks_id fun b hb => Kept.all ?_, ?_⟩
+  · rcases List.mem_append.mp hb with hb | hb
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
+      rcases hb with rfl | rfl <;> (intro i hi; obtain rfl := List.mem_singleton.mp hi; rfl)
+    · exact stage_kept f _ _ _ _ (startC_kept _ _ _ _ _ _) b hb
   simp only [List.map_append, redir_stage, redir_start, Nat.zero_add]
   obtain ⟨h7, h8⟩ := seq_other f
   simp only [parentBlocks, List.map_cons, List.map_nil, seqB, redir, redirect_other h7 h8]
