@@ -207,9 +207,9 @@ open LeanNative.Replace (word Ty)
 variable {A : Arrays} {m : Module} {d : Decl} {n w : UInt64} {ws : List UInt64} {g : Nat → UInt64}
 
 /-- One chunk: whichever branch runs, the continuation gets the chunk's word and both objects. -/
-theorem collect_one (hm : Names m) (hd : d ∈ m.decls)
-    (hy : ∀ k a, Yields A d a (argsObj (words n w ws k)) (g k).toBitVec) {env jps h R} {x : St} {body : Code} {Q}
-    (hg : Good n w ws g env x) (hi : Inv h) (hp : h.cells.Perm (x.blk ++ R))
+theorem collect_one {W : Nat} (hm : Names m) (hd : d ∈ m.decls)
+    (hy : ∀ k < W, ∀ a, Yields A d a (argsObj (words n w ws k)) (g k).toBitVec) {env jps h R} {x : St} {body : Code} {Q}
+    (hW : x.k < W) (hg : Good n w ws g env x) (hi : Inv h) (hp : h.cells.Perm (x.blk ++ R))
     (hk : ∀ jps' h' t r0, Inv h' → h'.cells.Perm ((x.c, cellObj t r0) :: (x.a, argsObj (words n w ws x.k)) :: R) →
       OmniEval (progOf A m) (env.bind (V x.k 4) (word (g x.k))) jps' h' body Q) :
     OmniEval (progOf A m) env jps h (.jp x.k [{ id := V x.k 4, ty := i64 }] body <|
@@ -235,7 +235,7 @@ theorem collect_one (hm : Names m) (hd : d ∈ m.decls)
     have hma : (x.a, argsObj (words n w ws x.k)) ∈ h.cells := hp.mem_iff.mpr (by simp)
     have hl := mem_lookup hi hma (Nat.le_refl 1)
     refine .jp (.cases h3 (by rw [hs]; exact branch_run he _ _ _ _) ?_)
-    obtain ⟨cenv, hbind, hev⟩ := (hy x.k x.a).anyHeap (Nat.le_refl 1) (progOf_reads A hm) hl rfl rfl rfl
+    obtain ⟨cenv, hbind, hev⟩ := (hy x.k hW x.a).anyHeap (Nat.le_refl 1) (progOf_reads A hm) hl rfl rfl rfl
     refine .callInternal (argVals := [.ptr x.a]) (by simp [h2]) (find_decl hm.once hd) hbind hev ?_
     rintro _ _ ⟨rfl, rfl⟩
     exact .jmp (argVals := [word (g x.k)]) (by simp [look_same]; rfl) (by simp [JPEntry.id]; exact ⟨rfl, rfl, rfl⟩) rfl (hk _ _ t r1 hi hp)
@@ -294,7 +294,7 @@ theorem Base.bind {p env k i v} (hb : Base p n w ws env) : Base p n w ws (env.bi
 theorem collect_ok {p : Plan} {W : Nat} (hf : p.finish.wf [] false true = true) (hff : p.finish.fresh < 249)
     (hj : ∀ k < W, (p.join (lenE W k)).wf [.u64, .u64] true true = true ∧ (p.join (lenE W k)).fresh ≤ 247)
     (hm : Names m) (hd : d ∈ m.decls)
-    (hy : ∀ k a, Yields A d a (argsObj (words n w ws k)) (g k).toBitVec) {R : Cells} :
+    (hy : ∀ k < W, ∀ a, Yields A d a (argsObj (words n w ws k)) (g k).toBitVec) {R : Cells} :
     ∀ (xs : List St) {env jps h} {s : Nat} {acc}, (xs.map (·.k)).Pairwise (· < ·) → (∀ x ∈ xs, x.k < W) →
       (∀ x ∈ xs, Good n w ws g env x) → Base p n w ws env →
       env.lookup? s = some (word acc) → (s < 7 ∨ 256 ≤ s) → (∀ x ∈ xs, s < V x.k 0) → Inv h → h.cells.Perm (xs.flatMap (·.blk) ++ R) →
@@ -304,7 +304,7 @@ theorem collect_ok {p : Plan} {W : Nat} (hf : p.finish.wf [] false true = true) 
   | x :: xs, env, jps, h, s, acc, hn, hW, hg, hb, hs, hs7, hsx, hi, hp => by
     rw [List.map_cons, List.pairwise_cons] at hn
     have gx := hg x List.mem_cons_self
-    refine collect_one hm hd hy gx hi (by simpa [List.flatMap_cons, List.append_assoc] using hp) ?_
+    refine collect_one hm hd hy (hW x List.mem_cons_self) gx hi (by simpa [List.flatMap_cons, List.append_assoc] using hp) ?_
     intro jps' h1 t r0 i1 p1
     obtain ⟨h2, e2, i2, p2⟩ := free_step i1 p1 rfl rfl
     obtain ⟨h3, e3, i3, p3⟩ := free_step i2 p2 rfl rfl
@@ -386,25 +386,25 @@ theorem Base.seed {p env v} (hb : Base p n w ws env) : Base p n w ws (env.bind 2
   refine ⟨(look_other (by decide)).trans hb.n, (look_other (by decide)).trans hb.w, (mapM_same fun x hx => look_other ?_).trans hb.x⟩
   cases p <;> simp [extraVars] at hx; subst hx; decide
 
-theorem start_ok {p : Plan} {s0 : UInt64} (hm : Names m) (hd : d ∈ m.decls) (hy : ∀ k a, Yields A d a (argsObj (words n w ws k)) (g k).toBitVec) {R : Cells} {r : Code} {Q} :
-    ∀ (ks : List Nat) (xs : List St) {env jps h}, (xs.map (·.k) ++ ks).Nodup → (∀ x ∈ xs, Good n w ws g env x) →
+theorem start_ok {W : Nat} {p : Plan} {s0 : UInt64} (hm : Names m) (hd : d ∈ m.decls) (hy : ∀ k < W, ∀ a, Yields A d a (argsObj (words n w ws k)) (g k).toBitVec) {R : Cells} {r : Code} {Q} :
+    ∀ (ks : List Nat) (xs : List St) {env jps h}, (∀ k ∈ ks, k < W) → (xs.map (·.k) ++ ks).Nodup → (∀ x ∈ xs, Good n w ws g env x) →
       Base p n w ws env → env.lookup? 2 = some (word s0) → Inv h → h.cells.Perm (xs.flatMap (·.blk) ++ R) →
       (∀ (ys : List St) env' h', ys.map (·.k) = xs.map (·.k) ++ ks → (∀ x ∈ ys, Good n w ws g env' x) → Base p n w ws env' → env'.lookup? 2 = some (word s0) →
         Inv h' → h'.cells.Perm (ys.flatMap (·.blk) ++ R) → OmniEval (progOf A m) env' jps h' r Q) →
       OmniEval (progOf A m) env jps h (startAll d (extraVars p) ks r) Q
-  | [], xs, env, jps, h, _, hg, hb, h2, hi, hp, hk => hk xs env h (by simp) hg hb h2 hi hp
-  | k :: ks, xs, env, jps, h, hn, hg, hb, hz, hi, hp, hk => by
+  | [], xs, env, jps, h, _, _, hg, hb, h2, hi, hp, hk => hk xs env h (by simp) hg hb h2 hi hp
+  | k :: ks, xs, env, jps, h, hW, hn, hg, hb, hz, hi, hp, hk => by
     have ne : ∀ x ∈ xs, k ≠ x.k := by
       intro x hx e
       exact (List.nodup_append.mp hn).2.2 _ (List.mem_map_of_mem hx) k List.mem_cons_self e.symm
     have hn' : ((xs.map (·.k) ++ [k]) ++ ks).Nodup := by simpa using hn
     refine .letLit ?_
-    have ez : evalLit (.word .i64 (BitVec.ofNat 64 k)) = .word .i64 (BitVec.ofNat 64 k) := by simp [evalLit, clamp64]
+    have ez : evalLit (.word .i64 (BitVec.ofNat 64 k)) = .word .i64 (BitVec.ofNat 64 k) := by simp [evalLit]
     rw [ez]
     have b1 := hb.bind (k := k) (i := 0) (v := .word .i64 (BitVec.ofNat 64 k))
     have z1 := (look_other (y := 2) (v := .word .i64 (BitVec.ofNat 64 k)) (V_big (k := k) (i := 0) (by decide))).trans hz
     obtain ⟨h1, e1, i1, p1⟩ := alloc_step hi hp [(.i64, s0.toBitVec), (.i64, s0.toBitVec)]
-    refine .alloc (objVals := []) (scPairs := [(.i64, s0.toBitVec), (.i64, s0.toBitVec)]) rfl (by simp [z1, word, clamp64, beq64]) e1 ?_
+    refine .alloc (objVals := []) (scPairs := [(.i64, s0.toBitVec), (.i64, s0.toBitVec)]) rfl (by simp [z1, word]) e1 ?_
     have b2 := b1.bind (k := k) (i := 1) (v := .ptr h.nextAddr)
     obtain ⟨h2, e2, i2, p2⟩ := alloc_step i1 p1 (words n w ws k)
     refine .alloc (objVals := []) (scPairs := words n w ws k) rfl ?_ e2 ?_
@@ -425,7 +425,7 @@ theorem start_ok {p : Plan} {s0 : UInt64} (hm : Names m) (hd : d ∈ m.decls) (h
         OmniEval (progOf A m) ((((env.bind (V k 0) (.word .i64 (BitVec.ofNat 64 k))).bind (V k 1) (.ptr h.nextAddr)).bind (V k 2)
           (.ptr h1.nextAddr)).bind (V k 3) s) jps h' (startAll d (extraVars p) ks r) Q := by
       intro s blk h' hb' i' p'
-      refine start_ok (s0 := s0) hm hd hy (R := R) ks (xs ++ [⟨k, h.nextAddr, h1.nextAddr, s, blk⟩]) (by simpa using hn) ?_ (b3.bind) ?_ i' ?_ ?_
+      refine start_ok (s0 := s0) hm hd hy (R := R) ks (xs ++ [⟨k, h.nextAddr, h1.nextAddr, s, blk⟩]) (fun j hj => hW j (List.mem_cons_of_mem _ hj)) (by simpa using hn) ?_ (b3.bind) ?_ i' ?_ ?_
       · intro x hx
         rcases List.mem_append.mp hx with hx | hx
         · have q := ne x hx
@@ -450,7 +450,7 @@ theorem start_ok {p : Plan} {s0 : UInt64} (hm : Names m) (hd : d ∈ m.decls) (h
       (Qmid := fun v h' => (∃ e t, e ≠ 0#64 ∧ v = .word .i32 e ∧ h' = h2.writeCell h.nextAddr (cellObj t s0.toBitVec)) ∨
         (v = .word .i32 0#64 ∧ h' = started h2 h.nextAddr h1.nextAddr (words n w ws k) (g k).toBitVec)) ?_ (not_decl hm (.inr (.inr ⟨_, rfl⟩))) ?_ ?_
     · simp [look_other (V_ne' (k := k) (i := 2) (j := 1) (by decide)), look_same]
-    · exact start_ext hm hd ⟨_, _, _, _, words n w ws k, (g k).toBitVec, rfl, hca, i2, hc, ha, hy k _,
+    · exact start_ext hm hd ⟨_, _, _, _, words n w ws k, (g k).toBitVec, rfl, hca, i2, hc, ha, hy k (hW k List.mem_cons_self) _,
         fun e t _ h0 => .inl ⟨e, t, h0, rfl, rfl⟩, .inr ⟨rfl, rfl⟩⟩
     · rintro v h' (⟨e, t, h0, rfl, rfl⟩ | ⟨rfl, rfl⟩)
       · exact fin _ _ _ (.inr ⟨e, t, _, h0, rfl, rfl⟩) (keeps_write i2 hc (Nat.le_refl 1)).inv (perm_write i2 p2')
@@ -468,14 +468,14 @@ theorem codeOk_iff {p : Plan} {W} (h : codeOk p W = true) : p.finish.wf [] false
 /-- Any number of chunks, every pattern of accepted and refused starts: the result is the chunks joined
     in order, every object the parent made is gone, the rest of the heap is as before, no thread is left. -/
 theorem chunks_ok {p : Plan} {W : Nat} (hc : codeOk p W = true) (hff : p.finish.fresh < 249) (hm : Names m) (hd : d ∈ m.decls)
-    (hy : ∀ k a, Yields A d a (argsObj (words n w ws k)) (g k).toBitVec) {env h} (he : Entry env h) (hb : Base p n w ws env) :
+    (hy : ∀ k < W, ∀ a, Yields A d a (argsObj (words n w ws k)) (g k).toBitVec) {env h} (he : Entry env h) (hb : Base p n w ws env) :
     OmniEval (progOf A m) env [] h (chunks p d W)
       (fun v h' => (v = p.out (total p n w g W) ∧ h'.cells.Perm h.cells) ∧ Inv h' ∧ NoRec h') := by
   obtain ⟨hf, hj⟩ := codeOk_iff hc
   refine .letLit ?_
-  have ez : evalLit (.word .i64 (BitVec.ofNat 64 p.seed)) = word (UInt64.ofNat p.seed) := by simp [evalLit, clamp64, word]; rfl
+  have ez : evalLit (.word .i64 (BitVec.ofNat 64 p.seed)) = word (UInt64.ofNat p.seed) := by simp [evalLit, word]; rfl
   rw [ez]
-  refine start_ok hm hd hy (R := h.cells) (s0 := UInt64.ofNat p.seed) (List.range W) [] (by simpa using List.nodup_range) (by simp)
+  refine start_ok hm hd hy (R := h.cells) (s0 := UInt64.ofNat p.seed) (List.range W) [] (fun _ h => List.mem_range.mp h) (by simpa using List.nodup_range) (by simp)
     ?_ (look_same _ _ _) he.inv (.refl _) ?_
   · exact hb.seed
   intro ys env' h' hk hg hb' hz' hi' hp'
