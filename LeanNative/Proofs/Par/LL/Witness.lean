@@ -78,7 +78,7 @@ noncomputable def runtime : Runtime (orc M gl g e refuse mix) where
   own_keep _ _ _ _ := trivial
   alloc := by
     intro m r sz hm hr hz
-    have hsz : sz.toNat = 16 ∨ sz.toNat = 24 := by rcases hz with rfl | rfl <;> simp
+    have hsz : sz.toNat = 16 ∨ sz.toNat = 24 ∨ sz.toNat = 32 := by rcases hz with rfl | rfl | rfl <;> simp
     let k : AllocBlock := { base := newBase m, size := 8 + sz.toNat, align := 8, writable := true }
     have hb : top m.allocs ≤ newBase m ∧ 0 < newBase m ∧ newBase m ≤ top m.allocs + 8 := by unfold newBase; omega
     have hs : k.size = 8 + sz.toNat := rfl
