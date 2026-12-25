@@ -9,7 +9,8 @@ first byte as one more word. Threads are used from 65,536 bytes for W up to 4, 1
 
 **Family.** One to three components of the state, each step a linear form of the state plus a function of the byte,
 modulo m. With step matrix A and N = A - 1, N*N must be 0 modulo m. A chunk of L bytes with result r from the zero state
-is joined by `s'_i = (s_i + r_i + L * sum N_ij s_j) % m`.
+is joined by `s'_i = (s_i + r_i + L * sum N_ij s_j) % m`. The state is packed into one 64-bit word, so m is at most 2^32
+for one or two components and 2^21 for three. Each start value is a literal below m.
 
 ## Proved (kernel-checked, in `AxiomAudit`)
 
@@ -17,9 +18,16 @@ is joined by `s'_i = (s_i + r_i + L * sum N_ij s_j) % m`.
 |---|---|
 | Joining chunk results in order gives the sequential fold | `ThreadRules.Fold.join_law`, `Fold.chunks_law` |
 | The definition written back from the plan means the fold of the model | `ThreadRules.Fold.source_den` |
-| In an LLVM module that `threadsOk` accepts, a call of `f` returns the value of the fold, for every array and pattern of refused starts, and keeps the caller's memory | `ThreadRules.LL.threads_ok_fold` |
+| In an LLVM module that `threadsOk` accepts, a call of `f` returns the value of the fold and keeps the caller's memory, for every pattern of refused starts, **under the premises below** | `ThreadRules.LL.threads_ok_fold` |
 | That value is the meaning of the written-back source | `ThreadRules.fold_module_source` |
 | For Adler-32 it is `adler32 d` | `ThreadRules.adler_module` |
+
+`threads_ok_fold` assumes, and `threadsOk` does not check:
+
+* `Arr`: the argument is an initialized `ByteArray` object in one live block, aligned to 8, with fewer than 2^63 bytes;
+* `Heap`: the caller's memory is well formed;
+* `Runtime` and its `Room`: Lean's allocator behaves as specified and has enough free memory for the threads' data;
+* `Threads`: thread start and join behave as specified.
 
 ## Refused (tested)
 
@@ -37,5 +45,5 @@ the law is refused as `join`, any other loop as `recognition`; it is then built 
 
 ## Outside scope
 
-Folds whose N*N is not 0 (such as Horner hashes), moduli above 2^32, more than three components, more than one loop
+Folds whose N*N is not 0 (such as Horner hashes), moduli above the bounds given, more than three components, more than one loop
 per module. Below the threshold the built loop was about 12% slower than the one built without the option.
