@@ -1,4 +1,4 @@
-fixtures in /var/lib/sandboxed-node/.scratch/job-fc29fa44-097a-4d9c-8b88-7269af49f4e6/tmp/replace-gate-e5desy87
+fixtures in <tmp>
 ok    planted_wrong_k                              want 1 KERNEL   got 1 "REFUSED KERNEL while replaying declaration 't': (kernel) dec"
 ok    planted_wrong_k~ok                           want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
 ok    planted_swapped_args                         want 1 KERNEL   got 1 "REFUSED KERNEL while replaying declaration 't': (kernel) dec"

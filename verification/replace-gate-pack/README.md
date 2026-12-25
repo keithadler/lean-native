@@ -1,16 +1,18 @@
-# Step 1 exit pack 6: the replacement gate as a standalone program
+# Step 1 exit pack 7: the replacement gate as a standalone program
 
-Nothing in the compiler calls it. Contract: `CONTRACT.md`, amended by A1 to A7 (the newest wins).
+Nothing in the compiler calls it. Contract: `CONTRACT.md`, amended by A1 to A8 (the newest wins).
 
 | Path | Author | What |
 |---|---|---|
-| `gate/src/.../Gate.lean` | gate author (Anthropic); A5 to A7 and the quoted-name fix by the coordinator (Anthropic) | the gate, 789 lines, under review |
+| `gate/src/.../Gate.lean` | gate author (Anthropic); A5 to A8 and the quoted-name fix by the coordinator (Anthropic) | the gate, 814 lines, under review |
 | `gate/src/.../Kernel.lean`, `Decode.lean` | an earlier writer | grammar and decoding theorem, unchanged since pack 2 |
-| `gate/NOTES.md` | gate author, updated by the coordinator | changes for A3 to A7, readings, limits |
+| `gate/NOTES.md` | gate author, updated by the coordinator | changes for A3 to A8, readings, limits |
 | `gate/verification/replace-gate-own/` | gate author | 51 own cases; not independent evidence |
 | `gate/verification/r4-cases/` | gate author, extended by the coordinator | 20 cases for A4; not independent evidence |
 | `gate/verification/metadata/` | the coordinator | five inductive types whose constructor types hold metadata; not independent evidence |
 | `gate/verification/same-expr/`, `a7-cases/` | the coordinator | 108 pairs of terms for A7.1; ten cases for A7.4 and A7.5; not independent evidence |
+| `gate/verification/index-cases/` | the coordinator | 13 cases for A8.1; not independent evidence |
+| `gate/verification/small.sh`, `small-logs/` | the coordinator | runs all the sets above against one gate; its logs |
 | `replay/` | probes by the reviewers MiniMax and Astra, run by the coordinator | their cases against packs 4 and 5, run again on this gate; `astra-x5/` holds Astra's own scripts |
 | `suite/replace-gate/` | a different author (Anthropic) | the judge: 438 cases (304 in pack 4), written without seeing the gate; three one-line fake gates in `fake/` (`naive-pre-hash`, `naive-probe`, `naive-probe-pre-hash`) were missing and were added by the coordinator |
 | `suite/RESULT.md`, `suite/REPORT-A6.md` | suite author | what changed for A5 and for A6, and why |
@@ -36,7 +38,17 @@ Votes on pack 5: Grok APPROVE, MiniMax and Astra REQUEST_CHANGES. What they foun
   mentioned, and a partial `f._unsafe_rec`, which may not (`KERNEL`); a part other than `.olean` with nothing beside it
   passes A4.3, and if it is no loadable module it is `IMPORT`.
 
-SUITE-PENDING
+## New with Lean 4.37.1 (`CONTRACT-A8.md`)
+
+- Wrong acceptance, found by the coordinator: Lean 4.37 imports constants from a name index stored in the module file, not
+  from the arrays the gate reads. With an index that says something else the gate accepted `f = a - b` while `import` of the
+  same bytes gave `f = b - a`. Now `IMPORT` (A8.1; `index-cases/`, where 11 of 13 rows need the new check).
+- The writers of forged fixtures (`Plant.lean` twice, `Trim.lean`, `Flag.lean`) now write the index that belongs to their
+  arrays, as Lean does; otherwise A8.1 would answer in the place of the rule each case is about.
+- Compiled files were removed from `r4-cases/`; its `run.py` makes them.
+
+STATUS: `small-logs/` is from this gate on Lean 4.37.1. `suite-run.log`, `self-run.log`, `evidence-run.log` and `replay/` are
+still from Lean 4.36.0 and the gate before A8. The full suite on 4.37.1 is running.
 
 ## New in exit pack 5, since pack 4
 
@@ -79,13 +91,14 @@ Votes on pack 4: Grok APPROVE, MiniMax and Astra REQUEST_CHANGES. What they foun
 
 Exit criterion: each refusal has its own code and an accepted twin; false gates fail; decoding is proved.
 
-## Run (Lean 4.36.0, x86-64 Linux, about 4 GB; the full suite took 21 minutes on 8 threads)
+## Run (Lean 4.37.1, x86-64 Linux, about 4 GB; the full suite took 21 minutes on 8 threads)
 
     gate/build.sh <toolchain> gate/src <new build dir>
+    gate/verification/small.sh <toolchain> <build dir> <new output dir>      # 6 minutes
     suite/replace-gate/selfcheck.sh <toolchain> <absolute gate/src>
     suite/replace-gate/run.sh <toolchain> <absolute gate/src> <build dir>/gate-command.sh [--only regex]
 
 ## Limits
 
-The gate trusts the Lean 4.36.0 kernel and runtime. An `.olean` is mapped, not parsed. It says nothing about the code
+The gate trusts the Lean 4.37.1 kernel and runtime. An `.olean` is mapped, not parsed. It says nothing about the code
 Lean compiled for a user module. Not covered by the suite: see the end of `suite/RESULT.md`.

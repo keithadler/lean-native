@@ -1,0 +1,11 @@
+ok   block_plain want ACCEPTED got ACCEPTED ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp 
+ok   unmentioned_unsafe_rec want KERNEL got KERNEL REFUSED KERNEL Box.rec is stored as unsafe or partial, the kernel holds a safe one 
+ok   unmentioned_unsafe_ctor want KERNEL got KERNEL REFUSED KERNEL Box.mk is stored as unsafe or partial, the kernel holds a safe one 
+ok   unsafe_nested_rec_1 want KERNEL got KERNEL REFUSED KERNEL Rose.rec_1 is stored as unsafe or partial, the kernel holds a safe one 
+ok   unsafe_block want ACCEPTED got ACCEPTED ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp 
+ok   name_242_no_sibling want ACCEPTED got ACCEPTED ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp 
+ok   name_242_sibling want PARTS got PARTS REFUSED PARTS aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 
+ok   name_244_no_sibling want ACCEPTED got ACCEPTED ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp 
+ok   path_too_long_no_sibling want ACCEPTED got ACCEPTED ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp 
+ok   path_too_long_sibling want PARTS got PARTS REFUSED PARTS aaaaaaaaaaaaaaaaaaaa: <tmp> 
+bad 0

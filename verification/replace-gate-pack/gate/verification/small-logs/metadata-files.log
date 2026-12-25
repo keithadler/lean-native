@@ -1,0 +1,5 @@
+plain: metadata in [T.b, T.a, T.rec]
+recarg: metadata in [T.b, T.rec]
+param: metadata in [T.a, T.rec, T]
+nested: metadata in [T.a, T.rec_1, T.rec]
+prop: metadata in [T.a, T.rec, T]

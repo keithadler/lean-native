@@ -34,8 +34,8 @@ class Env:
         self.tc, self.root = pathlib.Path(toolchain).resolve(), pathlib.Path(root)
         self.lean = self.tc / "bin/lean"
         v = run([self.lean, "--version"]).stdout
-        if "version 4.36.0," not in v:
-            sys.exit(f"need Lean 4.36.0, got: {v!r}")
+        if "version 4.37.1," not in v:
+            sys.exit(f"need Lean 4.37.1, got: {v!r}")
         kernel = pathlib.Path(src) / (KREL + ".lean")
         if sha(kernel) != KERNEL_SHA:
             sys.exit(f"{kernel} is not the frozen Kernel.lean")

@@ -1,4 +1,4 @@
-# Replacement gate, step 1, round 7 (contract up to A7)
+# Replacement gate, step 1, round 8 (contract up to A8)
 
 - `src/LeanNative/Roadmap/Replace/Gate.lean`: the gate. `Kernel.lean` and `Decode.lean` are unchanged.
 - `verification/replace-gate-own/`: the gate author's own cases from the earlier round, unchanged.
@@ -6,7 +6,7 @@
 
 ## Run
 
-    ./build.sh <toolchain 4.36.0> src build            # compiles Kernel and Decode, writes build/gate-command.sh
+    ./build.sh <toolchain 4.37.1> src build            # compiles Kernel and Decode, writes build/gate-command.sh
     <suite>/replace-gate/run.sh <toolchain> src build/gate-command.sh              # the suite sets the variable itself
 
     sed 's/^LEAN_PATH=/LEAN_ABORT_ON_PANIC=1 LEAN_PATH=/' build/gate-command.sh > build/gate-abort.sh
@@ -24,6 +24,13 @@ folder.
 - A4.3: a table file with another part of its module beside it is `PARTS` (lines 374-380). A part other than
   `.olean` may be named as long as no other part lies beside it; if it is no loadable module, a later step refuses it.
 - `refuse`, `usage`, `internal` have explicit type parameters; no other change since exit pack 2.
+
+## A8 (by the coordinator, with the move to Lean 4.37.1)
+
+- A8.1: `loadTable` (line 431) builds both name indexes again from the rebuilt names and the stored constants and compares
+  them with the stored ones: `sameTree` (line 353), `sameName` (line 346). Values are compared by address, so an equal copy of
+  a constant is refused too. `verification/index-cases/` has 13 cases.
+- Line numbers in the older sections are those of the version they describe.
 
 ## A7 (by the coordinator, after the review of exit pack 5)
 
@@ -81,10 +88,10 @@ listed constant that is not stored is now exit 3 instead of being skipped.
 
 | Lines | Construct | Why it stays |
 |---|---|---|
-| 330 `findCycle`, 432 `listBase`, 630 `sameSyntax` | `partial def` (needs an `Inhabited` result) | a total version is not simple; the run executes the body, not the default |
-| 159, 174, 204, 556, 647 | `repeat`, `while` (built on a `partial` loop) | the same |
-| 175, 205, 557, 648 | `Array.back` | takes a proof that the array is not empty |
-| 300, 356, 478, 503 | `.elim`, `.getD #[]` | the value for "path not read yet", "no open `«`", "no suffix" and "first part", not an error case |
+| 330 `findCycle`, 353 `sameTree`, 454 `listBase`, 655 `sameSyntax` | `partial def` (needs an `Inhabited` result) | a total version is not simple; the run executes the body, not the default |
+| 159, 174, 204, 581, 672 | `repeat`, `while` (built on a `partial` loop) | the same |
+| 175, 205, 582, 673 | `Array.back` | takes a proof that the array is not empty |
+| 300, 374, 503, 528 | `.elim`, `.getD #[]` | the value for "path not read yet", "no open `«`", "no suffix" and "first part", not an error case |
 
 `Decode.lean` (not changed): none of these. Its `| _ => none` arms are explicit "does not decode" answers.
 
@@ -122,7 +129,7 @@ Measured in round 3, not repeated: one accepted case, median of 5 runs on 4 core
 
 ## Limits
 
-- Trusted: `Gate.lean`, `Decode.lean`, the Lean 4.36.0 kernel and runtime, `/usr/bin/sha256sum`, the manifest.
+- Trusted: `Gate.lean`, `Decode.lean`, the Lean 4.37.1 kernel and runtime, `/usr/bin/sha256sum`, the manifest.
 - Nobody else may write in the private directory (A3.1), nor rename it: `TMPDIR` must not let another account do so.
 - A killed or crashed process (signal, stack overflow) does not remove the private directory.
 - A panic ends with status 134, not 3, and leaves the private directory.

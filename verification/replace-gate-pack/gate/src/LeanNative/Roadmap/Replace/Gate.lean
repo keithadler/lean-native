@@ -9,7 +9,7 @@ import LeanNative.Roadmap.Replace.Decode
 # The replacement gate, standalone (step 1)
 
 `lean --run Gate.lean -- --toolchain <root> --lib <dir> --manifest <file> --table <file> --fn <name>
---thm <name>`, all paths absolute. Contract: `CONTRACT.md` with the amendments A1 to A7.
+--thm <name>`, all paths absolute. Contract: `CONTRACT.md` with the amendments A1 to A8.
 
 Exit 0 with one line `ACCEPTED <fn> <k>`, exit 1 with `REFUSED <CODE> <detail>`, exit 2 for bad usage,
 exit 3 for an internal failure. Any status but 0 is no acceptance.
@@ -342,6 +342,22 @@ partial def findCycle (mods : Std.HashMap Name (Array Name)) : Option Name :=
         if let some c ← visit n then return some c
       return none : StateM (NameSet × NameSet) (Option Name)).run' ({}, {})
 
+/-- The same name, with the same stored hash at every prefix; `==` alone does not look at those of the prefixes. -/
+def sameName : Name → Name → Bool
+  | .anonymous, .anonymous => true
+  | a@(.str p s), b@(.str q t) => a.hash == b.hash && s == t && sameName p q
+  | a@(.num p i), b@(.num q j) => a.hash == b.hash && i == j && sameName p q
+  | _, _ => false
+
+/-- The same tree: shape, keys, and `same` values at each key. The recursion follows `a`, which the gate built. -/
+partial def sameTree (same : α → α → Bool) (a b : ConstTrie α) : Bool :=
+  sameName a.key b.key && a.children.size == b.children.size &&
+  (match a, b with
+    | .leaf _ x, .leaf _ y | .node _ x _, .node _ y _ => same x y
+    | .inner .., .inner .. => true
+    | _, _ => false) &&
+  (a.children.zip b.children).all fun (x, y) => sameTree same x y
+
 unsafe def loadTable (memo : IO.Ref Memo) (table : System.FilePath) (isBase : Name → Bool)
     (dir : System.FilePath) : G (Array UserModule) := do
   let rows ← readTsv "table" table
@@ -412,6 +428,12 @@ unsafe def loadTable (memo : IO.Ref Memo) (table : System.FilePath) (isBase : Na
       for n in data.constNames, c in data.constants do
         let (n, c) ← rebuild "IMPORT" s!"{e.mod}" memo (return (← reName n, ← reName c.name))
         unless n == c do refuse "IMPORT" s!"{e.mod}: constant {c} is listed as {n}"
+      -- A8.1: since Lean 4.37 `import` reads these trees and not the arrays. They must be what Lean writes for the arrays.
+      let names ← rebuild "IMPORT" s!"{e.mod}" memo (data.constNames.mapM reName)
+      let extra ← rebuild "IMPORT" s!"{e.mod}" memo (data.extraConstNames.mapM reName)
+      unless data.constTrie?.any (sameTree (ptrAddrUnsafe · == ptrAddrUnsafe ·) (.ofArrays names data.constants)) &&
+          data.extraConstTrie?.any (sameTree (· == ·) (.ofNames extra)) do
+        refuse "IMPORT" s!"{e.mod}: the name index does not agree with the constants"
       mods := mods.push { mod := e.mod, imports, data }
   if let some n := findCycle (.ofList (mods.toList.map fun m => (m.mod, m.imports))) then
     refuse "IMPORT" s!"{n} imports itself"

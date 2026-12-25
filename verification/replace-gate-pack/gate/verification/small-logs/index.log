@@ -1,0 +1,14 @@
+ok   index_plain want ACCEPTED got ACCEPTED | import says 2 | ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, in
+ok   index_keep want ACCEPTED got ACCEPTED | import says 2 | ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, in
+ok   index_none want IMPORT got IMPORT | import says <tmp> | REFUSED IMPORT F: the name index does not agree with the constants
+ok   index_value want IMPORT got IMPORT | import says 18446744073709551614 | REFUSED IMPORT F: the name index does not agree with the constants
+ok   index_missing want IMPORT got IMPORT | import says 2 | REFUSED IMPORT F: the name index does not agree with the constants
+ok   index_extra want IMPORT got IMPORT | import says 2 | REFUSED IMPORT F: the name index does not agree with the constants
+ok   index_swapped want IMPORT got IMPORT | import says 18446744073709551614 | REFUSED IMPORT F: the name index does not agree with the constants
+ok   index_order want IMPORT got IMPORT | import says 2 | REFUSED IMPORT F: the name index does not agree with the constants
+ok   index_twice want IMPORT got IMPORT | import says 2 | REFUSED IMPORT F: the name index does not agree with the constants
+ok   index_leafkey want IMPORT got IMPORT | import says 2 | REFUSED IMPORT F: the name index does not agree with the constants
+ok   index_aux want IMPORT got IMPORT | import says 2 | REFUSED IMPORT F: the name index does not agree with the constants
+ok   index_auxnone want IMPORT got IMPORT | import says 2 PANIC at Option.get! Init.Data.Option.BasicAux:22:14: value is none backtrace: <tmp> | REFUSED IMPORT F: the name index does not agree with the constants
+ok   index_hash want IMPORT got IMPORT | import says 2 | REFUSED IMPORT F: the name index does not agree with the constants
+bad 0

@@ -495,5 +495,8 @@ unsafe def main (args : List String) : IO UInt32 := do
         IO.println s!"differ {diff.map (·.name)}"
         return 0
     | _ => return 2
-  saveModuleData dst mod.toName d'
+  -- Lean 4.37 `import` reads these indexes, not the arrays; `writeModule` derives them the same way.
+  saveModuleData dst mod.toName { d' with
+    constTrie? := some (.ofArrays d'.constNames d'.constants)
+    extraConstTrie? := some (.ofNames d'.extraConstNames) }
   return 0
