@@ -357,8 +357,8 @@ theorem drain_enter {st s2 : LowerState} {c B C : Nat} {body : Code} {acc : List
     rw [← h1]
     simp [inLoop, entered, info, loopParams, hf.fast, hf.watch]
 
-theorem drain_done {s s2 : LowerState} {B C : Nat} (hj : ∀ J ∈ s.allJps, J.elaborated = true)
-    (h : drainDeferredJPs (.int .i64) B C s = some s2) : s2 = s := by
+theorem drain_done {ty : LLVMType} {s s2 : LowerState} {B C : Nat} (hj : ∀ J ∈ s.allJps, J.elaborated = true)
+    (h : drainDeferredJPs ty B C s = some s2) : s2 = s := by
   cases B with
   | zero => simp [drainDeferredJPs] at h
   | succ B =>
