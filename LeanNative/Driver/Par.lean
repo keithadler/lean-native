@@ -211,11 +211,15 @@ abbrev Sequential := IO (LNIR0.Module × BackendReceipt × String)
     would load every import twice more, about 5 GB for `import Lean`: imported modules are never freed. -/
 abbrev Refused := String × Sequential
 
-/-- The candidates `stockCandidates pkgPfx` keeps, out of `kept`, those it keeps when `also` is given: a
-    candidate only `also` recognizes is not compared with stock there. -/
-def sequentialCandidates (every kept : List (String × Lean.Expr)) : List (String × Lean.Expr) :=
-  every.filter fun c =>
-    (LeanNative.Dataflow.extractNormalized c.2 0).isNone || kept.any (·.1 == c.1)
+/-- The candidates `stockCandidates pkgPfx` keeps, out of `kept`, those it keeps with `also` and `addFresh`: a
+    candidate only `also` recognizes is not compared with stock there, and one that uses other definitions of the
+    program is not kept, because there it is added to the fresh environment without them. -/
+def sequentialCandidates (env : Lean.Environment) (kept : List (String × Lean.Expr)) : IO (List (String × Lean.Expr)) := do
+  let toolchain ← env.header.moduleNames.mapM (IR.isToolchainModule ·)
+  let known (n : Lean.Name) := (env.getModuleIdxFor? n).any fun i => toolchain[i.toNat]?.getD false
+  return (dataflowCandidates env "").filter fun c =>
+    (LeanNative.Dataflow.extractNormalized c.2 0).isNone ||
+      (kept.any (·.1 == c.1) && ThreadRules.addedAlone env known c.2)
 
 def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (ltoMode optFlag outBin : String)
     (W : Nat) (mutate : LNIR0.Module → LNIR0.Module) (pick : Pick := pickRecognised) :
@@ -235,7 +239,7 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
     let (closed, recp) ← classifyFromIngested srcPath markedMod fallbacks mode arch ltoMode true cands (unmarked picked.toOption)
     let sequential : Sequential := do
       let (closed, recp) ← classifyFromIngested srcPath rawMod fallbacks mode arch ltoMode true
-        (sequentialCandidates (dataflowCandidates env "") all)
+        (← sequentialCandidates env all)
       return (closed, recp, cOut)
     return (closed, recp, cOut, picked, hasStartup env, sequential)
   let refuse (reason : String) : Except Refused Built := .error (reason, sequential)

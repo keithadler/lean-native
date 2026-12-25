@@ -1,6 +1,6 @@
 # Independent Review & Three-Model Governance Policy
 
-`lean-native` enforces a strict separation between **mathematical trust** (checked mechanically by the Lean 4.36.0 kernel and CI gates) and **engineering governance** (independent multi-model / maintainer review of specification adequacy, non-vacuity, TCB changes, and maintainability).
+`lean-native` enforces a strict separation between **mathematical trust** (checked mechanically by the Lean 4.37.1 kernel and CI gates) and **engineering governance** (independent multi-model / maintainer review of specification adequacy, non-vacuity, TCB changes, and maintainability).
 
 ---
 

@@ -200,15 +200,15 @@ theorem stale_copies_charged :
 theorem evidence_modeled_only (k : PlacementKind) (i c : Residency) (peak : Nat) :
     (mk k i c peak).evidence = .modeledOnly := rfl
 
-/-- info: 'IR10Placement.invalid_and_oom_lose_before_ranking' depends on axioms: [propext] -/
+/-- info: 'IR10Placement.invalid_and_oom_lose_before_ranking' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms invalid_and_oom_lose_before_ranking
 
-/-- info: 'IR10Placement.placement_flip_under_profiles' depends on axioms: [propext] -/
+/-- info: 'IR10Placement.placement_flip_under_profiles' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms placement_flip_under_profiles
 
-/-- info: 'IR10Placement.placement_flip_on_residency' depends on axioms: [propext] -/
+/-- info: 'IR10Placement.placement_flip_on_residency' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms placement_flip_on_residency
 

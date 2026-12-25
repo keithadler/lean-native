@@ -116,11 +116,12 @@ def stateWidths? : Expr → Option (List W)
   | t => do return [← W.ofType? t]
 
 /-- Reads a word term. `known` are the variables of the components and the byte. -/
-partial def readS (known : List (Expr × S)) (e : Expr) (fuel : Nat := 256) : MetaM (Option S) := do
-  if fuel = 0 then return none
+def readS (known : List (Expr × S)) (e : Expr) : (fuel : Nat := 256) → MetaM (Option S)
+  | 0 => return none
+  | fuel + 1 => do
   let e ← Lean.Meta.whnfCore e
   if let some (_, s) := known.find? (·.1 == e) then return some s
-  let go e := readS known e (fuel - 1)
+  let go e := readS known e fuel
   if let some w := W.ofType? (← Lean.Meta.whnfR (← Lean.Meta.inferType e)) then
     let f := e.getAppFn
     let args := e.getAppArgs
@@ -147,12 +148,13 @@ partial def readS (known : List (Expr × S)) (e : Expr) (fuel : Nat := 256) : Me
   return none
 
 /-- The components of a state term. -/
-partial def readTuple (n : Nat) (e : Expr) : MetaM (Option (List Expr)) := do
-  if n ≤ 1 then return some [e]
+def readTuple : Nat → Expr → MetaM (Option (List Expr))
+  | 0, e | 1, e => return some [e]
+  | n + 2, e => do
   let mut e ← Lean.Meta.whnfCore e
   if !e.isAppOfArity ``Prod.mk 4 then e ← Lean.Meta.whnf e
   if !e.isAppOfArity ``Prod.mk 4 then return none
-  let some rest ← readTuple (n - 1) (e.getArg! 3) | return none
+  let some rest ← readTuple (n + 1) (e.getArg! 3) | return none
   return some (e.getArg! 2 :: rest)
 
 /-- Reads all of them. -/
@@ -247,13 +249,19 @@ def noMatchersAll (user : Lean.Environment) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, e => let e' := noMatchers user e; if e' == e then e else noMatchersAll user n e'
 
-/-- Adds a definition of the program `user` to the current environment, after the definitions it uses. -/
-partial def addFresh (user : Lean.Environment) (ci : Lean.DefinitionVal) : CoreM Unit := do
+/-- `addFresh` adds this value as it is and nothing before it: every constant it uses satisfies `known`. -/
+def addedAlone (user : Lean.Environment) (known : Name → Bool) (value : Expr) : Bool :=
+  noMatchersAll user 16 value == value && value.getUsedConstants.all known
+
+/-- Adds a definition of the program `user` to the current environment, after the definitions it uses.
+    `depth` bounds how long a chain of definitions is followed; a longer one is an error, so not a candidate. -/
+def addFresh (user : Lean.Environment) (ci : Lean.DefinitionVal) (depth : Nat := 256) : CoreM Unit := do
+  let depth + 1 := depth | throwError "{ci.name}: too many definitions deep"
   let value := noMatchersAll user 16 ci.value
   for c in value.getUsedConstants do
     if !(← Lean.getEnv).contains c then
       let some (.defnInfo dep) := user.find? c | throwError "{c} is not a definition"
-      addFresh user dep
+      addFresh user dep depth
       if let some k := Lean.Compiler.getInlineAttribute? user c then
         Lean.setEnv (← Lean.ofExcept (Lean.Compiler.setInlineAttribute (← Lean.getEnv) c k))
       Lean.Compiler.LCNF.main #[c] {}

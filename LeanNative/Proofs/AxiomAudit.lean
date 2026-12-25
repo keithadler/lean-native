@@ -234,6 +234,10 @@ open Lean Elab Command
 /-- Theorems required to depend ONLY on `[propext, Classical.choice, Quot.sound]`. -/
 def pureKernelTheorems : List Name :=
   [ ``LeanNative.AMDGPU.HsacoTV.parsed_source
+  , ``LeanNative.Dataflow.ConstructiveBitwise.wXor_impl
+  , ``LeanNative.Dataflow.ConstructiveBitwise.wAnd_impl
+  , ``LeanNative.Dataflow.ConstructiveBitwise.wOr_impl
+  , ``LeanNative.Dataflow.foldWords_impl
   , ``LeanNative.Dataflow.addLaw
   , ``LeanNative.Dataflow.mulLaw
   , ``LeanNative.Dataflow.xorLaw
@@ -2705,6 +2709,24 @@ def pureKernelTheorems : List Name :=
   , ``ThreadRules.fold_module_source
   ]
 
+/-- Dynamic write theorems that reach no toolchain definition using `Classical.choice`: they must depend only
+on `[propext, Quot.sound]`. The audit also fails when a write theorem free of choice is missing here. -/
+def choiceFreeWriteRoots : List Name :=
+  [ ``LeanNative.RV32LiteralStores.byte_at
+  , ``LeanNative.RV32LiteralStores.read_sound
+  , ``LeanNative.RV32ByteValue.bit31_shr24_zero_toUInt8
+  , ``LeanNative.RV32ByteValue.bit31_shr24_one_toUInt8
+  , ``LeanNative.RV32ArenaViews.addr_offset
+  , ``LeanNative.RV32ForwardBytes.Cursor.advance_cursor
+  , ``LeanNative.RV32PairIndex.index64_eq
+  , ``LeanNative.RV32CheckedStores.Policy.frame
+  , ``LeanNative.RV32ForwardBytes.prepared_cursor
+  , ``LeanNative.RV32ForwardBytes.prepared_frame
+  , ``LeanNative.RV32Anf.Anf.eval_not
+  , ``LeanNative.Tests.RV32Anf.testLayout_valid
+  , ``LeanNative.Tests.RV32Anf.overlapLayout_rejected
+  ]
+
 elab "#verify_lean_native_axioms" : command => do
   let env ← getEnv
   let mut seen : List Name := []
@@ -2752,6 +2774,12 @@ elab "#verify_lean_native_axioms" : command => do
   let writeViolations := auditExecutableCone env writeRoots
   unless writeViolations.isEmpty do
     throwError "[AxiomAudit] dynamic write cone rejected {renderConeViolations writeViolations}"
+  let classicalUses := auditClassicalUse env writeRoots
+  unless classicalUses.isEmpty do
+    throwError "[AxiomAudit] dynamic write cone rejected {renderConeViolations classicalUses}"
+  for thm in choiceFreeWriteRoots do
+    unless writeRoots.contains thm do
+      throwError "[AxiomAudit] {thm} is not a dynamic write theorem"
   for thm in pureKernelTheorems do
     if seen.contains thm then
       throwError "[AxiomAudit] duplicate theorem {thm}"
@@ -2760,10 +2788,12 @@ elab "#verify_lean_native_axioms" : command => do
       throwError "[AxiomAudit] missing theorem {thm}"
     let axs ← liftCoreM <| Lean.collectAxioms thm
     for ax in axs do
-      if writeRoots.contains thm && ![``propext, ``Quot.sound].contains ax then
+      if choiceFreeWriteRoots.contains thm && ![``propext, ``Quot.sound].contains ax then
         throwError "[AxiomAudit] dynamic write theorem {thm} depends on {ax}"
       if !allowedPureAxioms.contains ax then
         throwError "[AxiomAudit] pure-kernel theorem {thm} depends on non-standard axiom {ax}"
+    if writeRoots.contains thm && !axs.contains ``Classical.choice && !choiceFreeWriteRoots.contains thm then
+      throwError "[AxiomAudit] dynamic write theorem {thm} is free of Classical.choice, add it to choiceFreeWriteRoots"
   let coneVs := auditCone env pureKernelTheorems
   unless coneVs.isEmpty do
     throwError "[AxiomAudit] cone audit rejected {coneVs.length} reachable constant(s): {renderConeViolations coneVs}"

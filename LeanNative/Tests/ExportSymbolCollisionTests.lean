@@ -110,7 +110,7 @@ private def check : IO Unit := do
     -- An export name that the linked toolchain library defines: a Lean function, then a C one.
     for backend in ["hybrid", "lake-llvm"] do
       refusedBuild "ImportedDecl" "l_List_range" (exportImported "l_List_range") backend
-      refusedBuild "ImportedFold" "l_Nat_fold" (exportImported "l_Nat_fold") backend
+      refusedBuild "ImportedFold" "l_Nat_foldRev" (exportImported "l_Nat_foldRev") backend
       refusedBuild "ImportedRuntime" "lean_apply_1" (exportImported "lean_apply_1") backend
       -- Controls: an `@[extern]` only calls its symbol, so these agree with stock Lean.
       runs "ExternBody" externBody backend "h=500\n"

@@ -121,6 +121,36 @@ run_cmd do
   unless vsRec.contains (``coneProbeAxiom, "unregistered axiom-grade declaration") do
     throwError "rec smoke: the cone audit should reach the axiom from the recursor, found {renderConeViolations vsRec}"
 
+/-- Uses choice in its own body. -/
+noncomputable def coneProbeChoice : Nat := Classical.choice (inferInstance : Nonempty Nat)
+
+/-- Reaches choice only through `coneProbeChoice`. -/
+noncomputable def coneProbeChoiceUser : Nat := coneProbeChoice
+
+/-- Reaches choice through a toolchain function, without naming `Classical`. -/
+noncomputable def coneProbeChoose (h : ∃ n : Nat, n = n) : Nat := h.choose
+
+/-- Reaches choice through the excluded middle. -/
+theorem coneProbeEm (p : Prop) : p ∨ ¬p := Classical.em p
+
+/-- Reaches choice only through the toolchain's own definition of the operation. -/
+def coneProbeToolchainChoice (a b : UInt32) : UInt32 := a ||| b
+
+run_cmd do
+  let env ← Lean.getEnv
+  let vs := auditClassicalUse env [``coneProbeChoiceUser]
+  unless vs == [(``coneProbeChoice, "uses Classical.choice directly")] do
+    throwError "direct choice: expected only the definition using choice, found {renderConeViolations vs}"
+  for probe in [``coneProbeChoose, ``coneProbeEm] do
+    if (auditClassicalUse env [probe]).isEmpty then
+      throwError "indirect choice: {probe} reaches choice through the toolchain and was accepted"
+  let axs ← Lean.Elab.Command.liftCoreM <| Lean.collectAxioms ``coneProbeToolchainChoice
+  unless axs.contains ``Classical.choice do
+    throwError "toolchain choice: `UInt32` or no longer depends on choice, restore the strict rule"
+  let vs := auditClassicalUse env [``coneProbeToolchainChoice]
+  unless vs.isEmpty do
+    throwError "toolchain choice: expected no violation, found {renderConeViolations vs}"
+
 /-- Minimal renderable declaration pair for the certificate-binding probes. -/
 def coneProbeDecl : Decl :=
   { name := "probe_cone_identity"

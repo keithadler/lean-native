@@ -5,8 +5,12 @@ linked function image at its entry PC. The input arguments are a0 and a1.
 The source is trusted project code, not an untrusted Lean plugin or tactic.
 
 **Replay audit.** Each generated proof root must pass `Lean.collectAxioms`
-with only `propext` and `Quot.sound`, then `auditExecutableCone` checks
-reachable declarations outside the toolchain. Lean 4.36 can expose a partial
+with only `propext`, `Quot.sound` and `Classical.choice`. The last is allowed because
+Lean 4.37's own integer bitwise operations and list lookup are defined by well-founded
+recursion, which uses it. `auditClassicalUse` walks the whole cone, including Lean's library,
+and rejects every declaration that names `Classical.choice` except the two behind that
+recursion (`WellFounded.fixF` and `WellFounded.FixGraph.nonempty`). Then `auditExecutableCone` checks
+reachable declarations outside the toolchain. Lean 4.37 can expose a partial
 helper as an opaque constant, so the replay also checks the safety flag of
 its `Compiler.mkUnsafeRecName` companion. A regression uses an unused call
 through a two-hop import that previously passed the axiom check alone.
@@ -105,7 +109,7 @@ including a fixed helper parameter. Helper parameters depending on either
 loop input are rejected. These are additional source equivalences, not
 claims that a fresh compilation of each wrapper emits the same bytes.
 
-**Reproduce.** Lean 4.36, Linux, LLVM/Clang/LLD 18. From the repository root:
+**Reproduce.** Lean 4.37, Linux, LLVM/Clang/LLD 18. From the repository root:
 
 ```sh
 LEAN_NUM_THREADS=2 lake build lean-native LeanNative.Proofs.AxiomAudit
@@ -127,8 +131,8 @@ with `emit-llvm --arch riscv64`, then retargets the IR to RV32IM/ILP32 with
 Clang. This is not a native RV32 frontend or an assertion of layout equivalence.
 The script checks file-backed RX segment mapping, symbol extent and bytes,
 recompiles the source into a fresh Lean module, runs the same tactic for each
-name and uses `Lean.collectAxioms` to reject dependencies other than `propext`
-and `Quot.sound` during elaboration. The same guard runs for call, buffer and
+name and uses `Lean.collectAxioms` to reject dependencies other than `propext`,
+`Quot.sound` and `Classical.choice` during elaboration. The same guard runs for call, buffer and
 copy fixtures. Default mode also compares with
 the committed images. `--write` refreshes these only after proof success.
 To validate an existing executable, use `--linked-elf kernels.elf mix mix2 product`.

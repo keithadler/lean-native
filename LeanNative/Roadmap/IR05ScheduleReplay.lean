@@ -330,24 +330,24 @@ theorem positive_fallback_enabled :
   rfl
 /-- info: 'IR05ScheduleReplay.replayWitness_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms replayWitness_sound
-/-- info: 'IR05ScheduleReplay.replayWitness_no_fallback_when_disabled' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'IR05ScheduleReplay.replayWitness_no_fallback_when_disabled' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms replayWitness_no_fallback_when_disabled
-/-- info: 'IR05ScheduleReplay.positive_four_chunks' depends on axioms: [propext] -/
+/-- info: 'IR05ScheduleReplay.positive_four_chunks' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in #print axioms positive_four_chunks
-/-- info: 'IR05ScheduleReplay.negative_gap' depends on axioms: [propext] -/
+/-- info: 'IR05ScheduleReplay.negative_gap' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in #print axioms negative_gap
-/-- info: 'IR05ScheduleReplay.negative_overlap' depends on axioms: [propext] -/
+/-- info: 'IR05ScheduleReplay.negative_overlap' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in #print axioms negative_overlap
-/-- info: 'IR05ScheduleReplay.negative_stale' depends on axioms: [propext] -/
+/-- info: 'IR05ScheduleReplay.negative_stale' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in #print axioms negative_stale
-/-- info: 'IR05ScheduleReplay.negative_duplicate_seed' depends on axioms: [propext] -/
+/-- info: 'IR05ScheduleReplay.negative_duplicate_seed' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in #print axioms negative_duplicate_seed
-/-- info: 'IR05ScheduleReplay.negative_chunk_out_of_range' depends on axioms: [propext] -/
+/-- info: 'IR05ScheduleReplay.negative_chunk_out_of_range' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in #print axioms negative_chunk_out_of_range
-/-- info: 'IR05ScheduleReplay.negative_fallback_disabled' depends on axioms: [propext] -/
+/-- info: 'IR05ScheduleReplay.negative_fallback_disabled' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in #print axioms negative_fallback_disabled
-/-- info: 'IR05ScheduleReplay.negative_fallback_disabled_clean' depends on axioms: [propext] -/
+/-- info: 'IR05ScheduleReplay.negative_fallback_disabled_clean' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in #print axioms negative_fallback_disabled_clean
-/-- info: 'IR05ScheduleReplay.positive_fallback_enabled' depends on axioms: [propext] -/
+/-- info: 'IR05ScheduleReplay.positive_fallback_enabled' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in #print axioms positive_fallback_enabled
 end IR05ScheduleReplay

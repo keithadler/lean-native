@@ -41,7 +41,7 @@ zero-length one-past-end pointer wrapping to zero. The machine still takes
 two interior pointers in a0 and a2, not a checked arena base plus offsets.
 These proofs do not cover a runtime pointer check, index conversion or trap.
 
-**Reproduce.** Lean 4.36 and LLVM 18, from the repository root:
+**Reproduce.** Lean 4.37 and LLVM 18, from the repository root:
 
 ```sh
 lake build LeanNative.Proofs.AxiomAudit lean-native

@@ -390,7 +390,7 @@ def collect_environment(repo_root: Path, lean_native: Path) -> dict[str, Any]:
         pass
 
     # Tool versions. `lean`/`leanc` are resolved in the repository root so the
-    # elan shim honours the repo `lean-toolchain` (v4.36.0).
+    # elan shim honours the repo `lean-toolchain`.
     lean_version = tool_version(["lean", "--version"], cwd=repo_root)
     leanc_version = tool_version(["leanc", "--version"], cwd=repo_root)
     sysroot_proc = run_cmd(["lean", "--print-prefix"], cwd=repo_root, timeout=30)
@@ -597,7 +597,7 @@ def make_tool_env(repo_root: Path, base: dict[str, str] | None = None) -> dict[s
 
 def write_toolchain_pin(directory: Path, repo_root: Path) -> None:
     """Pin the temp workdir to the repo toolchain so elan resolves the same Lean version."""
-    pin = read_text_if_exists(repo_root / "lean-toolchain") or "leanprover/lean4:v4.36.0\n"
+    pin = (repo_root / "lean-toolchain").read_text(encoding="utf-8")
     (directory / "lean-toolchain").write_text(pin if pin.endswith("\n") else pin + "\n", encoding="utf-8")
 
 
@@ -1685,7 +1685,8 @@ def self_test(require_binary: bool = False) -> int:
 
     if shutil.which("lean") is not None:
         lean_v = tool_version(["lean", "--version"], cwd=REPO_ROOT)
-        check("4.36.0" in lean_v, f"lean resolves to pinned toolchain ({lean_v})")
+        pinned = (REPO_ROOT / "lean-toolchain").read_text(encoding="utf-8").strip().rsplit(":v", 1)[-1]
+        check(f"version {pinned}," in lean_v, f"lean resolves to pinned toolchain ({lean_v})")
     elif require_binary:
         check(False, "lean toolchain binary present on PATH")
 

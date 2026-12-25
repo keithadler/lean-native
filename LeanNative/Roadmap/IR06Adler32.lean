@@ -1,6 +1,6 @@
 /-
 IR-06: Ordered Adler-32 chunk composition and the NMAX = 5552 overflow guard.
-Standalone; imports only the Lean prelude (`Init`). Pinned toolchain: leanprover/lean4:v4.36.0.
+Standalone; imports only the Lean prelude (`Init`).
 Kernel-checked theorems only. The zlib differential driver is outside this module.
 -/
 
@@ -216,7 +216,7 @@ theorem nmax_5553_overflows :
 
 /-! ## Axiom audit -/
 
-/-- info: 'IR06.join_assoc' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'IR06.join_assoc' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms join_assoc
 /-- info: 'IR06.join_empty_left' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms join_empty_left
@@ -228,7 +228,7 @@ theorem nmax_5553_overflows :
 #guard_msgs in #print axioms summarize_append
 /-- info: 'IR06.step_eq_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms step_eq_join
-/-- info: 'IR06.join_normalized' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'IR06.join_normalized' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms join_normalized
 /-- info: 'IR06.foldl_step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms foldl_step
