@@ -50,7 +50,7 @@ def withG (c : Code) : Bool := parOk (spoil (fun d => { d with body := c }) (aft
 #guard
   let m := after 4 65536
   [ parOk before "f" sqE 4 65536, parOk m "f" sqE 3 65536, parOk m "f" sqE 4 65535,
-    parOk m "f" (.bin .add .idx .idx) 4 65536, parOk m "g" sqE 4 65536,
+    parOk m "f" (Exp.bin .add .idx .idx) 4 65536, parOk m "g" sqE 4 65536,
     parOk (spoil (fun d => { d with body := .ret 0 }) m "f") "f" sqE 4 65536,
     parOk (spoil (fun d => lower d.name (chunkK sqE)) m "f__seq") "f" sqE 4 65536,
     parOk (spoil (fun d => loopWorker d.name (seqK sqE)) m "f__par_worker") "f" sqE 4 65536,
@@ -59,7 +59,7 @@ def withG (c : Code) : Bool := parOk (spoil (fun d => { d with body := c }) (aft
     parOk { m with externSigs := [("thread_join", [], i64)] } "f" sqE 4 65536,
     parOk { m with constReads := [("thread_start:f__par_worker", "", "")] } "f" sqE 4 65536,
     (installPar before "f" sqE 0 65536).isSome, (installPar before "h" sqE 4 65536).isSome,
-    (installPar (beforeE .acc) "f" .acc 4 65536).isSome, (installPar (beforeE (.bin .add .idx .idx)) "f" sqE 4 65536).isSome,
+    (installPar (beforeE .acc) "f" Exp.acc 4 65536).isSome, (installPar (beforeE (.bin .add .idx .idx)) "f" sqE 4 65536).isSome,
     (installPar (spoil (fun d => { d with body := .ret 0 }) before "f") "f" sqE 4 65536).isSome,
     (installPar (spoil (fun d => { d with recursive := true }) before "f") "f" sqE 4 65536).isSome,
     (installPar { before with externSigs := [("f__seq", [i64], i64)] } "f" sqE 4 65536).isSome,
@@ -141,6 +141,85 @@ def firstIn (n : String) (i : LLVMInstr) := onFn n fun x => { x with blocks := m
     (llOf sqE).map fun (m, ll) => threadsOk m ll "f" sqE 3 65536,
     (llOf sqE).map fun (m, ll) => threadsOk m ll "f" sqE 4 65535,
     (llOf sqE).map fun (m, ll) => threadsOk m ll "f" modE 4 65536 ].all (· == some false)
+
+/-! ## A fold over a byte array: the same `installPar`, `parOk`, `lowerPar` and `threadsOk` -/
+
+/-- Two components modulo `m`: `a := a + x`, `b := b + a`. -/
+def twoSums (m : Nat) : Fold :=
+  let a : S := .bin .w32 .mod (.bin .w32 .add (.comp 0) (.cast .w32 .byte)) (.lit .w32 m)
+  { widths := [.w32, .w32], steps := [a, .bin .w32 .mod (.bin .w32 .add (.comp 1) a) (.lit .w32 m)], seeds := [1, 0], m,
+    finish := .bin .w32 .or (.bin .w32 .shl (.comp 1) (.lit .w32 16)) (.comp 0) }
+
+-- the law is derived for any modulus that fits, and the matrix is the one of `b += a`
+#guard [2, 3, 251, 65521, 65536].all fun m => (Plan.fold (twoSums m)).ok && (twoSums m).nil == [[0, 0], [1 % m, 0]]
+-- no law: another modulus than that of the step, a product of the components, a shift of the state, no reduction
+#guard [ { twoSums 65521 with m := 65519 },
+    { twoSums 65521 with steps := [.bin .w32 .mod (.bin .w32 .mul (.comp 0) (.comp 1)) (.lit .w32 65521), .comp 1] },
+    { twoSums 65521 with steps := [.bin .w32 .mod (.bin .w32 .shr (.comp 0) (.lit .w32 1)) (.lit .w32 65521), .comp 1] },
+    { twoSums 65521 with steps := [.bin .w32 .add (.comp 0) (.cast .w32 .byte), .comp 1] },
+    { twoSums 65521 with steps := [.comp 1, .comp 0] }, { twoSums 65521 with seeds := [65521, 0] },
+    { twoSums 65521 with seeds := [1] } ].all fun F => !(Plan.fold F).ok
+
+def foldF : Plan := .fold (twoSums 65521)
+def beforeF : Module := withReadOps foldF { moduleName := "Main", decls := [
+  { name := "g", params := [{ id := 0, ty := i64 }], retTy := i64, body := .ret 0 }, seqDecl "f" foldF] }
+def afterF (W : Nat) : Option Module := installPar beforeF "f" foldF W 65536
+#guard [1, 2, 3, 4, 8, 16].all fun W => (afterF W).isSome
+#guard (afterF 4).any (·.externSigs.isEmpty)
+
+/-- The parent that joins the chunks in the order `ks`. -/
+def ordered (ks : List Nat) : Decl :=
+  let d := loopWorker "f__par_worker" (chunkK foldF)
+  let small := .call 4 i64 "f__seq" [0, 6] (foldF.finish.code 2 4 7 foldF.fin)
+  let large := .letLit 1 i64 (.word .i64 4) <| .letLit 2 i64 (.word .i64 (BitVec.ofNat 64 foldF.seed)) <|
+    startAll d [6] (List.range 4) <| collectAll foldF d 4 ks 2
+  let body := .call 0 i64 sizeOp [5] <| .call 6 i64 viewOp [5] <| .letLit 3 i64 (.word .i64 65536) <|
+    .guard (.wordUlt .i64 0 3) small large
+  { parDecl "f" foldF 4 65536 with body }
+def parentOk (d : Decl) : Bool := (afterF 4).any fun m => parOk (spoil (fun _ => d) m "f") "f" foldF 4 65536
+#guard parentOk (ordered [0, 1, 2, 3])
+-- swapped, missing and doubled chunks
+#guard [[1, 0, 2, 3], [0, 1, 3, 2], [3, 2, 1, 0], [0, 1, 2], [0, 1, 2, 3, 3], [0, 0, 2, 3], []].all fun ks => !parentOk (ordered ks)
+-- another array operation, and one outside the made functions
+#guard (afterF 4).any fun m => [viewOp, sizeOp, LeanNative.Replace.readByte].all fun s =>
+  !parOk (spoil (fun d => { d with body := .call 1 i64 s [0] (.ret 1) }) m "g") "f" foldF 4 65536
+
+def llF : Option (Module × LLVMModule) := do
+  let m ← afterF 4
+  return (m, ← lowerPar m "f" foldF 4 65536)
+def tryF (g : LLVMModule → LLVMModule) : Option Bool := llF.map fun (m, ll) => threadsOk m (g ll) "f" foldF 4 65536
+/-- Swaps the numbers of the first two chunks where they are stored. -/
+def swap01 : LLVMInstr → LLVMInstr
+  | .call r t "lean_native_rt_ctor_set_uint64" [o, (t1, .constInt .i32 at_), (t2, .constInt .i64 k)] c a b =>
+    let k := if at_.toNat == 16 && k.toNat ≤ 1 then 1 - k else k
+    .call r t "lean_native_rt_ctor_set_uint64" [o, (t1, .constInt .i32 at_), (t2, .constInt .i64 k)] c a b
+  | i => i
+def count (g : LLVMInstr → Bool) : Nat := match llF with
+  | some (_, ll) => ((ll.fns.filter (·.name == "f__par_worker")).flatMap (·.blocks.flatMap (·.body))).countP g
+  | none => 0
+
+#guard tryF id == some true
+-- the byte is read once for each component, and the worker loads n, w, k and the address
+#guard count (fun | .load _ _ (.int .i8) .. => true | _ => false) == 2 && count (fun | .load _ _ (.int .i64) .. => true | _ => false) == 4
+#guard
+  [ tryF (onBody "f" (·.map swap01)),
+    -- reads of the worker: another width, another place, another element size, volatile, behind another address
+    tryF (onBody "f__par_worker" (·.map fun | .load r v (.int .i8) p a n => .load r v (.int .i32) p a n | i => i)),
+    tryF (onBody "f__par_worker" (·.map fun | .load r v (.int .i8) p a n => .load r (!v) (.int .i8) p a n | i => i)),
+    tryF (onBody "f__par_worker" (·.map fun | .getelementptr r b t p [(.i64, .reg _)] n => .getelementptr r b t p [(.i64, .constInt .i64 0)] n | i => i)),
+    tryF (onBody "f__par_worker" (·.map fun | .getelementptr r b (.int .i8) p [(.i64, .reg q)] n => .getelementptr r b (.int .i64) p [(.i64, .reg q)] n | i => i)),
+    tryF (onBody "f__par_worker" (·.map fun | .inttoptr r w _ n => .inttoptr r w (.constInt .i64 4096) n | i => i)),
+    -- a write to the array, a count of references, an allocation, a call
+    tryF (onBody "f__par_worker" (·.flatMap fun | .load r v (.int .i8) p a n => [.store false (.int .i8) (.constInt .i8 0) p 1, .load r v (.int .i8) p a n] | i => [i])),
+    tryF (firstIn "f__par_worker" (.call none .void "lean_native_rt_inc" [])),
+    tryF (firstIn "f__par_worker" (.alloca "x" w64 8)),
+    tryF (firstIn "f__seq" (.call none .void "puts" [])),
+    -- the joining code
+    tryF (onBody "f" (·.map fun | .select r c t a (.constInt .i64 m) => .select r c t a (.constInt .i64 (if m.toNat == 65521 then 65519 else m)) | i => i)),
+    tryF (onBody "f" (·.map fun | .ptrtoint r a p w => .ptrtoint r (a + 1) p w | i => i)),
+    llF.map fun (m, ll) => threadsOk m ll "f" foldF 3 65536,
+    llF.map fun (m, ll) => threadsOk m ll "f" (.fold (twoSums 65519)) 4 65536,
+    llF.map fun (m, ll) => threadsOk m ll "f" sqE 4 65536 ].all (· == some false)
 
 /-! ## Receipt text and object check -/
 
@@ -257,5 +336,25 @@ def seen (d : Decl) (c : Lean.Name) : Lean.CoreM Bool := do
 #guard_msgs in #eval [``seed1, ``subSrc, ``shorter, ``cube].mapM (seen cand)
 /-- info: false -/
 #guard_msgs in #eval seen { cand with retTy := .scalar .i32 } ``okSrc
+
+/-! ## `foldTerm?` -/
+
+def adler (data : ByteArray) : UInt32 :=
+  let (a, b) := data.foldl (fun (a, b) x => let a := (a + x.toUInt32) % 65521; (a, (b + a) % 65521)) ((1, 0) : UInt32 × UInt32)
+  (b <<< 16) ||| a
+def product (data : ByteArray) : UInt32 := data.foldl (fun a x => (a * x.toUInt32 + 1) % 65521) 1
+def byteXor (data : ByteArray) : UInt32 := data.foldl (fun a x => a ^^^ x.toUInt32) 0
+def fromOne (data : ByteArray) : UInt32 := data.foldl (fun a x => (a + x.toUInt32) % 65521) 0 1
+def sizeToo (data : ByteArray) : UInt32 := data.foldl (fun a x => (a + x.toUInt32) % 65521) 0 + data.size.toUInt32
+
+def foldSeen (c : Lean.Name) : Lean.MetaM String := do
+  let some (.defnInfo i) := (← Lean.getEnv).find? c | throwError "no definition"
+  return match ← foldTerm? i.value with
+    | .ok F => if reprStr F == reprStr (twoSums 65521) then "twoSums" else "fold"
+    | .error .join => "join"
+    | .error .shape => "shape"
+
+/-- info: ["twoSums", "join", "join", "shape", "shape"] -/
+#guard_msgs in #eval [``adler, ``product, ``byteXor, ``fromOne, ``sizeToo].mapM foldSeen
 
 end ThreadRules.Tests
