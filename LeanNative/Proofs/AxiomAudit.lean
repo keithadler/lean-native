@@ -198,6 +198,7 @@ import LeanNative.GPU.LaunchProofs
 import LeanNative.Proofs.Par.Recognise
 import LeanNative.Proofs.Par.LL.Check
 import LeanNative.Proofs.Par.Adler
+import LeanNative.Proofs.Par.MarkFold
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -2700,6 +2701,8 @@ def pureKernelTheorems : List Name :=
   , ``ThreadRules.adler_law
   , ``ThreadRules.adler_parallel
   , ``ThreadRules.adler_module
+  , ``ThreadRules.markFold_sound
+  , ``ThreadRules.fold_module_source
   ]
 
 elab "#verify_lean_native_axioms" : command => do
