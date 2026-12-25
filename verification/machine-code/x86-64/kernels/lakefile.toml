@@ -1,0 +1,19 @@
+name = "kernels"
+defaultTargets = ["Kernels"]
+
+[[require]]
+name = "x86"
+path = "../port/x86-model/x86/lean"
+
+[[require]]
+name = "x86-user"
+path = "../port/x86-model/x86-user/lean"
+
+[[require]]
+name = "x86-demo"
+path = "../port/x86-model/x86-demo"
+
+[[lean_lib]]
+name = "Kernels"
+globs = ["Kernels.+"]
+leanOptions = { autoImplicit = false, maxRecDepth = 2048 }

@@ -1,0 +1,13 @@
+undefined flags only	bzhi %ecx,%eax,%edx	014
+undefined flags only	roll $7,%eax	800
+undefined flags only	divq %rcx	8d5
+undefined flags only	divl %ecx	8d5
+undefined flags only	mulq %rcx	0d4
+undefined flags only	imulq %rax,%rcx	0d4
+undefined flags only	imulq $7,%rax,%rcx	0d4
+undefined flags only	xorl %edx,%edx	010
+undefined flags only	shrq $3,%rax	810
+undefined flags only	tzcntq %rax,%rcx	894
+undefined flags only	testq %rsi,%rsi	010
+undefined flags only	andq $-8,%rcx	010
+119 instructions, 32 states each: 0 different, 12 differ in undefined flags only
