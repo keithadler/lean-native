@@ -750,6 +750,23 @@ run_cmd do
   let packed := wide `wide._boxed (maxApplyArity + 1)
   if (ingest packed).isSome || (IngestValidate.normDecl packed "" 16384 []).isSome then
     throwError "a _boxed wrapper with 17 parameters must be left to stock C"
+  -- The same limit at a call site: a direct call of a packed wrapper is refused by ingest and validator,
+  -- also below a join point; taking its address for a closure is not.
+  let table (packed : Bool) : List (Name × CalleeInfo) :=
+    [(`wide._boxed, { sym := "wide___boxed", keep := [true], params := [.obj], retTy := .obj, arity := 1,
+                      isExtern := false, packed })]
+  let use (v : Compiler.LCNF.LetValue .impure) : Compiler.LCNF.Code .impure := .let (letD "r" v) (.return (fv "r"))
+  let call := use (.fap `wide._boxed #[.fvar (fv "p0")])
+  let nested : Compiler.LCNF.Code .impure := .jp (.mk (fv "j") `j #[] (.const ``lcAny []) call) (.jmp (fv "j") #[])
+  let accepts (packed : Bool) (code : Compiler.LCNF.Code .impure) : Bool × Bool :=
+    let src := mkDecl "caller" ["p0"] code
+    ((lowerImpureDecl src (callees := table packed)).toOption.isSome,
+      (IngestValidate.normDecl src "" 16384 (table packed)).isSome)
+  for (what, code) in [("call", call), ("call below a join point", nested)] do
+    unless accepts false code == (true, true) do throwError s!"{what} of an ordinary callee refused"
+    unless accepts true code == (false, false) do throwError s!"{what} of a packed wrapper accepted"
+  unless accepts true (use (.pap `wide._boxed #[])) == (true, true) do
+    throwError "closure over a packed wrapper refused"
 
 -- 10. Foreign declarations under `--from-olean`: a target module `Tgt` imports a non-`Init`
 --     dependency `Dep`, and no declaration of either shares a prefix with either module name; `Dep`

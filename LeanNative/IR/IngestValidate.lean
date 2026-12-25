@@ -338,7 +338,7 @@ def normCode (pkgPfx : String) (callees : List (Lean.Name × CalleeInfo)) :
 /-- Expected `(params, retTy, body tokens)` of the ingested declaration. -/
 def normDecl (src : Decl .impure) (pkgPfx : String) (fuel : Nat) (callees : List (Lean.Name × CalleeInfo)) :
     Option (List LNIR0.Param × LNIRType × List Tok) := do
-  if !src.safe || takesPackedArgs src then none
+  if !src.safe || refusedPackedArgs callees src then none
   let .code code := src.value | none
   let (ps, pre, c) ← nParams (([] : List (FVarId × Nat × LNIRType)), 0) src.params.toList
   let retTy ← (returnTypeOfExpr? (src.params.size + 4) src.type).toOption

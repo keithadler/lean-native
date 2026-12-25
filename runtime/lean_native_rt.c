@@ -401,11 +401,12 @@ static void *ln_pool_worker(void *arg) {
 }
 
 /* These two stay visible after the builtin-bitcode link, which makes the runtime private to lnir.o: a boxed wrapper
-   with 17 parameters is left to stock.o, which calls them. ELF needs `retain` for this, Mach-O has only `used`. */
+   with 17 parameters is left to stock.o, which calls them. ELF needs `retain` for this, Mach-O has only `used`.
+   `weak`: a program may export a function under one of these names; its definition wins, as with stock Lean. */
 #if defined(__ELF__)
-__attribute__((used, retain))
+__attribute__((used, retain, weak))
 #else
-__attribute__((used))
+__attribute__((used, weak))
 #endif
 uint64_t ln_pool_sumsq(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
     uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t), ln_pool_eqwork(uint64_t, uint64_t,
