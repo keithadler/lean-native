@@ -1,4 +1,4 @@
-import LeanNative.Roadmap.Loop.MatmulBox
+import LeanNative.Roadmap.Loop.MatmulFew
 import LeanNative.Roadmap.Loop.WalshProof
 
 /-!
@@ -98,7 +98,8 @@ theorem rd_zeros (n i : Nat) : rd .i32 (zeros n) i = 0 := by
 def matmulNeed (n : Nat) : Nat :=
   let np := (n + 47) / 48 * 48
   let mp := (n + 5) / 6 * 6
-  allocCost (np * min 256 np * 4) + allocCost (min mp 96 * min 256 np * 4) + allocCost (mp * np * 4)
+  if n ≤ few then allocCost (np * n * 4) + allocCost (n * 24) + allocCost (np * 24)
+  else allocCost (np * min 256 np * 4) + allocCost (min mp 96 * min 256 np * 4) + allocCost (mp * np * 4)
 
 theorem dims {n : Nat} (hn : n < 2 ^ 20) :
     Dim n ((n + 47) / 48 * 48) ((n + 5) / 6 * 6) (min 256 ((n + 47) / 48 * 48)) (min ((n + 5) / 6 * 6) 96)
@@ -206,21 +207,73 @@ theorem sets_ok {inp : Nat → ByteArray} {s : St} {n : Nat} (hn : n < 2 ^ 20) (
     (by ev [r10, nat_minQ, vb_minQ]) (by decide)
   exact ⟨_, rfl, rfl, rfl, rfl, R3⟩
 
-theorem matmulK_run {xs : List Arg} {n : Nat} {a b : Array UInt32} (hn : n < 2 ^ 20) (ha : a.size = n * n)
-    (hb : b.size = n * n) (h : xs = [.word .i64 (BitVec.ofNat 64 n), .bytes (slots a), .bytes (slots b)]) :
-    (matmulK.run xs).ok = true ∧ (matmulK.run xs).used = matmulNeed n ∧
-      (matmulK.run xs).bufs.get 0 = slots (matmul n a b) := by
+theorem fewSets_ok {inp : Nat → ByteArray} {s : St} {n : Nat} (hn : n < 2 ^ 20) (r0 : rg s 0 = n) (B : Stmt) :
+    ∃ t, (block [.set .i64 10 (.bin .udiv (q 0 + c 47) (c 48) * c 48), .set .i64 12 (c 0), .set .i64 13 (q 0),
+        .set .i64 22 (q 0), .set .i64 34 (q 0 - .bin .urem (q 0) (c 16)), B]).exec inp s = B.exec inp t ∧
+      t.ok = s.ok ∧ t.bufs = s.bufs ∧ t.used = s.used ∧
+      Regs t [34, 22, 13, 12, 10, 0] [n - n % 16, n, n, 0, (n + 47) / 48 * 48, n] := by
+  have R0 : Regs s [0] [n] := by simp only [Regs, List.map, r0]
+  have R1 := R0.set (inp := inp) (i := 10) (e := .bin .udiv (q 0 + c 47) (c 48) * c 48) (x := (n + 47) / 48 * 48)
+    (by ev [r0]) (by decide)
+  have R2 := R1.set (inp := inp) (i := 12) (e := c 0) (x := 0) (.lit 0 (by omega)) (by decide)
+  have r0 : rg _ 0 = n := (List.cons.inj (List.cons.inj (List.cons.inj R2).2).2).1
+  have R3 := R2.set (inp := inp) (i := 13) (e := q 0) (x := n) (.var r0) (by decide)
+  have r0 : rg _ 0 = n := (List.cons.inj (List.cons.inj (List.cons.inj (List.cons.inj R3).2).2).2).1
+  have R4 := R3.set (inp := inp) (i := 22) (e := q 0) (x := n) (.var r0) (by decide)
+  have r0 : rg _ 0 = n := (List.cons.inj (List.cons.inj (List.cons.inj (List.cons.inj (List.cons.inj R4).2).2).2).2).1
+  have R5 := R4.set (inp := inp) (i := 34) (e := q 0 - .bin .urem (q 0) (c 16)) (x := n - n % 16) (by ev [r0]) (by decide)
+  exact ⟨_, rfl, rfl, rfl, rfl, R5⟩
+
+theorem fewK_run {inp : Nat → ByteArray} {s : St} {n : Nat} {a b : Array UInt32} (hf : n ≤ few)
+    (Ia : In inp 1 (n * n) (bitsOf a)) (Ib : In inp 2 (n * n) (bitsOf b)) (r0 : rg s 0 = n)
+    (b0 : (s.bufs.get 0).size = n * n * 8) (o0 : s.ok = true) (u0 : s.used = 0) :
+    let np := (n + 47) / 48 * 48
+    (fewK.exec inp s).ok = true ∧ (fewK.exec inp s).used =
+        allocCost (np * n * 4) + allocCost (n * 24) + allocCost (np * 24) ∧
+      (fewK.exec inp s).bufs.get 0 = slots (matmul n a b) := by
+  have hn : n ≤ 1024 := hf
+  have D : FewDim n ((n + 47) / 48 * 48) ((n + 47) / 48) := ⟨hf, rfl, by omega, by omega⟩
+  obtain ⟨t, e, o1, b1, u1, R⟩ := fewSets_ok (inp := inp) (by omega) r0 (.alloc 1 (q 10 * q 0 * c 4) <|
+    .alloc 2 (q 0 * c 24) <| .alloc 3 (q 10 * c 24) <| block [packb, strips])
+  rw [show fewK.exec inp s = _ from e]
+  clear e
+  dsimp only
+  have b0 : (t.bufs.get 0).size = n * n * 8 := by rw [b1]; exact b0
+  have o0 := o1.trans o0
+  have u0 := u1.trans u0
+  clear o1 b1 u1 r0
+  have R' := R
+  simp only [Regs, List.map, List.cons.injEq, and_true] at R'
+  obtain ⟨-, -, -, -, r10, r0⟩ := R'
+  generalize (n + 47) / 48 * 48 = np at D R r10 ⊢
+  obtain ⟨-, -, nnp, npn⟩ := id D
+  have m1 : np * n ≤ (2 ^ 20 + 48) * 1024 := Nat.mul_le_mul (by omega) hn
+  obtain ⟨t', et⟩ : ∃ t', t' = ((t.push 1 (np * n * 4)).push 2 (n * 24)).push 3 (np * 24) := ⟨_, rfl⟩
+  have Rt : Regs t' _ _ := R.to fun i _ => by rw [et, rg_push, rg_push, rg_push]
+  generalize er : Stmt.exec inp (Stmt.alloc 1 (q 10 * q 0 * c 4) _) t = r
+  obtain ⟨k1, k2, k3⟩ := alloc3 (z1 := q 10 * q 0 * c 4) (z2 := q 0 * c 24) (z3 := q 10 * c 24) (b := block [packb, strips])
+    (n1 := np * n * 4) (n2 := n * 24) (n3 := np * 24) (by ev [r10, r0]) (by ev [r0]) (by ev [r10]) (by decide) et er.symm
+  obtain ⟨j1, j2, j3, j4, j5⟩ := push3 o0 (by omega) (by omega) (by omega) et
+  obtain ⟨w1, w2⟩ := matmul_spec n a b
+  have b0' : (t'.bufs.get 0).size = n * n * 8 := (congrArg ByteArray.size j2).trans b0
+  obtain ⟨g1, g2⟩ := fewInner_ok D Ia Ib ⟨j3, by rw [j4]; omega, by rw [j5, size_zeros]; omega⟩ b0' Rt j1
+    (fun i j hi hj => (w2 i j hi hj).symm)
+  have b2 : (((block [packb, strips]).exec inp t').bufs.get 0).size = n * n * 8 := (exec_size _ _ _ _).trans b0'
+  exact ⟨k1.trans g1, k3.trans (by rw [u0, Nat.zero_add]),
+    k2.trans (eq_packW (by decide) (by rw [w1]; exact b2) (fun i hi => g2 i (by omega)))⟩
+
+theorem manyK_run {inp : Nat → ByteArray} {s : St} {n : Nat} {a b : Array UInt32} (hn : n < 2 ^ 20)
+    (Ia : In inp 1 (n * n) (bitsOf a)) (Ib : In inp 2 (n * n) (bitsOf b)) (r0 : rg s 0 = n)
+    (b0 : (s.bufs.get 0).size = n * n * 8) (o0 : s.ok = true) (u0 : s.used = 0) :
+    let np := (n + 47) / 48 * 48
+    let mp := (n + 5) / 6 * 6
+    (manyK.exec inp s).ok = true ∧ (manyK.exec inp s).used =
+        allocCost (np * min 256 np * 4) + allocCost (min mp 96 * min 256 np * 4) + allocCost (mp * np * 4) ∧
+      (manyK.exec inp s).bufs.get 0 = slots (matmul n a b) := by
   have D := dims hn
-  have Ia : In (inputBuf xs) 1 (n * n) (bitsOf a) := slots_in (by rw [h]; rfl) ha
-  have Ib : In (inputBuf xs) 2 (n * n) (bitsOf b) := slots_in (by rw [h]; rfl) hb
-  obtain ⟨r0, b0, o0, u0⟩ := matmulK_start hn h
-  unfold K.run
-  generalize matmulK.start xs = s at r0 b0 o0 u0 ⊢
-  generalize inputBuf xs = inp at Ia Ib ⊢
-  unfold matmulNeed
   obtain ⟨t, e, o1, b1, u1, R⟩ := sets_ok (inp := inp) hn r0 (.alloc 1 (q 10 * q 22 * c 4) <|
     .alloc 2 (minQ (q 11) (c 96) * q 22 * c 4) <| .alloc 3 (q 11 * q 10 * c 4) <| block [mulK, boxK])
-  rw [show matmulK.body.exec inp s = _ from e]
+  rw [show manyK.exec inp s = _ from e]
   clear e
   dsimp only
   have b0 : (t.bufs.get 0).size = n * n * 8 := by rw [b1]; exact b0
@@ -248,6 +301,23 @@ theorem matmulK_run {xs : List Arg} {n : Nat} {a b : Array UInt32} (hn : n < 2 ^
   obtain ⟨g1, g2⟩ := inner_ok D Ia Ib ⟨j3, j4, (congrArg ByteArray.size j5).trans (size_zeros _)⟩ j1
     ((congrArg ByteArray.size j2).trans b0) j5 Rt
   exact ⟨k1.trans g1, k3.trans (by rw [u0, Nat.zero_add]), k2.trans g2⟩
+
+theorem matmulK_run {xs : List Arg} {n : Nat} {a b : Array UInt32} (hn : n < 2 ^ 20) (ha : a.size = n * n)
+    (hb : b.size = n * n) (h : xs = [.word .i64 (BitVec.ofNat 64 n), .bytes (slots a), .bytes (slots b)]) :
+    (matmulK.run xs).ok = true ∧ (matmulK.run xs).used = matmulNeed n ∧
+      (matmulK.run xs).bufs.get 0 = slots (matmul n a b) := by
+  have Ia : In (inputBuf xs) 1 (n * n) (bitsOf a) := slots_in (by rw [h]; rfl) ha
+  have Ib : In (inputBuf xs) 2 (n * n) (bitsOf b) := slots_in (by rw [h]; rfl) hb
+  obtain ⟨r0, b0, o0, u0⟩ := matmulK_start hn h
+  unfold K.run
+  generalize matmulK.start xs = s at r0 b0 o0 u0 ⊢
+  generalize inputBuf xs = inp at Ia Ib ⊢
+  unfold matmulNeed
+  rw [show matmulK.body = .ite (.cmp .ule (q 0) (c few)) fewK manyK from rfl,
+    exec_ite (c := .cmp .ule (q 0) (c few)) (p := n ≤ few) (EvN.ule (.var r0) (.lit few (by decide)))]
+  by_cases hf : n ≤ few
+  · simp only [ite_eq_left hf]; exact fewK_run hf Ia Ib r0 b0 o0 u0
+  · simp only [ite_eq_right hf]; exact manyK_run hn Ia Ib r0 b0 o0 u0
 
 /-- **The kernel computes the source function**, keeps to its buffers and takes `matmulNeed n` bytes. -/
 theorem matmulK_correct {n : Nat} {a b : Array UInt32} (hn : n < 2 ^ 20) (ha : a.size = n * n) (hb : b.size = n * n) :

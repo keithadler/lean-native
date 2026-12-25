@@ -65,23 +65,21 @@ theorem box8_ok {env : Env} {x s : Nat} {f : Nat → W32} (hs : s = 0 ∨ s = 8)
 /-- The first `m` slots of the result are written. -/
 def Boxed (v : Nat → W32) (m : Nat) (t : St) : Prop := ∀ x, x < m → rd .i64 (t.bufs.get 0) x = box32 (v x)
 
-theorem boxVec_ok {inp : Nat → ByteArray} {s : St} {n np i j : Nat} {v : Nat → W32} (hn : n < 2 ^ 20) (hnp : np < n + 48)
+theorem boxVec_ok {inp : Nat → ByteArray} {s : St} {n i j p : Nat} {v : Nat → W32} {src : Q} (hn : n < 2 ^ 20)
     (hi : i < n) (hj : j + 16 ≤ n) (z0 : (s.bufs.get 0).size = n * n * 8)
-    (z3 : (i * np + j + 16) * 4 ≤ (s.bufs.get 3).size)
-    (hv : ∀ l, l < 16 → rd .i32 (s.bufs.get 3) (i * np + j + l) = v (i * n + j + l))
-    (R : Regs s [0, 10, 14, 17] [n, np, j, i]) (B : Boxed v (i * n + j) s) :
-    ((block boxVec).exec inp s).ok = s.ok ∧ Boxed v (i * n + j + 16) ((block boxVec).exec inp s) := by
+    (hs : EvN s.vars src (p * 4)) (z3 : (p + 16) * 4 ≤ (s.bufs.get 3).size)
+    (hv : ∀ l, l < 16 → rd .i32 (s.bufs.get 3) (p + l) = v (i * n + j + l))
+    (R : Regs s [0, 14, 17] [n, j, i]) (B : Boxed v (i * n + j) s) :
+    ((block (boxVec src)).exec inp s).ok = s.ok ∧ Boxed v (i * n + j + 16) ((block (boxVec src)).exec inp s) := by
   have hin := word_le (sz := n) hi
   have R0 := R
   simp only [Regs, List.map, List.cons.injEq, and_true] at R0
-  obtain ⟨r0, r10, r14, r17⟩ := R0
-  have b1 : i * np ≤ 2 ^ 20 * (2 ^ 20 + 48) := Nat.mul_le_mul (by omega) (by omega)
+  obtain ⟨r0, r14, r17⟩ := R0
   have b2 : i * n ≤ 2 ^ 20 * 2 ^ 20 := Nat.mul_le_mul (by omega) (by omega)
-  have y0 : (2 * (i * n + j) + 16 + 16) * 4 ≤ n * n * 8 := by clear z3 z0 hv B R r0 r10 r14 r17; omega
-  have e1 := exec_vload (inp := inp) (s := s) (x := 58) (src := .priv 3) (off := (q 17 * q 10 + q 14) * c 4)
-    (p := i * np + j) (by ev [r10, r14, r17]) z3
+  have y0 : (2 * (i * n + j) + 16 + 16) * 4 ≤ n * n * 8 := by clear z3 z0 hv B R r0 r14 r17; omega
+  have e1 := exec_vload (inp := inp) (s := s) (x := 58) (src := .priv 3) (p := p) hs z3
   let f := fun l => v (i * n + j + l)
-  have e1' : (Stmt.vload 16 .i32 58 (.priv 3) ((q 17 * q 10 + q 14) * c 4)).exec inp s =
+  have e1' : (Stmt.vload 16 .i32 58 (.priv 3) src).exec inp s =
       s.setVar (.vec 16 .i32, 58) (L16 f) := e1.trans (congrArg (s.setVar _) (L16_congr hv))
   rw [boxVec, exec_block_cons, exec_block_cons, exec_block_cons, e1']
   have S1 : Same s (s.setVar (.vec 16 .i32, 58) (L16 f)) := Same.vec _ _ _
@@ -139,22 +137,21 @@ theorem box_scalar (x : BitVec 32) : x.setWidth 64 * 2#64 + 1#64 = box32 x := by
     BitVec.toNat_ofNat]
   omega
 
-theorem boxRest_ok {inp : Nat → ByteArray} {s : St} {n np i j : Nat} {v : Nat → W32} (hn : n < 2 ^ 20) (hnp : np < n + 48)
+theorem boxRest_ok {inp : Nat → ByteArray} {s : St} {n i j p : Nat} {v : Nat → W32} {src : Q} (hn : n < 2 ^ 20)
     (hi : i < n) (hj : j < n) (z0 : (s.bufs.get 0).size = n * n * 8)
-    (z3 : (i * np + j + 1) * 4 ≤ (s.bufs.get 3).size)
-    (hv : rd .i32 (s.bufs.get 3) (i * np + j) = v (i * n + j))
-    (R : Regs s [0, 10, 14, 17] [n, np, j, i]) (B : Boxed v (i * n + j) s) :
-    ((block boxRest).exec inp s).ok = s.ok ∧ Boxed v (i * n + j + 1) ((block boxRest).exec inp s) := by
+    (hs : EvN s.vars src (p * 4)) (z3 : (p + 1) * 4 ≤ (s.bufs.get 3).size)
+    (hv : rd .i32 (s.bufs.get 3) p = v (i * n + j))
+    (R : Regs s [0, 14, 17] [n, j, i]) (B : Boxed v (i * n + j) s) :
+    ((block (boxRest src)).exec inp s).ok = s.ok ∧ Boxed v (i * n + j + 1) ((block (boxRest src)).exec inp s) := by
   have hin := word_le (sz := n) hi
   simp only [Regs, List.map, List.cons.injEq, and_true] at R
-  obtain ⟨r0, r10, r14, r17⟩ := R
-  have b1 : i * np ≤ 2 ^ 20 * (2 ^ 20 + 48) := Nat.mul_le_mul (by omega) (by omega)
+  obtain ⟨r0, r14, r17⟩ := R
   have b2 : i * n ≤ 2 ^ 20 * 2 ^ 20 := Nat.mul_le_mul (by omega) (by omega)
-  have e1 := exec_load (inp := inp) (s := s) (w := .i32) (x := 41) (src := .priv 3) (off := (q 17 * q 10 + q 14) * c 4)
-    (i := i * np + j) (show EvN _ _ ((i * np + j) * 4) by ev [r10, r14, r17]) (by show (i * np + j) * 4 + 4 ≤ (s.bufs.get 3).size; omega)
+  have e1 := exec_load (inp := inp) (s := s) (w := .i32) (x := 41) (src := .priv 3) (i := p) hs
+    (by show p * 4 + 4 ≤ (s.bufs.get 3).size; omega)
   rw [boxRest, exec_block_cons, exec_block_cons, e1]
   let s1 := s.setVar (.int .i32, 41) (v (i * n + j))
-  have e : s.setVar (.int .i32, 41) (rd .i32 ((Src.priv 3).get inp s) (i * np + j)) = s1 := congrArg (s.setVar _) hv
+  have e : s.setVar (.int .i32, 41) (rd .i32 ((Src.priv 3).get inp s) p) = s1 := congrArg (s.setVar _) hv
   rw [e]
   have S1 : Same s s1 := Same.set _ _ _ (by simp)
   have r0 := (S1.rg 0).trans r0
@@ -174,6 +171,68 @@ theorem boxRest_ok {inp : Nat → ByteArray} {s : St} {n np i j : Nat} {v : Nat 
   · exact (ite_eq_left d).trans (congrArg (fun z => box32 (v z)) d.symm)
   · exact (ite_eq_right d).trans (B y (by omega))
 
+theorem boxVec_keeps (src : Q) (i : Nat) : (Ty.i64, i) ∉ (block (boxVec src)).assigned := by
+  simp [boxVec, block, Stmt.assigned]
+theorem boxRest_keeps (src : Q) (i : Nat) : (Ty.i64, i) ∉ (block (boxRest src)).assigned := by
+  simp [boxRest, block, Stmt.assigned]
+
+/-- Row `i`, whose words start at word `p` of buffer 3. -/
+theorem boxRow_ok {inp : Nat → ByteArray} {s : St} {n i p : Nat} {v : Nat → W32} {src : Q} (hn : n < 2 ^ 20)
+    (hi : i < n) (z0 : (s.bufs.get 0).size = n * n * 8)
+    (hs : ∀ (u : St) j, (∀ x, x ≠ 14 → rg u x = rg s x) → rg u 14 = j → j < n → EvN u.vars src ((p + j) * 4))
+    (z3 : (p + n) * 4 ≤ (s.bufs.get 3).size) (hv : ∀ j, j < n → rd .i32 (s.bufs.get 3) (p + j) = v (i * n + j))
+    (R : Regs s [34, 17, 0] [n - n % 16, i, n]) (ok : s.ok = true) (B : Boxed v (i * n) s) :
+    ((block (boxRow src)).exec inp s).ok = true ∧ Boxed v ((i + 1) * n) ((block (boxRow src)).exec inp s) := by
+  have R0 := R
+  simp only [Regs, List.map, List.cons.injEq, and_true] at R0
+  obtain ⟨r34, r17, r0⟩ := R0
+  have k1 := for_rule (inp := inp) (x := 14) (lo := c 0) (hi := q 34) (step := c 16) (s := s) (body := block (boxVec src))
+    (fun m t => Boxed v (i * n + m * 16) t ∧ (∀ x, x ≠ 14 → rg t x = rg s x))
+    (.lit 0 (by omega)) (.var r34) (.lit 16 (by omega)) (by omega) (by omega) ok
+    (fun _ t a h => ⟨h.1, fun x hx => (congrArg BitVec.toNat (setVar_ne (u := (.i64, x)) (v := (.i64, 14)) t a (by simpa using hx))).trans (h.2 x hx)⟩)
+    ⟨by rw [Nat.zero_mul]; exact B, fun _ _ => rfl⟩ ?_
+  · have h16 : trip 0 (n - n % 16) 16 * 16 = n - n % 16 := by
+      have : n - n % 16 = n / 16 * 16 := by omega
+      rw [this, trip_mul (by omega)]
+    rw [h16] at k1
+    have x0 : (((for' 14 (c 0) (q 34) 16 (boxVec src)).exec inp s).bufs.get 0).size = n * n * 8 := (exec_size _ _ _ _).trans z0
+    have x3 : ((for' 14 (c 0) (q 34) 16 (boxVec src)).exec inp s).bufs.get 3 = s.bufs.get 3 :=
+      exec_bufs inp _ (by simp [for', boxVec, block, Stmt.writes]) s
+    rw [boxRow, exec_block_cons]
+    change ((for' 14 (c 0) (q 34) 16 (boxVec src)).exec inp s).ok = true ∧ Boxed _ _ ((for' 14 (c 0) (q 34) 16 (boxVec src)).exec inp s) ∧
+      (∀ x, x ≠ 14 → rg ((for' 14 (c 0) (q 34) 16 (boxVec src)).exec inp s) x = rg s x) at k1
+    generalize (for' 14 (c 0) (q 34) 16 (boxVec src)).exec inp s = t at k1 x0 x3 ⊢
+    obtain ⟨o1, B1, g1⟩ := k1
+    have k2 := for_rule (inp := inp) (x := 14) (lo := q 34) (hi := q 0) (step := c 1) (s := t) (body := block (boxRest src))
+      (fun m t => Boxed v (i * n + (n - n % 16 + m)) t)
+      (.var ((g1 34 (by decide)).trans r34)) (.var ((g1 0 (by decide)).trans r0)) (.lit 1 (by omega)) (by omega) (by omega) o1
+      (fun _ _ _ h => h) B1 ?_
+    · rw [trip_from (by omega), ← Nat.succ_mul] at k2
+      exact k2
+    · intro m u hm U hu A h14
+      rw [Nat.mul_one] at hm h14
+      have h14 : rg u 14 = n - n % 16 + m := h14
+      have g : ∀ x, x ≠ 14 → rg u x = rg s x := fun x hx =>
+        (congrArg BitVec.toNat (A.vars _ (fun e => hx (Prod.mk.inj e).2) (boxRest_keeps src x))).trans (g1 x hx)
+      have b3 := (A.bufs 3 (by simp [boxRest, block, Stmt.writes])).trans x3
+      obtain ⟨a, b⟩ := boxRest_ok (inp := inp) (s := u) (v := v) (j := n - n % 16 + m) hn hi hm ((A.size 0).trans x0)
+        (hs u _ g h14 hm) (by rw [b3]; omega) (by rw [b3]; exact hv _ hm)
+        (by simp only [Regs, List.map, g 0 (by decide), g 17 (by decide), r0, r17, h14]) U
+      exact ⟨a.trans hu, b⟩
+  · intro m u hm ⟨U, _⟩ hu A h14
+    rw [Nat.zero_add] at hm h14
+    have h14 : rg u 14 = m * 16 := h14
+    have g : ∀ x, x ≠ 14 → rg u x = rg s x := fun x hx =>
+      congrArg BitVec.toNat (A.vars _ (fun e => hx (Prod.mk.inj e).2) (boxVec_keeps src x))
+    have b3 := A.bufs 3 (by simp [boxVec, block, Stmt.writes])
+    obtain ⟨a, b⟩ := boxVec_ok (inp := inp) (s := u) (v := v) (j := m * 16) hn hi (by omega) ((A.size 0).trans z0)
+      (hs u _ g h14 (by omega)) (by rw [b3]; omega) (fun l hl => by rw [b3, Nat.add_assoc, hv _ (by omega), Nat.add_assoc])
+      (by simp only [Regs, List.map, g 0 (by decide), g 17 (by decide), r0, r17, h14]) U
+    refine ⟨a.trans hu, ?_, fun x hx => (congrArg BitVec.toNat (exec_vars inp _ (boxVec_keeps src x) u)).trans (g x hx)⟩
+    show Boxed v (i * n + (m + 1) * 16) _
+    rw [Nat.succ_mul, ← Nat.add_assoc]
+    exact b
+
 theorem boxK_ok {inp : Nat → ByteArray} {s : St} {n np mp ld C P M : Nat} {v : Nat → W32} (D : Dim n np mp ld C P M)
     (Z : Room np mp ld C s) (z0 : (s.bufs.get 0).size = n * n * 8) (R : Regs s [0, 10] [n, np]) (ok : s.ok = true)
     (hv : ∀ i j, i < n → j < n → rd .i32 (s.bufs.get 3) (i * np + j) = v (i * n + j)) :
@@ -183,8 +242,7 @@ theorem boxK_ok {inp : Nat → ByteArray} {s : St} {n np mp ld C P M : Nat} {v :
   simp only [Regs, List.map, List.cons.injEq, and_true] at R0
   obtain ⟨r0, r10⟩ := R0
   have key := for_rule (inp := inp) (x := 17) (lo := c 0) (hi := q 0) (step := c 1) (s := s)
-    (body := block [.set .i64 34 (q 0 - .bin .urem (q 0) (c 16)),
-      for' 14 (c 0) (q 34) 16 boxVec, for' 14 (q 34) (q 0) 1 boxRest])
+    (body := block (.set .i64 34 (q 0 - .bin .urem (q 0) (c 16)) :: boxRow ((q 17 * q 10 + q 14) * c 4)))
     (fun m t => Boxed v (m * n) t)
     (.lit 0 (by omega)) (.var r0) (.lit 1 (by omega)) (by omega) (by omega) ok (fun _ _ _ h => h)
     (fun x hx => by omega) ?_
@@ -193,69 +251,22 @@ theorem boxK_ok {inp : Nat → ByteArray} {s : St} {n np mp ld C P M : Nat} {v :
     rw [Nat.zero_add, Nat.mul_one] at hi h17
     have h17 : rg t 17 = i := h17
     have R1 := R.around A (by decide)
-    have R2 : Regs t [17, 0, 10] [i, n, np] := by
-      simp only [Regs, List.map, List.cons.injEq, and_true] at R1 ⊢; exact ⟨h17, R1⟩
     simp only [Regs, List.map, List.cons.injEq, and_true] at R1
     obtain ⟨r0, r10⟩ := R1
-    have R3 := R2.set (inp := inp) (i := 34) (e := q 0 - .bin .urem (q 0) (c 16)) (x := n - n % 16) (by ev [r0]) (by decide)
-    have T1 : Boxed v (i * n) ((Stmt.set .i64 34 (q 0 - .bin .urem (q 0) (c 16))).exec inp t) := T
-    have y0 : (((Stmt.set .i64 34 (q 0 - .bin .urem (q 0) (c 16))).exec inp t).bufs.get 0).size = n * n * 8 :=
-      (A.size 0).trans z0
-    have y3 : ((Stmt.set .i64 34 (q 0 - .bin .urem (q 0) (c 16))).exec inp t).bufs.get 3 = s.bufs.get 3 :=
-      A.bufs 3 (by decide)
-    have ok1 : ((Stmt.set .i64 34 (q 0 - .bin .urem (q 0) (c 16))).exec inp t).ok = true := ht
-    rw [exec_block_cons, exec_block_cons, exec_block_cons]
-    generalize (Stmt.set .i64 34 (q 0 - .bin .urem (q 0) (c 16))).exec inp t = t1 at R3 T1 y0 y3 ok1 ⊢
+    obtain ⟨e1, e2⟩ := set_ok (inp := inp) (s := t) (i := 34) (e := q 0 - .bin .urem (q 0) (c 16)) (x := n - n % 16) (by ev [r0])
+    rw [exec_block_cons]
+    have b1 : i * np ≤ 2 ^ 20 * (2 ^ 20 + 48) := Nat.mul_le_mul (by omega) (by omega)
     have w3 := word_le (sz := np) (show i < mp by omega)
     have z3 := Z.z3
-    have R0 := R3
-    simp only [Regs, List.map, List.cons.injEq, and_true] at R0
-    obtain ⟨r34, r17, r0, r10⟩ := R0
-    have k1 := for_rule (inp := inp) (x := 14) (lo := c 0) (hi := q 34) (step := c 16) (s := t1) (body := block boxVec)
-      (fun m t => Boxed v (i * n + m * 16) t)
-      (.lit 0 (by omega)) (.var r34) (.lit 16 (by omega)) (by omega) (by omega) ok1 (fun _ _ _ h => h)
-      (by rw [Nat.zero_mul]; exact T1) ?_
-    · have h16 : trip 0 (n - n % 16) 16 * 16 = n - n % 16 := by
-        have : n - n % 16 = n / 16 * 16 := by omega
-        rw [this, trip_mul (by omega)]
-      rw [h16] at k1
-      have R4 : Regs ((for' 14 (c 0) (q 34) 16 boxVec).exec inp t1) _ _ := R3.exec (by decide)
-      have x0 : (((for' 14 (c 0) (q 34) 16 boxVec).exec inp t1).bufs.get 0).size = n * n * 8 := (exec_size _ _ _ _).trans y0
-      have x3 : ((for' 14 (c 0) (q 34) 16 boxVec).exec inp t1).bufs.get 3 = s.bufs.get 3 :=
-        (exec_bufs inp _ (by decide) t1).trans y3
-      change ((for' 14 (c 0) (q 34) 16 boxVec).exec inp t1).ok = true ∧ Boxed _ _ ((for' 14 (c 0) (q 34) 16 boxVec).exec inp t1) at k1
-      generalize (for' 14 (c 0) (q 34) 16 boxVec).exec inp t1 = t2 at k1 R4 x0 x3 ⊢
-      have R0 := R4
-      simp only [Regs, List.map, List.cons.injEq, and_true] at R0
-      obtain ⟨r34, r17, r0, r10⟩ := R0
-      have k2 := for_rule (inp := inp) (x := 14) (lo := q 34) (hi := q 0) (step := c 1) (s := t2) (body := block boxRest)
-        (fun m t => Boxed v (i * n + (n - n % 16 + m)) t)
-        (.var r34) (.var r0) (.lit 1 (by omega)) (by omega) (by omega) k1.1 (fun _ _ _ h => h) k1.2 ?_
-      · rw [trip_from (by omega), ← Nat.succ_mul] at k2
-        exact k2
-      · intro m u hm U hu A2 h14
-        rw [Nat.mul_one] at hm h14
-        have h14 : rg u 14 = n - n % 16 + m := h14
-        have R5 := R4.around A2 (by decide)
-        simp only [Regs, List.map, List.cons.injEq, and_true] at R5
-        obtain ⟨r34, r17, r0, r10⟩ := R5
-        have b3 := (A2.bufs 3 (by decide)).trans x3
-        obtain ⟨a, b⟩ := boxRest_ok (inp := inp) (s := u) (v := v) (j := n - n % 16 + m) hn npn hi hm ((A2.size 0).trans x0)
-          (by rw [b3]; omega) (by rw [b3]; exact hv _ _ hi hm) (by simp only [Regs, List.map, r0, r10, r17, h14]) U
-        exact ⟨a.trans hu, b⟩
-    · intro m u hm U hu A2 h14
-      rw [Nat.zero_add] at hm h14
-      have h14 : rg u 14 = m * 16 := h14
-      have R5 := R3.around A2 (by decide)
-      simp only [Regs, List.map, List.cons.injEq, and_true] at R5
-      obtain ⟨r34, r17, r0, r10⟩ := R5
-      have b3 := (A2.bufs 3 (by decide)).trans y3
-      obtain ⟨a, b⟩ := boxVec_ok (inp := inp) (s := u) (v := v) (j := m * 16) hn npn hi (by omega) ((A2.size 0).trans y0)
-        (by rw [b3]; omega) (fun l hl => by rw [b3, Nat.add_assoc, hv _ _ hi (by omega), Nat.add_assoc])
-        (by simp only [Regs, List.map, r0, r10, r17, h14]) U
-      refine ⟨a.trans hu, ?_⟩
-      show Boxed v (i * n + (m + 1) * 16) _
-      rw [Nat.succ_mul, ← Nat.add_assoc]
-      exact b
+    have b3 := A.bufs 3 (by decide)
+    refine boxRow_ok (p := i * np) hn hi ((A.size 0).trans z0) (fun u j g h14 hj => ?_) ?_ ?_ ?_ ht T
+    · have r10 := (g 10 (by decide)).trans ((e2 10 (by decide)).trans r10)
+      have r17 := (g 17 (by decide)).trans ((e2 17 (by decide)).trans h17)
+      ev [r10, h14, r17]
+    · show _ ≤ (t.bufs.get 3).size
+      rw [b3]; omega
+    · show ∀ j, j < n → rd .i32 (t.bufs.get 3) _ = _
+      rw [b3]; exact fun j hj => hv i j hi hj
+    · simp only [Regs, List.map, e1, e2 17 (by decide), e2 0 (by decide), h17, r0]
 
 end LeanNative.Loop.E3

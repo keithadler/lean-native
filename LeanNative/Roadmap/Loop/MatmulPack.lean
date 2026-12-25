@@ -136,7 +136,7 @@ theorem idx_lt {p k P ld : Nat} (h : p < P) (h' : k < ld) : p * ld + k < P * ld 
 
 /-- The full row `k` of panel `p`. -/
 theorem packbRow_ok {inp : Nat → ByteArray} {s : St} {n ld k0 k p P : Nat} {f : Nat → W32}
-    (I : In inp 2 (n * n) f) (hn : n < 2 ^ 20) (hld : ld ≤ 256) (hk : k < ld) (hkn : k0 + k < n)
+    (I : In inp 2 (n * n) f) (hn : n < 2 ^ 20) (hld : ld ≤ 1024) (hk : k < ld) (hkn : k0 + k < n)
     (hp : p * 48 + 48 ≤ n) (hP : p < P) (hz : (s.bufs.get 1).size = P * 48 * ld * 4)
     (R : Regs s [0, 12, 14, 15, 22] [n, k0, p * 48, k, ld]) :
     ((block packbRow).exec inp s).ok = s.ok ∧ ∀ r, rd .i32 (((block packbRow).exec inp s).bufs.get 1) r =
@@ -189,7 +189,7 @@ theorem packbRow_ok {inp : Nat → ByteArray} {s : St} {n ld k0 k p P : Nat} {f 
 structure PanelRow (inp : Nat → ByteArray) (f : Nat → W32) (n ld k0 k p P : Nat) (s : St) : Prop where
   I : In inp 2 (n * n) f
   hn : n < 2 ^ 20
-  hld : ld ≤ 256
+  hld : ld ≤ 1024
   hk : k < ld
   hkn : k0 + k < n
   hP : p < P
@@ -266,7 +266,7 @@ def Packed (f : Nat → W32) (n ld k0 kn : Nat) (p : Nat) (t : St) : Prop :=
 /-- One panel, for either kind of row. -/
 theorem panel_ok {inp : Nat → ByteArray} {s : St} {n ld k0 kn p P : Nat} {f : Nat → W32} {body : List Stmt}
     (ha : ∀ i ∈ [0, 12, 14, 22], i ≠ 15 ∧ (Ty.i64, i) ∉ (block body).assigned)
-    (I : In inp 2 (n * n) f) (hn : n < 2 ^ 20) (hld : ld ≤ 256) (hk : kn ≤ ld) (hkn : k0 + kn ≤ n)
+    (I : In inp 2 (n * n) f) (hn : n < 2 ^ 20) (hld : ld ≤ 1024) (hk : kn ≤ ld) (hkn : k0 + kn ≤ n)
     (hP : p < P) (hz : (s.bufs.get 1).size = P * 48 * ld * 4)
     (R : Regs s [0, 12, 13, 14, 22] [n, k0, kn, p * 48, ld]) (ok : s.ok = true)
     (hb : ∀ k t, t.ok = true → PanelRow inp f n ld k0 k p P t →
@@ -309,7 +309,7 @@ theorem panel_ok {inp : Nat → ByteArray} {s : St} {n ld k0 kn p P : Nat} {f : 
         exact T2 k c (by omega) hc hn
 
 theorem packb_ok {inp : Nat → ByteArray} {s : St} {n ld k0 kn P : Nat} {f : Nat → W32}
-    (I : In inp 2 (n * n) f) (hn : n < 2 ^ 20) (hld : ld ≤ 256) (hk : kn ≤ ld) (hkn : k0 + kn ≤ n)
+    (I : In inp 2 (n * n) f) (hn : n < 2 ^ 20) (hld : ld ≤ 1024) (hk : kn ≤ ld) (hkn : k0 + kn ≤ n)
     (hP : P * 48 < n + 48) (hz : (s.bufs.get 1).size = P * 48 * ld * 4)
     (R : Regs s [0, 10, 12, 13, 22] [n, P * 48, k0, kn, ld]) (ok : s.ok = true) :
     (packb.exec inp s).ok = true ∧ Packed f n ld k0 kn P (packb.exec inp s) := by
@@ -349,7 +349,7 @@ def PackedA (f : Nat → W32) (n ld k0 kn i0 m : Nat) (t : St) : Prop :=
 
 /-- The two inner loops: row `i0 + r`. -/
 theorem packaRow_ok {inp : Nat → ByteArray} {s : St} {n ld k0 kn i0 r C : Nat} {f : Nat → W32}
-    (I : In inp 1 (n * n) f) (hn : n < 2 ^ 20) (hld : ld ≤ 256) (hk : kn ≤ ld) (hkn : k0 + kn ≤ n)
+    (I : In inp 1 (n * n) f) (hn : n < 2 ^ 20) (hld : ld ≤ 1024) (hk : kn ≤ ld) (hkn : k0 + kn ≤ n)
     (hr : r < C) (hC : C ≤ 96) (hi : i0 + r < n) (hz : (s.bufs.get 2).size = C * ld * 4)
     (R : Regs s [0, 12, 13, 17, 21, 23] [n, k0, kn, i0 + r, r * ld * 4, kn - kn % 16]) (ok : s.ok = true) :
     ((block [for' 15 (c 0) (q 23) 16 packaVec, for' 15 (q 23) (q 13) 1 packaRest]).exec inp s).ok = true ∧
@@ -357,7 +357,7 @@ theorem packaRow_ok {inp : Nat → ByteArray} {s : St} {n ld k0 kn i0 r C : Nat}
         (rd .i32 (((block [for' 15 (c 0) (q 23) 16 packaVec, for' 15 (q 23) (q 13) 1 packaRest]).exec inp s).bufs.get 2)) := by
   have hb := word_le (sz := ld) hr
   have hin := word_le (sz := n) hi
-  have hrl : r * ld ≤ 96 * 256 := Nat.mul_le_mul (by omega) hld
+  have hrl : r * ld ≤ 96 * 1024 := Nat.mul_le_mul (by omega) hld
   have R0 := R
   simp only [Regs, List.map, List.cons.injEq, and_true] at R0
   obtain ⟨r0, r12, r13, r17, r21, r23⟩ := R0
@@ -419,7 +419,7 @@ theorem packaRow_ok {inp : Nat → ByteArray} {s : St} {n ld k0 kn i0 r C : Nat}
     exact congrArg f (by omega)
 
 theorem packa_ok {inp : Nat → ByteArray} {s : St} {n ld k0 kn i0 i1 C : Nat} {f : Nat → W32}
-    (I : In inp 1 (n * n) f) (hn : n < 2 ^ 20) (hld : ld ≤ 256) (hk : kn ≤ ld) (hkn : k0 + kn ≤ n)
+    (I : In inp 1 (n * n) f) (hn : n < 2 ^ 20) (hld : ld ≤ 1024) (hk : kn ≤ ld) (hkn : k0 + kn ≤ n)
     (hr : i1 ≤ i0 + C) (hC : C ≤ 96) (hi : i1 ≤ n) (h01 : i0 ≤ i1) (hz : (s.bufs.get 2).size = C * ld * 4)
     (R : Regs s [0, 12, 13, 16, 20, 22] [n, k0, kn, i0, i1, ld]) (ok : s.ok = true) :
     (packa.exec inp s).ok = true ∧ PackedA f n ld k0 kn i0 (i1 - i0) (packa.exec inp s) := by
@@ -441,7 +441,7 @@ theorem packa_ok {inp : Nat → ByteArray} {s : St} {n ld k0 kn i0 i1 C : Nat} {
     have R1 := R.around A (by decide)
     simp only [Regs, List.map, List.cons.injEq, and_true] at R1
     obtain ⟨r0, r12, r13, r16, r20, r22⟩ := R1
-    have hml : m * ld ≤ 96 * 256 := Nat.mul_le_mul (by omega) hld
+    have hml : m * ld ≤ 96 * 1024 := Nat.mul_le_mul (by omega) hld
     have e1 : EvN t.vars ((q 17 - q 16) * q 22 * c 4) (m * ld * 4) := by
       have : i0 + m - i0 = m := by omega
       ev [h17, r16, r22, this]
