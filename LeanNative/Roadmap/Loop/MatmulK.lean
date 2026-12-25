@@ -4,9 +4,12 @@ import LeanNative.Roadmap.Loop.KNotation
 # Matrix product of `Array UInt32`, as a `K`
 
 `matmulK n a b`: the product of two row-major `n × n` matrices, by the usual blocked algorithm: `b` is
-packed into panels of 48 columns (private buffer 1), a block of at most 96 × 256 words of `a` is copied
-(buffer 2), and a tile of 6 × 48 sums is held in 18 vectors. Buffer 3 is the result in 4-byte words, with
-rows and columns rounded up to whole tiles; at the end it is written as slots into the caller's buffer.
+packed into panels of 48 columns (private buffer 1), a block of `a` is copied (buffer 2), and a tile of
+6 × 48 sums is held in 18 vectors. There are two versions:
+* `manyK`: the blocks of `a` have at most 96 × 256 words. Buffer 3 is the result in 4-byte words, with rows
+  and columns rounded up to whole tiles; at the end it is written as slots into the caller's buffer.
+* `fewK`, for `n ≤ few`: a block is 6 whole rows of `a`, so the sums of a tile are complete at once. Buffer 3
+  has only these 6 rows of the result, and they are written as slots before the next 6 are computed.
 
 Variables: 0 `n`, 10 columns and 11 rows after rounding, 12 first `k` of the block, 13 its length,
 14 `j`, 15 `k`, 16 first row of the block, 17 `i`, 18 column, 20 last row, 22 stride of the packed data.
@@ -75,7 +78,8 @@ def tileStore : List Stmt := (List.range 6).flatMap fun i => (List.range 3).flat
 def tileSet : List Stmt :=
   [.set .i64 30 ((q 17 * q 10 + q 14) * c 4), .set .i64 31 (q 10 * c 4),
    .set .i64 32 ((q 17 - q 16) * q 22 * c 4), .set .i64 35 (q 22 * c 4), .set .i64 33 (q 14 * q 22 * c 4)]
-def tile : List Stmt := tileSet ++ (tileLoad ++ (for' 15 (c 0) (q 13) 1 tileStep :: tileStore))
+def tileSum : List Stmt := for' 15 (c 0) (q 13) 1 tileStep :: tileStore
+def tile : List Stmt := tileSet ++ (tileLoad ++ tileSum)
 
 /-! ## The whole -/
 
@@ -84,23 +88,46 @@ def mulK : Stmt := for' 12 (c 0) (q 0) 256
    for' 16 (c 0) (q 0) 96 [.set .i64 20 (minQ (q 16 + c 96) (q 0)), packa,
      for' 14 (c 0) (q 10) 48 [for' 17 (q 16) (q 20) 6 tile]]]
 
-def boxVec : List Stmt := [.vload 16 .i32 58 (.priv 3) ((q 17 * q 10 + q 14) * c 4),
+/-- Row `i` of the result as slots, from the words at byte `src` (which depends on the column) of buffer 3. -/
+def boxVec (src : Q) : List Stmt := [.vload 16 .i32 58 (.priv 3) src,
   .vstore 16 .i32 0 ((q 17 * q 0 + q 14) * c 8) (box8 58 0),
   .vstore 16 .i32 0 ((q 17 * q 0 + q 14) * c 8 + c 64) (box8 58 8)]
-def boxRest : List Stmt := [.load .i32 41 (.priv 3) ((q 17 * q 10 + q 14) * c 4),
+def boxRest (src : Q) : List Stmt := [.load .i32 41 (.priv 3) src,
   .store .i64 0 ((q 17 * q 0 + q 14) * c 8) (.conv false .i64 (.var (w := .i32) 41) * c 2 + c 1)]
+def boxRow (src : Q) : List Stmt := [for' 14 (c 0) (q 34) 16 (boxVec src), for' 14 (q 34) (q 0) 1 (boxRest src)]
 def boxK : Stmt := for' 17 (c 0) (q 0) 1
-  [.set .i64 34 (q 0 - .bin .urem (q 0) (c 16)),
-   for' 14 (c 0) (q 34) 16 boxVec, for' 14 (q 34) (q 0) 1 boxRest]
+  (.set .i64 34 (q 0 - .bin .urem (q 0) (c 16)) :: boxRow ((q 17 * q 10 + q 14) * c 4))
+
+/-! ## Six rows at a time -/
+
+/-- Up to this `n` it pays to pack `b` whole. A measured limit; the proof uses `few ≤ 1024`. -/
+def few : Nat := 1024
+def stripSet : List Stmt :=
+  [.set .i64 30 (q 14 * c 4), .set .i64 31 (q 10 * c 4), .set .i64 32 (c 0), .set .i64 35 (q 22 * c 4),
+   .set .i64 33 (q 14 * q 22 * c 4)]
+def tileZero : List Stmt := (List.range 6).flatMap fun i => (List.range 3).flatMap fun h =>
+  [.vset 16 .i32 (acc i h) (wc 0)]
+def stripTile : List Stmt := stripSet ++ (tileZero ++ tileSum)
+def stripBox : Stmt := for' 17 (q 16) (q 20) 1 (boxRow (((q 17 - q 16) * q 10 + q 14) * c 4))
+def strips : Stmt := for' 16 (c 0) (q 0) 6
+  [.set .i64 20 (minQ (q 16 + c 6) (q 0)), packa, for' 14 (c 0) (q 10) 48 stripTile, stripBox]
+def fewK : Stmt := block [
+  .set .i64 10 (.bin .udiv (q 0 + c 47) (c 48) * c 48), .set .i64 12 (c 0), .set .i64 13 (q 0), .set .i64 22 (q 0),
+  .set .i64 34 (q 0 - .bin .urem (q 0) (c 16)),
+  .alloc 1 (q 10 * q 0 * c 4) <| .alloc 2 (q 0 * c 24) <| .alloc 3 (q 10 * c 24) <| block [packb, strips]]
+
+/-! ## Both versions -/
+
+def manyK : Stmt := block [
+  .set .i64 10 (.bin .udiv (q 0 + c 47) (c 48) * c 48), .set .i64 11 (.bin .udiv (q 0 + c 5) (c 6) * c 6),
+  .set .i64 22 (minQ (c 256) (q 10)),
+  .alloc 1 (q 10 * q 22 * c 4) <| .alloc 2 (minQ (q 11) (c 96) * q 22 * c 4) <|
+    .alloc 3 (q 11 * q 10 * c 4) <| block [mulK, boxK]]
 
 def matmulK : K where
   name := "lean_native_matmul"
   params := [.word .i64, .bytes, .bytes]
   out := .into (q 0 * q 0 * c 8)
-  body := block [
-    .set .i64 10 (.bin .udiv (q 0 + c 47) (c 48) * c 48), .set .i64 11 (.bin .udiv (q 0 + c 5) (c 6) * c 6),
-    .set .i64 22 (minQ (c 256) (q 10)),
-    .alloc 1 (q 10 * q 22 * c 4) <| .alloc 2 (minQ (q 11) (c 96) * q 22 * c 4) <|
-      .alloc 3 (q 11 * q 10 * c 4) <| block [mulK, boxK]]
+  body := .ite (.cmp .ule (q 0) (c few)) fewK manyK
 
 end LeanNative.Loop.E3
