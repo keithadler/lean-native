@@ -1,5 +1,5 @@
 import LeanNative.Roadmap.Loop.Reason
-import LeanNative.Roadmap.Loop.KNotation
+import LeanNative.Roadmap.Loop.WrapDesc
 
 /-!
 # Reasoning about kernels with 16 lanes of 32 bits

@@ -67,9 +67,8 @@ theorem walsh_safe (name old : String) (o : Bool) {a : Array UInt32} (h : (slots
     (walshDesc name old o).Safe plain [.bytes (slots a)] (4 * a.size + 32) := by
   intro hh
   obtain ⟨small, power⟩ := (walsh_hit name old o h).mp hh
-  obtain ⟨ok, _, used⟩ := Walsh.callerK_correct (elt := .var 0) (bias := .lit 0) (e := id) (c := 0)
-    (fun _ => rfl) (fun _ => rfl) a power small
-  refine ⟨ok, Nat.le_of_eq used, ?_⟩
+  obtain ⟨ok, _, used⟩ := WalshO.orderK_correct a power small
+  refine ⟨ok, used, ?_⟩
   show ((walshDesc name old o).size _).toNat < 2 ^ 63 ∧ ((walshDesc name old o).size _).toNat % 8 = 0
   have hs := size_slots a
   rw [walsh_size, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
@@ -115,8 +114,7 @@ theorem walsh_placed {A : Allocator} (R : Runtime A) {name old : String} {owned 
     obtain ⟨v, m', g, h3⟩ := h1 (hit.mpr hc)
     obtain ⟨q, b, e, rfl, g⟩ : ∃ q b, plain.denote [.bytes (slots a)] = .buf b ∧ v = .ptr q ∧
       New st.mem m' q 8 246 0 (b.size / 8) b := g
-    have hd := (Walsh.callerK_correct (elt := .var 0) (bias := .lit 0) (e := id) (c := 0)
-      (fun _ => rfl) (fun _ => rfl) a hc.2 hc.1).2.1
+    have hd := (WalshO.orderK_correct a hc.2 hc.1).2.1
     obtain rfl : slots out = b := Res.buf.inj (hd.symm.trans e)
     rw [size_slots, Nat.mul_div_cancel _ (by decide)] at g
     rw [hown] at h3

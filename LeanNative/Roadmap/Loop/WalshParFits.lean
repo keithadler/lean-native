@@ -100,78 +100,6 @@ theorem passA_round {inp : Nat → ByteArray} {s : St} {ρ N k : Nat} {f : Nat �
 
 /-! ## The lanes, and the slots -/
 
-/-- Lanes as the machine has them. -/
-def bv (X : Nat → UInt32) (l : Nat) : W32 := (X l).toBitVec
-
-theorem laneStep_ok {inp : Nat → ByteArray} {s : St} {X : Nat → UInt32} (d : Nat)
-    (h1 : ∀ i, i < 16 → maskAt ((List.range 16).map (· ^^^ d)) 16 i = i ^^^ d ∧ i ^^^ d < 16)
-    (h2 : ∀ i, i < 16 → maskAt ((List.range 16).map fun i => if i &&& d = 0 then i else 16 + i) 16 i = if i &&& d = 0 then i else 16 + i)
-    (h : (w 0).eval s.vars = L16 (bv X)) :
-    Same s ((block (laneStep d)).exec inp s) ∧
-      (w 0).eval ((block (laneStep d)).exec inp s).vars = L16 (bv (laneF d X)) := by
-  let Y : Nat → W32 := fun l => bv X (l ^^^ d)
-  have a : (VExp.shuffle (n := 16) ((List.range 16).map (· ^^^ d)) (w 0) (w 0)).eval s.vars = L16 Y :=
-    (eval_shuffle h h).trans (L16_congr fun l hl => by rw [(h1 l hl).1]; exact ite_eq_left (h1 l hl).2)
-  let s1 := s.setVar (.vec 16 .i32, 1) (L16 Y)
-  have x0 : (w 0).eval s1.vars = L16 (bv X) := (vget s _ (by decide)).trans h
-  have x1 : (w 1).eval s1.vars = L16 Y := setVar_same _ _ _
-  have b : (VExp.shuffle (n := 16) ((List.range 16).map fun i => if i &&& d = 0 then i else 16 + i) (addv 0 1) (subv 1 0)).eval s1.vars =
-      L16 (bv (laneF d X)) :=
-    (eval_shuffle (add_ev x0 x1) (sub_ev x1 x0)).trans (L16_congr fun l hl => by
-      rw [h2 l hl]
-      by_cases e : l &&& d = 0
-      · rw [ite_eq_left e, ite_eq_left hl]; exact (congrArg UInt32.toBitVec (show laneF d X l = _ from ite_eq_left e)).symm
-      · rw [ite_eq_right e, ite_eq_right (by omega), Nat.add_sub_cancel_left]; exact (congrArg UInt32.toBitVec (show laneF d X l = _ from ite_eq_right e)).symm)
-  rw [laneStep, exec_block_cons, vset_ev a, exec_block_cons, show (Stmt.vset 16 .i32 0 _).exec inp s1 = _ from vset_ev b]
-  exact ⟨(Same.vec _ _ _).trans (Same.vec _ _ _), setVar_same _ _ _⟩
-
-theorem laneSteps_ok {inp : Nat → ByteArray} {s : St} {X : Nat → UInt32}
-    (h : (w 0).eval s.vars = L16 (bv X)) :
-    Same s ((block ([1, 2, 4, 8].flatMap laneStep)).exec inp s) ∧
-      (w 0).eval ((block ([1, 2, 4, 8].flatMap laneStep)).exec inp s).vars = L16 (bv fun l => row 16 l X) := by
-  obtain ⟨a1, a2⟩ := laneStep_ok (inp := inp) 1 (by decide) (by decide) h
-  obtain ⟨b1, b2⟩ := laneStep_ok (inp := inp) 2 (by decide) (by decide) a2
-  obtain ⟨c1, c2⟩ := laneStep_ok (inp := inp) 4 (by decide) (by decide) b2
-  obtain ⟨d1, d2⟩ := laneStep_ok (inp := inp) 8 (by decide) (by decide) c2
-  have e : (block ([1, 2, 4, 8].flatMap laneStep)).exec inp s = (block (laneStep 8)).exec inp ((block (laneStep 4)).exec inp
-    ((block (laneStep 2)).exec inp ((block (laneStep 1)).exec inp s))) := rfl
-  rw [e]
-  exact ⟨((a1.trans b1).trans c1).trans d1, d2.trans (L16_congr fun l hl => congrArg _ (lanes_ok X hl))⟩
-
-theorem ite_iff {α : Type} {p q : Prop} [Decidable p] [Decidable q] {x y : α} (h : p ↔ q) :
-    (if p then x else y) = if q then x else y := by
-  by_cases e : p
-  · rw [ite_eq_left e, ite_eq_left (h.1 e)]
-  · rw [ite_eq_right e, ite_eq_right fun e' => e (h.2 e')]
-
-theorem ite_three {α : Type} {p p' q r : Prop} [Decidable p] [Decidable p'] [Decidable q] [Decidable r] {x x' z y : α}
-    (h1 : p → x = z) (h2 : p' → x' = z) (h : p ∨ p' ∨ q ↔ r) :
-    (if p then x else if p' then x' else if q then z else y) = if r then z else y := by
-  by_cases e : p
-  · rw [ite_eq_left e, ite_eq_left (h.1 (.inl e)), h1 e]
-  · rw [ite_eq_right e]
-    by_cases e' : p'
-    · rw [ite_eq_left e', ite_eq_left (h.1 (.inr (.inl e'))), h2 e']
-    · rw [ite_eq_right e']
-      exact ite_iff ⟨fun a => h.1 (.inr (.inr a)), fun a => (h.2 a).resolve_left e |>.resolve_left e'⟩
-
-theorem two_stores {inp : Nat → ByteArray} {u : St} {o : Nat} {e1 e2 : Q} {v : Nat → W32} (h1 : EvN u.vars e1 (o * 4))
-    (h2 : EvN u.vars e2 ((o + 16) * 4)) (hw : (w 0).eval u.vars = L16 v) (z : (o + 32) * 4 ≤ (u.bufs.get 0).size) :
-    ((block [.vstore 16 .i32 0 e1 (box8 0 0), .vstore 16 .i32 0 e2 (box8 0 8)]).exec inp u).ok = u.ok ∧
-      ∀ y, rd .i32 (((block [.vstore 16 .i32 0 e1 (box8 0 0), .vstore 16 .i32 0 e2 (box8 0 8)]).exec inp u).bufs.get 0) y =
-        if o + 16 ≤ y ∧ y < o + 16 + 16 then half v (2 * 8 + (y - (o + 16))) else
-        if o ≤ y ∧ y < o + 16 then half v (2 * 0 + (y - o)) else rd .i32 (u.bufs.get 0) y := by
-  have z1 : (o + 16) * 4 ≤ (u.bufs.get 0).size := by omega
-  rw [exec_block_cons, exec_vstore (inp := inp) h1 (box8_ok (Or.inl rfl) hw) z1]
-  generalize hu : putV u 0 o (fun l => half v (2 * 0 + l)) = u'
-  have k1 : u'.vars = u.vars := by rw [← hu]; rfl
-  have k2 : u'.ok = u.ok := by rw [← hu]; rfl
-  have z2 : (o + 16 + 16) * 4 ≤ (u'.bufs.get 0).size := by rw [← hu, size_putV z1]; omega
-  rw [exec_block_cons, exec_vstore (inp := inp) (k1 ▸ h2) (box8_ok (Or.inr rfl) (k1 ▸ hw)) z2]
-  refine ⟨k2, fun y => ?_⟩
-  refine (rd_putV z2 y).trans ?_
-  rw [← hu, rd_putV z1]
-
 /-- After `i` rounds: the last `32 * i` words are done, the others are as before. -/
 def Fin1 (b : Nat) (F : Nat → W32) (s : St) (i : Nat) (t : St) : Prop :=
   ∀ y, rd .i32 (t.bufs.get 0) y = if b + 131072 ≤ y + 32 * i ∧ y < b + 131072 then F y else rd .i32 (s.bufs.get 0) y
@@ -323,8 +251,7 @@ theorem passB_round {inp : Nat → ByteArray} {s : St} {ρ N k : Nat} {f : Nat �
 /-- **The obligation of the stage**, for every number of chunks. -/
 theorem walsh_fits (W : Nat) {a : Array UInt32} {p : Nat} (hp : a.size = 2 ^ p) (hN : a.size < 2 ^ 32) :
     walshS.Fits W [.bytes (slots a)] := by
-  obtain ⟨h1, h2, _⟩ := Walsh.callerK_correct (elt := .var 0) (bias := .lit 0) (e := id) (c := 0)
-    (fun _ => rfl) (fun _ => rfl) a ⟨p, hp⟩ hN
+  obtain ⟨h1, h2, _⟩ := WalshO.orderK_correct a ⟨p, hp⟩ hN
   refine ⟨h1, fun ht => ?_⟩
   have e0 : (BitVec.ofNat 64 (slots a).size).toNat = a.size * 8 := by rw [size_slots]; exact ofNat_toNat (by omega)
   have ⟨lo, hi⟩ : 2 ^ 16 ≤ a.size ∧ a.size ≤ 2 ^ 24 := by
