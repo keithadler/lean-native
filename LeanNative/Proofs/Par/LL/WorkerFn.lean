@@ -10,7 +10,7 @@ namespace ThreadRules.LL
 
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst LeanNative.Backend.LLVMLower
 open LeanNative.Proofs.Lowering.LowerSim LeanNative.Proofs.Lowering
-open LeanNative.Replace (K Exp lower)
+open LeanNative.Replace (K Exp Ty lower)
 
 /-- One underscore only. -/
 theorem varReg_us (v u : Nat) : (varReg v u).toList.count '_' = 1 := by
@@ -28,9 +28,6 @@ theorem p_inj {v u v' u' : Nat} (h : varReg v u ++ "_p" = varReg v' u' ++ "_p") 
   have := congrArg String.toList h
   simp only [String.toList_append] at this
   exact String.toList_injective (List.append_cancel_right this)
-
-theorem lookup_extern (st : LowerState) (s : String) (x : VarId) : (st.needExtern s).lookupVar? x = st.lookupVar? x := by
-  unfold LowerState.needExtern; split <;> rfl
 
 theorem Fresh.extern {st : LowerState} (h : Fresh st) (s : String) : Fresh (st.needExtern s) := by
   unfold LowerState.needExtern
@@ -88,7 +85,7 @@ theorem loadArg_id {is : List LLVMInstr} (h : ∀ i ∈ is, isCall i = false) : 
 /-- One load of the worker. -/
 theorem get_steps {M : LLVMModule} {O : Oracle} {st : ExecState} {k : AllocBlock} {r x : RegName} {n : Nat} {v : LLVMVal}
     (hx : evalOperand st (.reg x) = .ptr (BitVec.ofNat 64 k.base)) (hm : Heap st.mem) (hk : k ∈ st.mem.allocs) (h8 : k.base % 8 = 0)
-    (hs : 32 ≤ k.size) (h : n % 8 = 0) (h' : n < 24) (hv : word st.mem (k.base + (8 + n)) = v) :
+    (h : n % 8 = 0) (h' : 16 + n ≤ k.size) (h'' : n < 32) (hv : word st.mem (k.base + (8 + n)) = v) :
     Steps M O st (loadArg (getAt r x n)) (bindReg (bindReg st (r ++ "_p") (.ptr (BitVec.ofNat 64 (k.base + (8 + n))))) r v) := by
   rw [loadArg_get r x h (by omega), ← hv]
   exact Steps.cons (fun rc => step_at rc hx (by omega))
@@ -98,137 +95,153 @@ theorem eval_ne {σ : ExecState} {r r' : RegName} {v : LLVMVal} (h : r' ≠ r) :
     evalOperand (bindReg σ r v) (.reg r') = evalOperand σ (.reg r') := by
   simp only [evalOperand, lookup_bind_ne σ v h]
 
-theorem sumChunk_wf {e : Exp} (h : ownE e = true) : (chunkK (.sum e)).wf = true := by
-  have : (shift e).wf three true true = true := by
-    unfold ownE at h
-    induction e with
-    | acc => rfl
-    | lit => exact h
-    | idx => rfl
-    | param p => match p, h with
-      | 0, _ => rfl
-      | p + 1, h => simp [Exp.wf] at h
-    | size p => match p, h with
-      | 0, h => simp [Exp.wf] at h
-      | p + 1, h => simp [Exp.wf] at h
-    | read p j => match p, h with
-      | 0, h => simp [Exp.wf] at h
-      | p + 1, h => simp [Exp.wf] at h
-    | bin op a b iha ihb => simp only [shift, Exp.wf, Bool.and_eq_true] at h ⊢; exact ⟨iha h.1, ihb h.2⟩
-    | ite c a b t e iha ihb iht ihe =>
-      simp only [shift, Exp.wf, Bool.and_eq_true] at h ⊢; exact ⟨⟨⟨iha h.1.1.1, ihb h.1.1.2⟩, iht h.1.2⟩, ihe h.2⟩
-  simp only [K.wf, chunkK, Exp.wf, Plan.step, Plan.extra, shift, List.append_nil, this]; rfl
+/-! ## Loading the arguments -/
 
-theorem worker_gives {ll : LLVMModule} {f : String} {e : Exp} {sigs exts : Sigs} {g0 g : LLVMFn} {xs : List String} (he : ownE e = true)
+/-- The state of the code generator after loading `c` words into the variables from `i` on. -/
+def gots (st : LowerState) : Nat → Nat → LowerState
+  | _, 0 => st
+  | i, c + 1 => gots (got st i) (i + 1) c
+
+/-- Its code: the object is in the register `x`, the next register has number `t`. -/
+def gets (x : RegName) : Nat → Nat → Nat → List LLVMInstr
+  | _, _, 0 => []
+  | i, t, c + 1 => getAt (varReg i t) x (8 * i) :: gets x (i + 1) (t + 1) c
+
+theorem gots_fresh {st : LowerState} (h : Fresh st) : ∀ c i, Fresh (gots st i c)
+  | 0, _ => h
+  | c + 1, i => gots_fresh (got_fresh h i) c (i + 1)
+
+theorem got_sig {st : LowerState} (h : Sig st) (j : VarId) : Sig (got st j) := by
+  unfold got LowerState.needExtern
+  split <;> exact ⟨h.loc, h.ext⟩
+
+theorem gots_sig {st : LowerState} (h : Sig st) : ∀ c i, Sig (gots st i c)
+  | 0, _ => h
+  | c + 1, i => gots_sig (got_sig h i) c (i + 1)
+
+theorem gots_tmp : ∀ (c i : Nat) (st : LowerState), (gots st i c).nextTmp = st.nextTmp + c
+  | 0, _, _ => rfl
+  | c + 1, i, st => by rw [gots, gots_tmp c, got_tmp]; omega
+
+theorem gots_look : ∀ (c i : Nat) (st : LowerState) (q : Nat), (gots st i c).lookupVar? q =
+    if i ≤ q ∧ q < i + c then some (i64, .reg (varReg q (st.nextTmp + (q - i)))) else st.lookupVar? q
+  | 0, i, st, q => by rw [ite_eq_right (by omega)]; rfl
+  | c + 1, i, st, q => by
+    rw [gots, gots_look c, got_tmp]
+    by_cases h : i + 1 ≤ q ∧ q < i + 1 + c
+    · rw [ite_eq_left h, ite_eq_left (by omega), show st.nextTmp + 1 + (q - (i + 1)) = st.nextTmp + (q - i) by omega]
+    · rw [ite_eq_right h, got_look]
+      split
+      · next e => subst e; rw [ite_eq_left (by omega), Nat.sub_self]; rfl
+      · next e => rw [ite_eq_right (by have : ¬ q = i := e; omega)]
+
+/-- Lowering the loads. -/
+theorem loads_code {a : VarId} {x : RegName} {ty lbl phis} {k : Code} : ∀ (c i : Nat) {F acc} {st : LowerState}, i + c ≤ a → i + c < 2 ^ 27 →
+    st.lookupVar? a = some (.obj, .reg x) →
+    lowerCodeCFG ty F lbl phis acc st (loadWords a c i k) = lowerCodeCFG ty (F - c) lbl phis (acc ++ gets x i st.nextTmp c) (gots st i c) k
+  | 0, i, F, acc, st, _, _, _ => by simp [loadWords, gets, gots]
+  | c + 1, i, F, acc, st, h, hb, l => by
+    rw [loadWords, cfg_letOp (get_op (j := i) (n := 8 * i) l (by omega)), loads_code c (i + 1) (by omega) (by omega)
+      (by rw [got_look, ite_eq_right (Nat.ne_of_gt (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.succ_pos c)) h))]; exact l), got_tmp]
+    rw [gets, gots, List.append_assoc]
+    congr 1
+    omega
+
+/-- Running them. The registers with smaller numbers keep their values. -/
+theorem gets_steps {M : LLVMModule} {O : Oracle} {k : AllocBlock} {a : VarId} {w : Nat → BitVec 64} (h8 : k.base % 8 = 0) :
+    ∀ (c i t : Nat) {st : ExecState}, 0 < t → evalOperand st (.reg (varReg a 0)) = .ptr (BitVec.ofNat 64 k.base) → Heap st.mem → k ∈ st.mem.allocs →
+      16 + 8 * (i + c) ≤ k.size + 8 → i + c ≤ 4 → (∀ q, i ≤ q → q < i + c → word st.mem (k.base + (8 + 8 * q)) = .bits .i64 (w q)) →
+      ∃ st', Steps M O st ((gets (varReg a 0) i t c).flatMap loadArg) st' ∧ st'.mem = st.mem ∧
+        (∀ q, i ≤ q → q < i + c → evalOperand st' (.reg (varReg q (t + (q - i)))) = .bits .i64 (w q)) ∧
+        ∀ v u, u < t → evalOperand st' (.reg (varReg v u)) = evalOperand st (.reg (varReg v u))
+  | 0, i, t, st, _, _, _, _, _, _, _ => ⟨st, .nil st, rfl, fun q h1 h2 => absurd h2 (by omega), fun _ _ _ => rfl⟩
+  | c + 1, i, t, st, ht, hx, hm, hk, hs, h4, hw => by
+    let s1 := bindReg (bindReg st (varReg i t ++ "_p") (.ptr (BitVec.ofNat 64 (k.base + (8 + 8 * i))))) (varReg i t) (.bits .i64 (w i))
+    have S : Steps M O st (loadArg (getAt (varReg i t) (varReg a 0) (8 * i))) s1 :=
+      get_steps hx hm hk h8 (by omega) (by omega) (by omega) (hw i (Nat.le_refl _) (by omega))
+    have keep : ∀ v u, u < t → evalOperand s1 (.reg (varReg v u)) = evalOperand st (.reg (varReg v u)) := fun v u hu => by
+      rw [eval_ne fun e => absurd (varReg_inj e).2 (Nat.ne_of_lt hu), eval_ne (varReg_ne_p _ _ _ _)]
+    obtain ⟨st', S', m', v', k'⟩ := gets_steps (M := M) (O := O) (w := w) h8 c (i + 1) (t + 1) (st := s1) (Nat.succ_pos _) ((keep a 0 ht).trans hx) hm hk (by omega) (by omega)
+      fun q h1 h2 => hw q (by omega) (by omega)
+    refine ⟨st', ?_, m', fun q h1 h2 => ?_, fun v u hu => (k' v u (by omega)).trans (keep v u hu)⟩
+    · rw [gets, List.flatMap_cons]; exact S.append S'
+    · by_cases e : q = i
+      · subst e
+        rw [Nat.sub_self]
+        exact (k' q t (by omega)).trans (eval_bind ..)
+      · have := v' q (by omega) (by omega)
+        rwa [show t + 1 + (q - (i + 1)) = t + (q - i) by omega] at this
+
+theorem chunkK_wf {p : Plan} (h : p.ok = true) : (chunkK p).wf = true := by
+  obtain ⟨hw, hr⟩ := Plan.ok_step h
+  -- the sizes do not matter here: any arguments with empty arrays do
+  have s0 := (shift_runs (X := p.extra) (ex := []) (n := 0) (w := 0) (k := 0) (i := 0) (a := 0) (extra_ty p) (fun q _ => rfl) _ hw hr).1
+  simp only [K.wf, chunkK, s0.1]; rfl
+
+/-- The worker returns the value of its chunk. In memory are its arguments `as` and the arrays they point to. -/
+theorem worker_gives {ll : LLVMModule} {f : String} {p : Plan} {sigs exts : Sigs} {g0 g : LLVMFn} {xs : List String} (hp : p.ok = true)
     (hf : ll.fns.find? (·.name == workerName f) = some g)
-    (h : lowerDeclToFn sigs (loopWorker (workerName f) (chunkK (.sum e))) (externSigs := exts) = some (g0, xs)) (hp : pureWorker (onBlocks readOp g0) = some g)
+    (h : lowerDeclToFn sigs (loopWorker (workerName f) (chunkK p)) (externSigs := exts) = some (g0, xs)) (ho : pureWorker (onBlocks readOp g0) = some g)
+    (hs : .bytes ∈ p.extra → SigsOk sigs exts)
     (O : Oracle) (gl : List (GlobalSym × BitVec 64)) {μ : ByteMem} {k : AllocBlock} (hm : Heap μ) (hk : k ∈ μ.allocs)
-    (h8 : k.base % 8 = 0) (hs : 32 ≤ k.size) {n w j : BitVec 64} (w0 : word μ (k.base + 8) = .bits .i64 n)
-    (w1 : word μ (k.base + 16) = .bits .i64 w) (w2 : word μ (k.base + 24) = .bits .i64 j) :
-    Gives ll O gl w64 (workerName f) [.ptr (BitVec.ofNat 64 k.base)] μ
-      (.bits .i64 ((chunkK (.sum e)).run [.u64 (UInt64.ofBitVec n), .u64 (UInt64.ofBitVec w), .u64 (UInt64.ofBitVec j)]).toBitVec) μ := by
-  obtain ⟨a, ha, hd⟩ : ∃ a : Nat, (∀ i, i < 3 → a ≠ i) ∧ loopWorker (workerName f) (chunkK (.sum e)) =
-      { name := workerName f, params := [{ id := a, ty := .obj, borrow := true }], retTy := i64,
-        body := .letOp 0 i64 (.projScalar 0 .i64) [a] <| .letOp 1 i64 (.projScalar 8 .i64) [a] <|
-          .letOp 2 i64 (.projScalar 16 .i64) [a] (chunkK (.sum e)).body } :=
-    ⟨_, fun i hi => Nat.ne_of_gt (Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _)), rfl⟩
-  rw [hd] at h
-  let p : LNIR0.Param := { id := a, ty := .obj, borrow := true }
+    (h8 : k.base % 8 = 0) (hz : 8 + 8 * (chunkK p).params.length ≤ k.size) {as : List (BitVec 64)}
+    (hw : ∀ q, q < (chunkK p).params.length → word μ (k.base + (8 + 8 * q)) = .bits .i64 (as.getD q 0)) {vs : List LVal}
+    (hv : Fits (chunkK p).params vs (wordsOf as) μ) (hr : (chunkK p).Runs vs) :
+    Gives ll O gl w64 (workerName f) [.ptr (BitVec.ofNat 64 k.base)] μ (.bits .i64 ((chunkK p).run vs).toBitVec) μ := by
+  let c := (chunkK p).params.length
+  have hc : c ≤ 4 := by show (chunkK p).params.length ≤ 4; cases p <;> simp [chunkK, Plan.extra, three]
+  have hc0 : 0 < c := by show 0 < (chunkK p).params.length; cases p <;> simp [chunkK, Plan.extra, three]
+  let a := (chunkK p).params.length + (LeanNative.Replace.binders (chunkK p).body).1.length
+  let q0 : LNIR0.Param := { id := a, ty := .obj, borrow := true }
   let x := varReg a 0
-  obtain ⟨s1, s2, bs, h1, h2, h3, e'⟩ := lower_one (p := p) rfl rfl h
-  have hw := sumChunk_wf he
-  let t0 := start sigs exts p
-  let t1 := got t0 0
-  let t2 := got t1 1
-  let t3 := got t2 2
-  have l0 : t0.lookupVar? a = some (.obj, .reg x) := (look_start sigs exts p).look
-  have l1 : t1.lookupVar? a = some (.obj, .reg x) := by rw [got_look, ite_eq_right (ha 0 (by decide))]; exact l0
-  have l2 : t2.lookupVar? a = some (.obj, .reg x) := by rw [got_look, ite_eq_right (ha 1 (by decide))]; exact l1
-  have n1 : t1.nextTmp = 2 := got_tmp _ _
-  have n2 : t2.nextTmp = 3 := (got_tmp _ _).trans (congrArg (· + 1) n1)
-  have n3 : t3.nextTmp = 4 := (got_tmp _ _).trans (congrArg (· + 1) n2)
-  have c0 := cfg_letOp (get_op (j := 0) (n := 0) l0 (by decide))
-  have c1 := cfg_letOp (get_op (j := 1) (n := 8) l1 (by decide))
-  have c2 := cfg_letOp (get_op (j := 2) (n := 16) l2 (by decide))
-  let pre : List LLVMInstr := [getAt (varReg 0 1) x 0, getAt (varReg 1 2) x 8, getAt (varReg 2 3) x 16]
-  replace h1 : lowerCodeCFG (.int .i64) (4096 - 1 - 1 - 1) "entry" [] pre t3 (chunkK (.sum e)).body = some s1 := by
+  have gc : guardedCountdown (loopWorker (workerName f) (chunkK p)).body = false := by
+    show guardedCountdown (loadWords a c 0 (chunkK p).body) = false
+    obtain ⟨c', e⟩ : ∃ c', c = c' + 1 := ⟨c - 1, by omega⟩
+    rw [e]; rfl
+  obtain ⟨s1, s2, bs, h1, h2, h3, e'⟩ := lower_one (p := q0) rfl gc h
+  let t0 := start sigs exts q0
+  let t1 := gots t0 0 c
+  have l0 : t0.lookupVar? a = some (.obj, .reg x) := (look_start sigs exts q0).look
+  replace h1 : lowerCodeCFG (.int .i64) (4096 - c) "entry" [] ([] ++ gets x 0 1 c) t1 (chunkK p).body = some s1 := by
     rw [← h1]
-    show _ = lowerCodeCFG _ _ _ _ _ t0 (.letOp 0 i64 (.projScalar 0 .i64) [a] <| .letOp 1 i64 (.projScalar 8 .i64) [a] <|
-      .letOp 2 i64 (.projScalar 16 .i64) [a] (chunkK (.sum e)).body)
-    rw [c0, c1, c2, n1, n2]
-    rfl
-  have L0 : Look t3 i64 0 (.reg (varReg 0 1)) :=
-    ⟨by rw [got_look, ite_eq_right (by decide), got_look, ite_eq_right (by decide), got_look, ite_eq_left rfl]; rfl,
-      .inl ⟨_, rfl, .inl (.inl ⟨0, 1, by rw [n3]; decide, rfl⟩)⟩⟩
-  have L1 : Look t3 i64 1 (.reg (varReg 1 2)) :=
-    ⟨by rw [got_look, ite_eq_right (by decide), got_look, ite_eq_left rfl, n1], .inl ⟨_, rfl, .inl (.inl ⟨1, 2, by rw [n3]; decide, rfl⟩)⟩⟩
-  have L2 : Look t3 i64 2 (.reg (varReg 2 3)) :=
-    ⟨by rw [got_look, ite_eq_left rfl, n2], .inl ⟨_, rfl, .inl (.inl ⟨2, 3, by rw [n3]; decide, rfl⟩)⟩⟩
-  obtain ⟨hl, P, rfl, q1, q2, q3, R⟩ := loop_code (k := chunkK (.sum e)) (by simp [chunkK, three, Plan.extra]) hw (by simp [chunkK, three, Plan.extra])
-    (got_fresh (got_fresh (got_fresh (fresh_start sigs exts p) 0) 1) 2)
-    (by intro q hq
-        match q, hq with
-        | 0, _ => exact ⟨_, L0⟩
-        | 1, _ => exact ⟨_, L1⟩
-        | 2, _ => exact ⟨_, L2⟩) h1 h2 h3
+    exact (loads_code c 0 (by rw [Nat.zero_add]; exact Nat.le_add_right _ _) (by omega) l0).symm
+  have L : ∀ q, q < c → Look t1 i64 q (.reg (varReg q (1 + q))) := fun q hq => by
+    refine ⟨?_, .inl ⟨_, rfl, .inl (.inl ⟨q, 1 + q, ?_, rfl⟩)⟩⟩
+    · rw [gots_look, ite_eq_left (by omega)]; rfl
+    · rw [gots_tmp]; exact Nat.add_lt_add_left hq 1
+  obtain ⟨hl, P, rfl, q1, q2, q3, R⟩ := loop_fn (M := ll) (O := O) (chunk_ps_ok p) (chunkK_wf hp) hc0
+    (gots_fresh (fresh_start sigs exts q0) c 0) (fun m => gots_sig (by
+      have m : .bytes ∈ p.extra := by simpa [chunkK, three] using m
+      exact ⟨(hs m).1, (hs m).2⟩) c 0) (fun q hq => ⟨_, L q hq⟩) h1 h2 h3
   rw [hl, applyLatchMarks_nil] at e'
-  let pre' := pre.flatMap loadArg
-  have hg : g = { g0 with blocks := blocksOf P pre' } := by
-    simp only [pureWorker, Option.bind_eq_bind, Option.bind_eq_some_iff] at hp
-    obtain ⟨_, -, hp⟩ := hp
-    cases hp
-    have q : onBlocks readOp g0 = g0 := by
-      refine onBlocks_id fun b hb => ?_
-      rw [e'] at hb
-      simp only [blocksOf, List.mem_cons, List.not_mem_nil, or_false] at hb
-      rcases hb with rfl | rfl | rfl | rfl <;> first
-        | rfl
-        | (rw [List.flatMap_append, readOp_id q1]; rfl)
-        | exact readOp_id q2
-        | exact readOp_id q3
-    rw [q, e']
-    simp only [onBlocks, blocksOf, List.map_cons, List.map_nil, List.flatMap_append, loadArg_id q1, loadArg_id q2, loadArg_id q3]
+  let pre' := (gets x 0 1 c).flatMap loadArg
+  have lg : ∀ c i t, LL.low (gets x i t c) = gets x i t c := by
+    intro c
+    induction c with
+    | zero => intros; rfl
+    | succ c ih => intro i t; simp only [gets, LL.low, List.flatMap_cons] at ih ⊢; rw [ih]; rfl
+  have hg : g = { g0 with blocks := blocksOf P.low pre' } := by
+    simp only [pureWorker, Option.bind_eq_bind, Option.bind_eq_some_iff] at ho
+    obtain ⟨_, -, ho⟩ := ho
+    cases ho
+    rw [e']
+    simp only [onBlocks]
+    rw [blocks_low, List.nil_append, lg]
+    simp only [blocksOf, List.map_cons, List.map_nil, List.flatMap_append, loadArg_id q1, loadArg_id q2, loadArg_id q3]
     rfl
-  have hgn : g.name = workerName f := by rw [hg, e']
+  have hgn : g.name = workerName f := by rw [hg, e']; rfl
   intro st dst e1 e2
   subst e1
   let s : ExecState := bindReg { mem := st.mem, globals := st.globals } x (.ptr (BitVec.ofNat 64 k.base))
-  let σ1 := bindReg (bindReg s (varReg 0 1 ++ "_p") (.ptr (BitVec.ofNat 64 (k.base + (8 + 0))))) (varReg 0 1) (.bits .i64 n)
-  let σ2 := bindReg (bindReg σ1 (varReg 1 2 ++ "_p") (.ptr (BitVec.ofNat 64 (k.base + (8 + 8))))) (varReg 1 2) (.bits .i64 w)
-  let σ3 := bindReg (bindReg σ2 (varReg 2 3 ++ "_p") (.ptr (BitVec.ofNat 64 (k.base + (8 + 16))))) (varReg 2 3) (.bits .i64 j)
-  have nx : ∀ i u, 0 < u → x ≠ varReg i u := fun i u hu e => absurd (varReg_inj e).2 (Nat.ne_of_lt hu)
-  have x0 : evalOperand s (.reg x) = .ptr (BitVec.ofNat 64 k.base) := eval_bind ..
-  have x1 : evalOperand σ1 (.reg x) = .ptr (BitVec.ofNat 64 k.base) := by
-    rw [eval_ne (nx _ _ (by decide)), eval_ne (varReg_ne_p _ _ _ _)]; exact x0
-  have x2 : evalOperand σ2 (.reg x) = .ptr (BitVec.ofNat 64 k.base) := by
-    rw [eval_ne (nx _ _ (by decide)), eval_ne (varReg_ne_p _ _ _ _)]; exact x1
-  have S : Steps ll O s pre' σ3 := by
-    have ep : pre' = loadArg (getAt (varReg 0 1) x 0) ++ (loadArg (getAt (varReg 1 2) x 8) ++ (loadArg (getAt (varReg 2 3) x 16) ++ [])) := by
-      simp only [pre', pre, List.flatMap_cons, List.flatMap_nil]
-    rw [ep]
-    exact (get_steps (st := s) (n := 0) x0 hm hk h8 hs (by decide) (by decide) w0).append
-      ((get_steps (st := σ1) (n := 8) x1 hm hk h8 hs (by decide) (by decide) w1).append
-        ((get_steps (st := σ2) (n := 16) x2 hm hk h8 hs (by decide) (by decide) w2).append (.nil _)))
-  have nv : ∀ {i u i' u' : Nat}, u ≠ u' → varReg i u ≠ varReg i' u' := fun hu e => hu (varReg_inj e).2
-  have v0 : evalOperand σ3 (.reg (varReg 0 1)) = .bits .i64 n := by
-    rw [eval_ne (nv (by decide)), eval_ne (varReg_ne_p _ _ _ _), eval_ne (nv (by decide)), eval_ne (varReg_ne_p _ _ _ _)]; exact eval_bind ..
-  have v1 : evalOperand σ3 (.reg (varReg 1 2)) = .bits .i64 w := by
-    rw [eval_ne (nv (by decide)), eval_ne (varReg_ne_p _ _ _ _)]; exact eval_bind ..
-  have is : ∀ {i : VarId} {o : Operand} {v : BitVec 64}, Look t3 i64 i o → evalOperand σ3 o = .bits .i64 v → Is t3 σ3 i (UInt64.ofBitVec v) := by
-    intro i o v l hv o' l'
-    have e := l'.look
-    rw [l.look] at e
+  obtain ⟨σ, S, mσ, v, -⟩ := gets_steps (M := ll) (O := O) (a := a) (w := fun q => as.getD q 0) h8 c 0 1 (st := s) Nat.one_pos (eval_bind ..) hm hk (by omega) (by omega)
+    fun q _ hq => hw q (by omega)
+  have E := R (fn := g) (pre' := pre') (σ := s) (σ0 := σ) (vs := vs) (ws := wordsOf as) (by rw [hg]) S (fun q hq o ho => by
+    have e := ho.look
+    rw [(L q hq).look] at e
     cases e
-    exact hv
-  obtain ⟨Good, R⟩ := R [.u64 (UInt64.ofBitVec n), .u64 (UInt64.ofBitVec w), .u64 (UInt64.ofBitVec j)] σ3 (by
-    intro q hq
-    match q, hq with
-    | 0, _ => exact is L0 v0
-    | 1, _ => exact is L1 v1
-    | 2, _ => exact is L2 (eval_bind ..))
-  have hb : g.blocks = blocksOf P pre' := by rw [hg]
-  have E := loop_ends (M := ll) (O := O) hw hb S R
+    exact v q (Nat.zero_le _) (by omega)) (by rw [mσ]; exact hv) hr
+  rw [mσ] at E
   rw [← hgn] at hf ⊢
-  exact Calls.fn (s := s) (hgn ▸ worker_ni f) hf (by rw [hg, e']) (by rw [hb]; rfl) (by rw [hg, e']; rfl) E
+  exact Calls.fn (s := s) (hgn ▸ worker_ni f) hf (by rw [hg, e']) (by rw [hg]; rfl) (by rw [hg, e']; rfl) E
 
 end ThreadRules.LL

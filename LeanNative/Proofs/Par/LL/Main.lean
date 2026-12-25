@@ -126,7 +126,10 @@ theorem seq_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : N
     (h : threadsOk m ll f (.sum e) W minN = true) (O : Oracle) (gl : List (GlobalSym × BitVec 64)) (n : BitVec 64) (μ : ByteMem) :
     Gives ll O gl w64 (seqName f) [.bits .i64 n] μ (.bits .i64 (value e n)) μ := by
   obtain ⟨_, _, g0, g, xs, h1, h2, h3⟩ := (accepted h).seq
-  exact seq_gives (accepted h).own h1 h2 h3 O gl n μ
+  have hi : Input Arrays.none (.sum e) (UInt64.ofBitVec n) [] [] := .sum e _
+  exact seq_gives (accepted h).plan h1 h2 h3 (fun h => by simp [Plan.extra] at h) O gl (as := [n]) rfl (vs := [.u64 (UInt64.ofBitVec n)])
+    ⟨fun q hq => by match q, hq with | 0, _ => rfl, fun q hq => by match q, hq with | 0, hq => simp [seqK] at hq⟩
+    (seqK_runs (accepted h).plan hi).2
 
 theorem step_less (rc : RunCall) {st : ExecState} {d r : RegName} {a b : BitVec 64} (h : evalOperand st (.reg r) = .bits .i64 a) :
     stepInstrBy rc st (.icmp d .ult (.int .i64) (.reg r) (.constInt .i64 b)) =
@@ -179,7 +182,17 @@ theorem threads_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN
       refine ⟨hn.rt, A.start, A.spawn, A.join, A.create, A.wait, A.plain, ha, ?_⟩
       obtain ⟨_, _, g0, g, xs, h1, h2, h3⟩ := A.worker
       intro O m k j hm hk h8 hs w0 w1 w2
-      exact worker_gives A.own h1 h2 h3 O gl hm hk h8 hs w0 w1 w2
+      refine worker_gives A.plan h1 h2 h3 (fun h => by simp [Plan.extra] at h) O gl hm hk h8 hs (as := [n, BitVec.ofNat 64 W, BitVec.ofNat 64 j])
+        (vs := [.u64 (UInt64.ofBitVec n), .u64 (UInt64.ofNat W), .u64 (UInt64.ofNat j)]) (fun q hq => ?_)
+        ⟨fun q hq => ?_, fun q hq => ?_⟩ (LeanNative.Replace.K.runs_scalar (chunkK_wf A.plan) rfl)
+      · match q, hq with
+        | 0, _ => exact w0
+        | 1, _ => exact w1
+        | 2, _ => exact w2
+      · match q, hq with
+        | 0, _ | 1, _ | 2, _ => rfl
+      · match q, hq with
+        | 0, hq | 1, hq | 2, hq => simp [chunkK, three] at hq
     have H0 : Hp R T n (BitVec.ofNat 64 W) (chunk e n W) μ μ (blks [] ++ μ.allocs) [] [] (0 + (2 + T.cost) * W) :=
       ⟨hm, rfl, fun _ hk => hk, fun _ _ _ _ => rfl, fun _ hx => (by cases hx), fun _ hx => (by cases hx), T.none μ, by rw [Nat.zero_add]; exact hr⟩
     let s2 : ExecState := { s1 with prevBlock := some "entry" }
@@ -210,7 +223,7 @@ theorem threads_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN
     refine Ends.condBr (b := firstB minN) (x := 0#1) S1 (u1.new.trans (congrArg (LLVMVal.bits .i1) (ite_eq_right hlt))) rfl fb ?_
     have : value e n = sumFrom (chunk e n W) 0 W 0 := by
       have hi : Input Arrays.none (.sum e) (UInt64.ofBitVec n) [] [] := .sum e _
-      unfold value sumFrom
+      unfold value seqVal sumFrom
       rw [← cuts_ok A.plan hi A.pos A.ltW, total, List.range_eq_range']
       exact (List.foldl_hom UInt64.toBitVec (init := (0 : UInt64)) fun _ _ => rfl).symm
     rw [this]
