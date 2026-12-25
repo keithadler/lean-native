@@ -176,7 +176,7 @@ theorem run_miss (P : Par ll f gl e I g μ) {st : ExecState} {x : Ch} {r : List 
   have gx := (h.good x (List.mem_cons_self ..)).args
   have u : Upd st (bindReg { st with mem := st.mem } d (.bits .i64 (g x.j))) d _ := upd_bind
   refine ⟨_, Steps.call (vs := [.ptr (BitVec.ofNat 64 x.a.base)]) (by rw [← hr.a]; rfl)
-    (P.worker O h.wf gx.mem gx.mod gx.size gx.w0 gx.w1 gx.w2 gx.wx h.inp st (some d) rfl hg), u.later hd, u.new, ?_⟩
+    (P.worker O h.wf gx.mem gx.mod gx.size gx.w0 gx.w1 gx.w2 gx.wx h.inp gx.lt st (some d) rfl hg), u.later hd, u.new, ?_⟩
   have hj : jobs I g (x :: r) = jobs I g r := by
     have : (x.s == 0) = false := beq_eq_false_iff_ne.mpr hs
     simp only [jobs, List.filter_cons, this]; rfl

@@ -113,7 +113,7 @@ theorem job_does (P : Par ll f gl e I g μ) {m : ByteMem} {x : Ch} (h : Args I m
     ((hw 16 (by omega)).trans h.w2) (fun i v hv => by
       have : i < I.xs.length := (List.getElem?_eq_some_iff.mp hv).1
       have e := (hw (24 + 8 * i) (by omega)).trans ((congrArg (fun q => word m (x.a.base + q)) (by omega)).trans (h.wx i v hv))
-      exact (congrArg (fun q => word m1 (k.base + q)) (by omega)).trans e) hi1
+      exact (congrArg (fun q => word m1 (k.base + q)) (by omega)).trans e) hi1 h.lt
 
 theorem run_spawn (P : Par ll f gl e I g μ) {st : ExecState} {cs : List Ch} {r i : Nat} {d dc da : RegName} {c a : AllocBlock}
     (hg : st.globals = gl) (h : Hp R T I g μ st.mem (a :: c :: (blks cs ++ μ.allocs)) cs cs (r + T.cost)) (ha : Args I st.mem a i) (hoa : R.Own st.mem a)
@@ -221,7 +221,7 @@ theorem old_ne {t j s d : Nat} {r : RegName} (h : RegBelowJ t j r) (hs : t ≤ s
 
 theorem start_one (P : Par ll f gl e I g μ) {st : ExecState} {l : List Ch} {r b : Nat} {nO : Operand} {xo : List Operand} (i : Nat) (hg : st.globals = gl)
     (hnO : OpOldJ b 0 nO) (hn : evalOperand st nO = .bits .i64 I.n) (hxO : ∀ o ∈ xo, OpOldJ b 0 o)
-    (hx : xo.map (evalOperand st) = I.xs.map (.bits .i64)) (hl : xo.length ≤ 1)
+    (hx : xo.map (evalOperand st) = I.xs.map (.bits .i64)) (hl : xo.length ≤ 1) (hlt : i < I.w.toNat)
     (h : Hp R T I g μ st.mem (blks l ++ μ.allocs) l l (r + T.cost + 2)) :
     ∃ x st', x.j = i ∧ Steps ll O st (startI b (spawnName f) nO (.constInt .i64 I.w) (.constInt .i64 z0) xo i) st' ∧ st'.globals = gl ∧
       Hp R T I g μ st'.mem (blks (l ++ [x]) ++ μ.allocs) (l ++ [x]) (l ++ [x]) r ∧ Regs b st' x ∧
@@ -277,7 +277,7 @@ theorem start_one (P : Par ll f gl e I g μ) {st : ExecState} {l : List Ch} {r b
     rw [ex] at hx hxl es
     match xo, xs, hx, hxO, hl, hxl, es, az, ex with
     | [], [], _, _, _, _, es, az, ex =>
-      refine ⟨s7, .nil _, ⟨rfl, fun _ => rfl⟩, h7, oa7, oc7, m7, am, by rw [es]; exact az, w0, w1, w7, fun i v hv => ?_⟩
+      refine ⟨s7, .nil _, ⟨rfl, fun _ => rfl⟩, h7, oa7, oc7, m7, am, by rw [es]; exact az, w0, w1, w7, fun i v hv => ?_, hlt⟩
       rw [ex] at hv; exact nomatch (show none = some v from hv)
     | [o], [v], hx, hxO, _, _, es, az, ex =>
       replace es : I.size = 40 := es
@@ -286,7 +286,7 @@ theorem start_one (P : Par ll f gl e I g μ) {st : ExecState} {l : List Ch} {r b
       have ev : evalOperand s7 o = .bits .i64 v := ((fr o).trans (A4.op ho)).trans (List.cons.inj hx).1
       obtain ⟨s8, t8, u8, h8, w8, b8, oa8⟩ := run_set P (d := aR b i) (k := a) (i := 24) (o := o) (v := v) h7 ma oa7
         (.inr (.inr (.inr rfl))) (by omega) ap4' q7 ((old_typed ho _ _).trans ev)
-      refine ⟨s8, t8, u8, h8, oa8, hh (by omega) h7.allocs b8 oc7, h8.allocs ▸ ma, am, by omega, ?_, ?_, ?_, fun j v' hv => ?_⟩
+      refine ⟨s8, t8, u8, h8, oa8, hh (by omega) h7.allocs b8 oc7, h8.allocs ▸ ma, am, by omega, ?_, ?_, ?_, fun j v' hv => ?_, hlt⟩
       · exact (word_same h7.wf b8 m7 (by omega) (by omega) (by unfold Word8; omega)).trans w0
       · exact (word_same h7.wf b8 m7 (by omega) (by omega) (by unfold Word8; omega)).trans w1
       · exact (word_same h7.wf b8 m7 (by omega) (by omega) (by unfold Word8; omega)).trans w7
@@ -310,20 +310,20 @@ theorem Regs.keep {b : Nat} {st st' : ExecState} {x : Ch} {i : Nat} (h : Regs b 
     exact reg_ne hx (by decide) (by decide)
 
 theorem start_run (P : Par ll f gl e I g μ) {r b : Nat} {nO : Operand} {xo : List Operand} (hnO : OpOldJ b 0 nO) (hxO : ∀ o ∈ xo, OpOldJ b 0 o) (hlen : xo.length ≤ 1) :
-    ∀ (N i : Nat) {st : ExecState} {l : List Ch}, st.globals = gl →
+    ∀ (N i : Nat) {st : ExecState} {l : List Ch}, i + N ≤ I.w.toNat → st.globals = gl →
     evalOperand st nO = .bits .i64 I.n → xo.map (evalOperand st) = I.xs.map (.bits .i64) → l.map (·.j) = List.range' 0 i → (∀ x ∈ l, Regs b st x) →
     Hp R T I g μ st.mem (blks l ++ μ.allocs) l l (r + (2 + T.cost) * N) →
     ∃ l' st', Steps ll O st (startC b (spawnName f) nO (.constInt .i64 I.w) (.constInt .i64 z0) xo N i) st' ∧ Aft b 0 st st' ∧
       l'.map (·.j) = List.range' 0 (i + N) ∧ (∀ x ∈ l', Regs b st' x) ∧ Hp R T I g μ st'.mem (blks l' ++ μ.allocs) l' l' r := by
   intro N
   induction N with
-  | zero => intro i st l hg _ _ hl hr h; exact ⟨l, st, .nil _, ⟨rfl, fun _ _ => rfl⟩, hl, hr, h⟩
+  | zero => intro i st l _ hg _ _ hl hr h; exact ⟨l, st, .nil _, ⟨rfl, fun _ _ => rfl⟩, hl, hr, h⟩
   | succ N ih =>
-    intro i st l hg hn hx hl hr h
+    intro i st l hW hg hn hx hl hr h
     rw [show r + (2 + T.cost) * (N + 1) = r + (2 + T.cost) * N + T.cost + 2 by rw [Nat.mul_succ]; omega] at h
-    obtain ⟨x, s1, rfl, t1, g1, h1, r1, o1⟩ := start_one P (r := r + (2 + T.cost) * N) (z0 := z0) i hg hnO hn hxO hx hlen h
+    obtain ⟨x, s1, rfl, t1, g1, h1, r1, o1⟩ := start_one P (r := r + (2 + T.cost) * N) (z0 := z0) i hg hnO hn hxO hx hlen (by omega) h
     have A1 : Aft b 0 st s1 := ⟨g1.trans hg.symm, fun r hr => o1 r (old_ne hr (by omega)) (old_ne hr (by omega)) (old_ne hr (by omega))⟩
-    obtain ⟨l', s2, t2, A2, l2, r2, h2⟩ := ih (x.j + 1) (l := l ++ [x]) g1 ((A1.op hnO).trans hn)
+    obtain ⟨l', s2, t2, A2, l2, r2, h2⟩ := ih (x.j + 1) (l := l ++ [x]) (by omega) g1 ((A1.op hnO).trans hn)
       ((List.map_congr_left fun o ho => A1.op (hxO o ho)).trans hx)
       (by rw [List.map_append, hl, List.range'_concat]; simp)
       (fun y hy => by

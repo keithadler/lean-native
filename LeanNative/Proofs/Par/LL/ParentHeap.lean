@@ -127,7 +127,7 @@ structure Par (ll : LLVMModule) (f : String) (gl : List (GlobalSym × BitVec 64)
   worker : ∀ (O : Oracle) {m : ByteMem} {k : AllocBlock} {j : Nat}, Heap m → k ∈ m.allocs → k.base % 8 = 0 → I.size ≤ k.size →
     word m (k.base + 8) = .bits .i64 I.n → word m (k.base + 16) = .bits .i64 I.w →
     word m (k.base + 24) = .bits .i64 (BitVec.ofNat 64 j) →
-    (∀ i v, I.xs[i]? = some v → word m (k.base + (32 + 8 * i)) = .bits .i64 v) → I.In μ m →
+    (∀ i v, I.xs[i]? = some v → word m (k.base + (32 + 8 * i)) = .bits .i64 v) → I.In μ m → j < I.w.toNat →
     Gives ll O gl w64 (workerName f) [.ptr (BitVec.ofNat 64 k.base)] m (.bits .i64 (g j)) m
 
 variable (R : Runtime O) (T : Threads O R.Room rtNames ll gl (startName f) e) (I : Inp) (g : Nat → BitVec 64) (μ : ByteMem)
@@ -141,6 +141,7 @@ structure Args (m : ByteMem) (a : AllocBlock) (j : Nat) : Prop where
   w1 : word m (a.base + 16) = .bits .i64 I.w
   w2 : word m (a.base + 24) = .bits .i64 (BitVec.ofNat 64 j)
   wx : ∀ i v, I.xs[i]? = some v → word m (a.base + (32 + 8 * i)) = .bits .i64 v
+  lt : j < I.w.toNat
 
 structure Good (m : ByteMem) (x : Ch) : Prop where
   args : Args I m x.a x.j
@@ -174,7 +175,7 @@ theorem Args.keep {m m' : ByteMem} {a : AllocBlock} {j : Nat} (h : Args I m a j)
     (word_congr (by omega) fun b hb => h2 b (by have := hb.1; omega) (by have := hb.2; omega)).trans h.w2,
     fun i v hv => by
       have : i < I.xs.length := (List.getElem?_eq_some_iff.mp hv).1
-      exact (word_congr (by omega) fun b hb => h2 b (by have := hb.1; omega) (by have := hb.2; omega)).trans (h.wx i v hv)⟩
+      exact (word_congr (by omega) fun b hb => h2 b (by have := hb.1; omega) (by have := hb.2; omega)).trans (h.wx i v hv), h.lt⟩
 
 theorem Good.keep {m m' : ByteMem} {x : Ch} (h : Good R I m x) (hm : Heap m) (h1 : x.a ∈ m'.allocs) (h2 : x.c ∈ m'.allocs)
     (h3 : ∀ b, In b x.a → m'.readByte b = m.readByte b)
