@@ -11,7 +11,7 @@ from pathlib import Path
 
 from e2e import BEFORE, FN, PAR, compile_, edit, is_parallel, rebuild, require
 
-STACK = '    if !(← stackOk staged (ThreadRules.startName f) (ThreadRules.workerName f)) then return .error "stack"\n'
+STACK = '    if !(← stackOk staged (ThreadRules.startName f) (ThreadRules.workerName f)) then return refuse "stack"\n'
 PRINT = "  let text := PP.ppModule ll\n"
 
 

@@ -177,11 +177,25 @@ def unmarked (name? : Option String) (m : LNIR0.Module) : LNIR0.Module :=
 
 abbrev Built := BackendReceipt × ArtifactCache.DeclCacheStats × String
 
+/-- What `classifyAndEmitSource` answers for the same source and `--enable-dataflow` when it elaborates the
+    source, not when it reads a prebuilt `.olean`. -/
+abbrev Sequential := IO (LNIR0.Module × BackendReceipt × String)
+
+/-- Why the parallel build was refused, and the sequential one over what was already loaded. Elaborating again
+    would load every import twice more, about 5 GB for `import Lean`: imported modules are never freed. -/
+abbrev Refused := String × Sequential
+
+/-- The candidates `stockCandidates pkgPfx` keeps, out of `kept`, those it keeps when `also` is given: a
+    candidate only `also` recognizes is not compared with stock there. -/
+def sequentialCandidates (every kept : List (String × Lean.Expr)) : List (String × Lean.Expr) :=
+  every.filter fun c =>
+    (LeanNative.Dataflow.extractNormalized c.2 0).isNone || kept.any (·.1 == c.1)
+
 def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (ltoMode optFlag outBin : String)
     (W : Nat) (mutate : LNIR0.Module → LNIR0.Module) (pick : Pick := pickRecognised) :
-    IO (Except String Built) := do
+    IO (Except Refused Built) := do
   let minN := minItems W
-  let (closed, recp, stockC, marked?, startup) ← withElaboratedFile srcPath `Main do
+  let (closed, recp, stockC, marked?, startup, sequential) ← withElaboratedFile srcPath `Main do
     let cOut ← Lean.Compiler.LCNF.emitC `Main
     let (rawMod, fallbacks) ← ingestValidatedForMode srcPath mode true mutate
     let env ← Lean.getEnv
@@ -196,23 +210,28 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
     -- the marked function is not offered to the sequential rewrite, which would replace the loop
     let cands := all.filter fun c => some c.1 != name?
     let (closed, recp) ← classifyFromIngested srcPath markedMod fallbacks mode arch ltoMode true cands (unmarked name?)
-    return (closed, recp, cOut, marked?, hasStartup env)
-  let some (f, e, _) := marked? | return .error "recognition"
-  if startup then return .error "startup"
+    let sequential : Sequential := do
+      let (closed, recp) ← classifyFromIngested srcPath rawMod fallbacks mode arch ltoMode true
+        (sequentialCandidates (dataflowCandidates env "") all)
+      return (closed, recp, cOut)
+    return (closed, recp, cOut, marked?, hasStartup env, sequential)
+  let refuse (reason : String) : Except Refused Built := .error (reason, sequential)
+  let some (f, e, _) := marked? | return refuse "recognition"
+  if startup then return refuse "startup"
   -- `stockC` is the text `buildExecutableFromClassified` strips below
-  if !ThreadRules.madeNamesFree stockC f then return .error "install"
-  let some m := ThreadRules.installPar closed f e W minN | return .error (installRefusal closed f e W minN)
+  if !ThreadRules.madeNamesFree stockC f then return refuse "install"
+  let some m := ThreadRules.installPar closed f e W minN | return refuse (installRefusal closed f e W minN)
   -- Cached and fresh assembly must be the same module; entries are written only after the link check.
   -- A caller of a thread operation has no entry: its LLVM text does not parse before the calls are redirected.
   let withOps := ThreadRules.withThreadOps m f
   let pending ← IO.mkRef (#[] : Array (System.FilePath × String))
   let some (base, stats) ← ArtifactCache.assembleCachedModule? withOps arch ltoMode none (cacheTag W)
-    (fun p t => pending.modify (·.push (p, t))) (·.body.callees.any ThreadRules.reserved) | return .error "lowerPar"
-  if LeanNative.Backend.LLVMLower.assembleModule withOps arch != some base then return .error "lowerPar"
-  let some ll := ThreadRules.lowerParFrom base m f e W minN | return .error "lowerPar"
+    (fun p t => pending.modify (·.push (p, t))) (·.body.callees.any ThreadRules.reserved) | return refuse "lowerPar"
+  if LeanNative.Backend.LLVMLower.assembleModule withOps arch != some base then return refuse "lowerPar"
+  let some ll := ThreadRules.lowerParFrom base m f e W minN | return refuse "lowerPar"
   -- the pass production runs on every module; it changes nothing that uses only `i64`, `i32` and `ptr`
-  let some ll := LeanNative.Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch ll | return .error "lowerPar"
-  if !ThreadRules.threadsOk m ll f e W minN then return .error "threadsOk"
+  let some ll := LeanNative.Backend.ExtAttrs.verifyAnnotatedExtAttrs? arch ll | return refuse "lowerPar"
+  if !ThreadRules.threadsOk m ll f e W minN then return refuse "threadsOk"
   let text := PP.ppModule ll
   let out := System.FilePath.mk outBin
   let name := out.fileName.getD "a.out"
@@ -226,9 +245,9 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
         fun paths => do inputs.set (← inputSymbols paths)
     catch ex =>
       IO.eprintln s!"{ex}"
-      return .error "link"
-    if !(← parLinkOk staged (← inputs.get) f) then return .error "link"
-    if !(← stackOk staged (ThreadRules.startName f) (ThreadRules.workerName f)) then return .error "stack"
+      return refuse "link"
+    if !(← parLinkOk staged (← inputs.get) f) then return refuse "link"
+    if !(← stackOk staged (ThreadRules.startName f) (ThreadRules.workerName f)) then return refuse "stack"
     let json ← withFields recp.toJson staged (some (f, W, minN)) none
     IO.FS.rename (stage / (name ++ ".lnir.ll")) (outBin ++ ".lnir.ll")
     IO.FS.rename staged outBin
@@ -243,10 +262,10 @@ def sequentialJson (json outBin : String) : Option String → IO String
   | none => pure json
 
 /-- The `build-exe` step for `--dataflow-workers`. `(true, _)`: the parallel build was published and reported.
-    `(false, reason?)`: build sequentially. -/
+    `(false, refused?)`: build sequentially. -/
 def tryBuild (args : List String) (srcPath : String) (mode : BackendMode) (arch : TargetArch)
     (ltoMode optFlag outBin recPath : String) (enableDataflow fromOlean : Bool) (start : Nat)
-    (targetDigest : IO String) (stage4Out : String) : IO (Bool × Option String) := do
+    (targetDigest : IO String) (stage4Out : String) : IO (Bool × Option Refused) := do
   let some W ← IO.ofExcept (workersOf args mode enableDataflow fromOlean (← glibcHost)) | return (false, none)
   match ← buildParallel srcPath mode arch ltoMode optFlag outBin W (← ingestMutantFromEnv) with
   | .ok (recp, stats, json) =>
@@ -257,8 +276,8 @@ def tryBuild (args : List String) (srcPath : String) (mode : BackendMode) (arch 
     IO.println json
     Telemetry.emit recp ((← IO.monoMsNow) - start)
     return (true, none)
-  | .error reason =>
+  | .error (reason, sequential) =>
     IO.eprintln s!"[lean-native] --dataflow-workers: built sequentially ({reason})"
-    return (false, some reason)
+    return (false, some (reason, sequential))
 
 end LeanNative.Driver.Par

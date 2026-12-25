@@ -449,8 +449,11 @@ def runMain (args : List String) : IO UInt32 := do
       let (built, parRefused) ← Par.tryBuild rest srcPath mode arch ltoMode optFlag outBin recPath enableDataflow
         fromOlean?.isSome start (computeTargetDigest srcPath fromOlean?) stage4Out
       if built then return 0
-      let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
-        (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow)
+      let (nativeMod, recp, stockC) ← match parRefused with
+        | some (_, sequential) => sequential
+        | none =>
+          classifyAndEmitSource srcPath mode arch ltoMode fromOlean? (strict := true)
+            (mutate := ← ingestMutantFromEnv) (enableDataflow := enableDataflow)
       let (preLL?, cacheStats) ←
         if nativeMod.decls.isEmpty then
           pure (none, ({} : ArtifactCache.DeclCacheStats))
@@ -462,7 +465,7 @@ def runMain (args : List String) : IO UInt32 := do
       let targetDigest ← computeTargetDigest srcPath fromOlean?
       let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag enableDataflow
       let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp cacheStats stage4Out
-      let json ← Par.sequentialJson recp.toJson outBin parRefused
+      let json ← Par.sequentialJson recp.toJson outBin (parRefused.map (·.1))
       if !recPath.isEmpty then
         ArtifactCache.writeFileAtomic recPath (json ++ "\n")
       IO.println json

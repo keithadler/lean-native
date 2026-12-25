@@ -151,7 +151,7 @@ the runtime.
 
 ### Initializer execution for frontend elaboration
 
-`LeanNative/Driver/Main.lean`, 497 lines
+`LeanNative/Driver/Main.lean`, 500 lines
 
 - **Does:** Parses CLI commands (`lint`, `self-test`, `backend-plan`, `fast-check`, `emit-llvm`,
   `build-exe`, `optimize`, `census`) and invokes `unsafe Lean.enableInitializersExecution`

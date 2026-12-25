@@ -13,7 +13,7 @@ from pathlib import Path
 from e2e import BEFORE, PAR, compile_, edit, is_parallel, is_refused, rebuild, require
 
 COMPARE = ("  if LeanNative.Backend.LLVMLower.assembleModule withOps arch != some base then "
-           "return .error \"lowerPar\"\n")
+           "return refuse \"lowerPar\"\n")
 EXTRA = "spoiled_cache"
 DAMAGE = f"""open LeanNative.Backend.LLVMAst in
 def damage (ll : LLVMModule) : LLVMModule :=
