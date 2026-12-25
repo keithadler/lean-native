@@ -147,25 +147,25 @@ theorem term_den {ws : List W} {bo : Bool} {Γ : Env} {comp : Nat → Expr} {xe 
     exact ⟨f u v, .app (.app (f1 Γ) u1) v1, by rw [S.val, ← u2, ← v2]; exact f2 u v⟩
 
 /-- The type of a state. -/
-def St : List W → Type
+def Comps : List W → Type
   | [] => Unit
   | [w] => w.T
-  | w :: w' :: ws => w.T × St (w' :: ws)
+  | w :: w' :: ws => w.T × Comps (w' :: ws)
 
 /-- Its components as numbers. -/
-def nums : (ws : List W) → St ws → List Nat
+def nums : (ws : List W) → Comps ws → List Nat
   | [], _ => []
   | [w], a => [w.num a]
   | w :: w' :: ws, (a, b) => w.num a :: nums (w' :: ws) b
 
-theorem state_ty : ∀ ws : List W, ws ≠ [] → Ty (stateType ws) (St ws)
+theorem state_ty : ∀ ws : List W, ws ≠ [] → Ty (stateType ws) (Comps ws)
   | [], h => absurd rfl h
   | [w], _ => w.ty
   | w :: w' :: ws, _ => .prod w.ty (state_ty (w' :: ws) (by simp))
 
 theorem tuple_den {Γ : Env} : ∀ {ws : List W} {es : List Expr} {ns : List Nat}, ws ≠ [] → es.length = ws.length →
     ns.length = ws.length → (∀ i < ws.length, Stands Γ (es.getD i default) (ws.getD i .w8) (ns.getD i 0)) →
-    ∃ v : St ws, Den Γ (tupleOf (ws.zip es)) (St ws) v ∧ nums ws v = ns
+    ∃ v : Comps ws, Den Γ (tupleOf (ws.zip es)) (Comps ws) v ∧ nums ws v = ns
   | [], _, _, h, _, _, _ => absurd rfl h
   | [w], [e], [n], _, _, _, h => by
     obtain ⟨a, h1, h2⟩ := h 0 (by simp)
@@ -177,13 +177,13 @@ theorem tuple_den {Γ : Env} : ∀ {ws : List W} {es : List Expr} {ns : List Nat
     have t : ((w' :: ws).zip (e' :: es)).map (·.1) = w' :: ws := List.map_fst_zip (by simp at h1 ⊢; omega)
     refine ⟨(a, v), ?_, ?_⟩
     · show Den Γ (Lean.mkApp4 (mkConst ``Prod.mk [0, 0]) w.type (stateType (((w' :: ws).zip (e' :: es)).map (·.1))) e
-        (tupleOf ((w' :: ws).zip (e' :: es)))) (w.T × St (w' :: ws)) (Prod.mk a v)
+        (tupleOf ((w' :: ws).zip (e' :: es)))) (w.T × Comps (w' :: ws)) (Prod.mk a v)
       rw [t]
       exact .app (.app (.mk w.ty (state_ty _ (by simp))) a1) v1
     · show w.num a :: nums (w' :: ws) v = n :: ns
       rw [v2, show w.num a = n from a2]
 
-theorem proj_den {Γ : Env} : ∀ {ws : List W} {s : Expr} {v : St ws}, Den Γ s (St ws) v → ∀ i < ws.length,
+theorem proj_den {Γ : Env} : ∀ {ws : List W} {s : Expr} {v : Comps ws}, Den Γ s (Comps ws) v → ∀ i < ws.length,
     Stands Γ (projOf ws s i) (ws.getD i .w8) ((nums ws v).getD i 0)
   | [w], s, v, h, 0, _ => ⟨v, h, rfl⟩
   | w :: w' :: ws, s, (a, b), h, 0, _ => ⟨a, .app (.fst w.ty (state_ty _ (by simp))) h, rfl⟩
@@ -217,7 +217,7 @@ theorem Fold.source_den {F : Fold} (h : F.Ok) :
   have ne : F.widths ≠ [] := by have := h.widths; have := h.dim1; intro e; simp [e] at *; omega
   have ty := state_ty _ ne
   -- the step
-  have step : ∀ (Γ : Env) (p : St F.widths × UInt8), ∃ v : St F.widths,
+  have step : ∀ (Γ : Env) (p : Comps F.widths × UInt8), ∃ v : Comps F.widths,
       Den (⟨_, p.2⟩ :: ⟨_, p.1⟩ :: Γ) (tupleOf (F.widths.zip (F.steps.map (S.term F.widths (projOf F.widths (.bvar 1)) (.bvar 0))))) _ v ∧
         nums _ v = F.stepV (nums _ p.1) p.2.toNat := by
     rintro Γ ⟨a, x⟩
@@ -230,7 +230,7 @@ theorem Fold.source_den {F : Fold} (h : F.Ok) :
     rw [w] at t
     simpa [Fold.stepV, List.getD_eq_getElem?_getD, hi] using t
   -- the seeds
-  have seed : ∀ Γ : Env, ∃ v : St F.widths, Den Γ (tupleOf (F.widths.zip ((F.widths.zip F.seeds).map fun (w, n) =>
+  have seed : ∀ Γ : Env, ∃ v : Comps F.widths, Den Γ (tupleOf (F.widths.zip ((F.widths.zip F.seeds).map fun (w, n) =>
       (S.lit w n).term F.widths (fun _ => .bvar 0) (.bvar 0)))) _ v ∧ nums _ v = F.seeds := by
     intro Γ
     refine tuple_den ne (by simp [h.widths, h.seeds]) (by simp [h.widths, h.seeds]) fun i hi => ?_
@@ -243,7 +243,7 @@ theorem Fold.source_den {F : Fold} (h : F.Ok) :
       simp [List.getElem?_zip_eq_some, hi, hs]
     simpa [List.getD_eq_getElem?_getD, hi, hs, S.term, z] using this
   -- the result
-  have fin : ∀ (Γ : Env) (a : St F.widths), Stands (⟨_, a⟩ :: Γ) (F.finish.term F.widths (projOf F.widths (.bvar 0)) (.bvar 0))
+  have fin : ∀ (Γ : Env) (a : Comps F.widths), Stands (⟨_, a⟩ :: Γ) (F.finish.term F.widths (projOf F.widths (.bvar 0)) (.bvar 0))
       (F.finish.width F.widths) (F.finish.val (nums _ a) 0) := fun Γ a =>
     term_den (bo := false) (proj_den (ws := F.widths) (s := .bvar 0) (v := a) (.bvar rfl)) (fun h => by cases h) _ h.finish
   have step' := fun d : ByteArray => Classical.axiomOfChoice (step [⟨_, d⟩])
@@ -258,7 +258,7 @@ theorem Fold.source_den {F : Fold} (h : F.Ok) :
       (.app (.prim (by simp [prims])) (.bvar rfl))
   · rw [(hr d _).2, foldl_list, List.foldl_map]
     congr 1
-    have : ∀ (l : List UInt8) (s : St F.widths),
+    have : ∀ (l : List UInt8) (s : Comps F.widths),
         nums _ (l.foldl (fun s x => f d (s, x)) s) = l.foldl (fun s x => F.stepV s x.toNat) (nums _ s) := by
       intro l; induction l with
       | nil => intro s; rfl
