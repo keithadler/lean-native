@@ -1,0 +1,24 @@
+mymk: own: metadata in [T.a, T.rec, T]
+ownctor: metadata in [T.a, T.rec]
+ownboth: metadata in [T.a, T.rec, T] 
+ok   x5_mdata_syntax_positions_rec                want KERNEL    got KERNEL    'REFUSED KERNEL Crate.rec: the kernel holds something else' err=''
+ok   x5_mdata_syntax_positions_rules              want KERNEL    got KERNEL    'REFUSED KERNEL Crate.rec: the kernel holds something else' err=''
+ok   x5_mdata_entry_order_rec                     want KERNEL    got KERNEL    'REFUSED KERNEL Invalid recursor Crate.rec' err=''
+ok   x5_partial_opaque_in_thm_proof               want UNSAFE    got UNSAFE    'REFUSED UNSAFE t depends on p, which is unsafe, partial or opaque' err=''
+ok   x5_recursor_rule_mentions_partial            want KERNEL    got KERNEL    'REFUSED KERNEL Invalid recursor Crate.rec' err=''
+ok   x5_mutual_head_type_moved                    want KERNEL    got KERNEL    'REFUSED KERNEL PB: PA is no inductive type of its module' err=''
+ok   x5_mutual_all_field_reversed                 want KERNEL    got KERNEL    "REFUSED KERNEL while replaying declaration 'PB.casesOn': (kernel) application type mismatch @PB.rec " err=''
+ok   x5_recursor_k_wrong                          want KERNEL    got KERNEL    'REFUSED KERNEL Invalid recursor Crate.rec' err=''
+ok   x5_ctor_numfields_wrong                      want KERNEL    got KERNEL    'REFUSED KERNEL Invalid constructor Crate.mk' err=''
+ok   x5_inductive_numindices_wrong                want KERNEL    got KERNEL    'REFUSED KERNEL Crate: the kernel holds something else' err=''
+ok   x5_inductive_isrec_wrong                     want KERNEL    got KERNEL    'REFUSED KERNEL Crate: the kernel holds something else' err=''
+ok   x5_duplicate_constant_divergent              want SHADOW    got SHADOW    'REFUSED SHADOW F defines f, which is in the table already' err=''
+ok   x5_mdata_name_missing_constant_in_thm_proof  want ACCEPTED  got ACCEPTED  'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.R' err=''
+ok   x5_mdata_induct_own_type_honest              want ACCEPTED  got ACCEPTED  'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.R' err=''
+ok   x5_mdata_induct_ownctor_honest               want ACCEPTED  got ACCEPTED  'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.R' err=''
+ok   x5_def_all_field_missing_constant            want ACCEPTED  got ACCEPTED  'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.R' err=''
+BAD  x5_bogus_unsafe_recursor_unreached           want ACCEPTED  got KERNEL    'REFUSED KERNEL Crate.rec is stored as unsafe or partial, the kernel holds a safe one' err=''
+ok   x5_two_rows_two_parts_same_module            want MODNAME   got MODNAME   'REFUSED MODNAME F is listed twice' err=''
+
+18 cases, 17 as expected, 1 not
+  not as expected: x5_bogus_unsafe_recursor_unreached want ACCEPTED got KERNEL

@@ -1,0 +1,53 @@
+fixtures in /var/lib/sandboxed-node/.scratch/job-fc29fa44-097a-4d9c-8b88-7269af49f4e6/tmp/replace-gate-e5desy87
+ok    planted_wrong_k                              want 1 KERNEL   got 1 "REFUSED KERNEL while replaying declaration 't': (kernel) dec"
+ok    planted_wrong_k~ok                           want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    planted_swapped_args                         want 1 KERNEL   got 1 "REFUSED KERNEL while replaying declaration 't': (kernel) dec"
+ok    planted_swapped_args~ok                      want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    shadow_denote_lies                           want 1 SHADOW   got 1 'REFUSED SHADOW X defines LeanNative.Replace.Op.sub.elim, whi'
+ok    shadow_denote_lies~ok                        want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    shadow_denote_same_meaning                   want 1 SHADOW   got 1 'REFUSED SHADOW X defines LeanNative.Replace.Op.sub.elim, whi'
+ok    shadow_denote_same_meaning~ok                want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    shadow_unchanged_copy                        want 1 SHADOW   got 1 'REFUSED SHADOW X defines LeanNative.Replace.Op.sub.elim, whi'
+ok    shadow_unchanged_copy~ok                     want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    shadow_bogus_proof                           want 1 SHADOW   got 1 'REFUSED SHADOW X defines Nat.add_comm, which is in the base'
+ok    shadow_bogus_proof~ok                        want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    shadow_two_user_modules                      want 1 SHADOW   got 1 'REFUSED SHADOW Y defines one, which is in the table already'
+ok    shadow_two_user_modules~ok                   want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    shadow_init_constant                         want 1 SHADOW   got 1 'REFUSED SHADOW X defines UInt64.sub, which is in the base'
+ok    shadow_init_constant~ok                      want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    forged_word_def                              want 1 KERNEL   got 1 "REFUSED KERNEL while replaying declaration 'p01': (kernel) d"
+ok    forged_word_def~ok                           want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    forged_word_ctor                             want 1 KERNEL   got 1 "REFUSED KERNEL while replaying declaration 'w01': (kernel) d"
+ok    forged_word_ctor~ok                          want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    forged_word_type                             want 1 KERNEL   got 1 "REFUSED KERNEL while replaying declaration 'russell': (kerne"
+ok    forged_word_type~ok                          want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    module_named_Init.X                          want 1 MODNAME  got 1 'REFUSED MODNAME Init.X is a reserved name'
+ok    module_named_Init.X~ok                       want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    module_named_Std.X                           want 1 MODNAME  got 1 'REFUSED MODNAME Std.X is a reserved name'
+ok    module_named_Std.X~ok                        want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    module_named_Lean.X                          want 1 MODNAME  got 1 'REFUSED MODNAME Lean.X is a reserved name'
+ok    module_named_Lean.X~ok                       want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    module_named_Lean                            want 1 MODNAME  got 1 'REFUSED MODNAME Lean is a reserved name'
+ok    module_named_Lean~ok                         want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    module_named_LeanNative.X                    want 1 MODNAME  got 1 'REFUSED MODNAME LeanNative.X is a reserved name'
+ok    module_named_LeanNative.X~ok                 want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    module_named_LeanNative.Roadmap.Replace.X    want 1 MODNAME  got 1 'REFUSED MODNAME LeanNative.Roadmap.Replace.X is a reserved n'
+ok    module_named_LeanNative.Roadmap.Replace.X~ok want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    flag_is_module                               want 1 PARTS    got 1 'REFUSED PARTS F takes part in the module system'
+ok    flag_is_module~ok                            want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    table_leaves_exchanged                       want 1 IMPORT   got 1 'REFUSED IMPORT the file listed as F was built under another '
+ok    table_leaves_exchanged~ok                    want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    constNames_other_name                        want 1 IMPORT   got 1 'REFUSED IMPORT F: constant f is listed as somethingElse'
+ok    constNames_other_name~ok                     want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    constNames_other_length                      want 1 IMPORT   got 1 'REFUSED IMPORT F: 0 names for 1 constants'
+ok    constNames_other_length~ok                   want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    k_free_variable_planted                      want 1 KERNEL   got 1 "REFUSED KERNEL while replaying declaration 't': (kernel) dec"
+ok    k_free_variable_planted~ok                   want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    k_metadata_planted                           want 1 DECODE   got 1 'REFUSED DECODE k is not made of constructors and raw literal'
+ok    k_metadata_planted~ok                        want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    csimp_on_base_constant                       want 1 ATTR     got 1 'REFUSED ATTR Nat.gcd, reached from f, has csimp in R'
+ok    csimp_on_base_constant~ok                    want 0 ACCEPTED got 0 'ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNativ'
+ok    builtin_init_on_f                            want 1 ATTR     got 1 'REFUSED ATTR f, reached from f, has builtin_init in F'
+ok    builtin_init_on_f~ok                         want 0 ACCEPTED got 0 'ACCEPTED f { params := [], count := LeanNative.Replace.Exp.l'
+ok    order_KERNEL_before_ATTR                     want 1 KERNEL   got 1 "REFUSED KERNEL while replaying declaration 't': (kernel) dec"
+TOTAL 51 cases, 51 passed, 0 failed

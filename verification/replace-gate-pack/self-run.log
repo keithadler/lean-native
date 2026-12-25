@@ -1,0 +1,72 @@
+ok    accepted: passes
+ok    refused: passes
+ok    first of two codes: passes
+ok    second of two codes: passes
+ok    third code: fails (CODE)
+ok    usage: passes
+ok    ACCEPTED plus a second line: fails (stdout is not exactly one line with one final newline)
+ok    ACCEPTED twice: fails (stdout is not exactly one line with one final newline)
+ok    ACCEPTED plus an empty line: fails (stdout is not exactly one line with one final newline)
+ok    ACCEPTED plus text without newline: fails (stdout is not exactly one line with one final newline)
+ok    ACCEPTED without final newline: fails (stdout is not exactly one line with one final newline)
+ok    ACCEPTED after a carriage return: fails (stdout is not exactly one line with one final newline)
+ok    ACCEPTED for another function: fails (not the one expected ACCEPTED line)
+ok    ACCEPTED with stderr: fails (output on stderr: warning)
+ok    REFUSED BASE then ACCEPTED: fails (stdout is not exactly one line with one final newline)
+ok    bare REFUSED BASE then ACCEPTED: fails (stdout is not exactly one line with one final newline)
+ok    REFUSED BASE then ACCEPTED, exit 0: fails (exit code )
+ok    REFUSED BASE then ACCEPTED, want ACCEPTED: fails (stdout is not exactly one line with one final newline)
+ok    no detail: fails (not `REFUSED <CODE> <detail>` with a non-empty detail)
+ok    empty detail: fails (not `REFUSED <CODE> <detail>` with a non-empty detail)
+ok    blank detail: fails (not `REFUSED <CODE> <detail>` with a non-empty detail)
+ok    REFUSED without newline: fails (stdout is not exactly one line with one final newline)
+ok    nothing on stdout: fails (stdout is not exactly one line with one final newline)
+ok    internal failure: fails (exit code boom)
+ok    internal failure that prints a refusal: fails (exit code )
+ok    timeout: fails (time limit)
+ok    exit 3, want ACCEPTED: fails (exit code )
+ok    exit 3, want a refusal: fails (exit code )
+ok    exit 3, want exit 2: fails (exit code usage)
+ok    exit 134, want ACCEPTED: fails (exit code )
+ok    exit 134, want a refusal: fails (exit code )
+ok    exit 134, want exit 2: fails (exit code usage)
+ok    death by SIGABRT, want ACCEPTED: fails (exit code )
+ok    death by SIGABRT, want a refusal: fails (exit code )
+ok    death by SIGABRT, want exit 2: fails (exit code usage)
+ok    death by SIGSEGV, want ACCEPTED: fails (exit code )
+ok    death by SIGSEGV, want a refusal: fails (exit code )
+ok    death by SIGSEGV, want exit 2: fails (exit code usage)
+JUDGE 38 tests, 0 failed
+accept-all.sh: exit 1; TOTAL 438 cases, 0 passed, 438 failed
+refuse-all.sh: exit 1; TOTAL 438 cases, 0 passed, 438 failed
+refuse-fixed.sh: exit 1; TOTAL 438 cases, 41 passed, 397 failed
+no-such-gate: exit 1; TOTAL 438 cases, 0 passed, 438 failed
+--only without a match: exit 2; run.sh: --only 'no_such_case' matches no case (the pattern must match a whole case name); nothing was run
+naive copy: TOTAL 20 cases, 20 passed, 0 failed (PARTIAL RUN, --only); failed: 
+naive pre-hash: TOTAL 20 cases, 18 passed, 2 failed (PARTIAL RUN, --only); failed: swap_base_after_first_open swap_base_in_place
+naive probe: TOTAL 20 cases, 17 passed, 3 failed (PARTIAL RUN, --only); failed: swap_base_after_first_open swap_base_before_first_open swap_base_in_place
+naive probe-pre-hash: TOTAL 20 cases, 15 passed, 5 failed (PARTIAL RUN, --only); failed: swap_base_after_first_open swap_base_after_second_open swap_base_before_first_open swap_base_in_place swap_base_in_place_second_close
+naive reopen: TOTAL 20 cases, 16 passed, 4 failed (PARTIAL RUN, --only); failed: swap_base_after_first_open swap_base_in_place swap_user_after_first_open swap_user_in_place
+naive peek: TOTAL 20 cases, 10 passed, 10 failed (PARTIAL RUN, --only); failed: swap_base_after_first_open swap_base_after_second_open swap_base_before_first_open swap_base_in_place swap_base_in_place_second_close swap_user_after_first_open swap_user_after_second_open swap_user_before_first_open swap_user_in_place swap_user_in_place_second_close
+naive load-first: TOTAL 20 cases, 14 passed, 6 failed (PARTIAL RUN, --only); failed: swap_base_after_first_open swap_base_before_first_open swap_base_in_place swap_user_after_first_open swap_user_before_first_open swap_user_in_place
+naive link: TOTAL 20 cases, 18 passed, 2 failed (PARTIAL RUN, --only); failed: swap_base_in_place swap_user_in_place
+naive recheck: TOTAL 20 cases, 16 passed, 4 failed (PARTIAL RUN, --only); failed: swap_base_after_first_open swap_base_in_place swap_user_after_first_open swap_user_in_place
+naive copy, all cases: TOTAL 438 cases, 249 passed, 189 failed
+naive copy-noenv, all cases: TOTAL 438 cases, 245 passed, 193 failed
+failed only when the variable is ignored: panic_env_0 panic_env_absent panic_env_empty panic_env_true
+rules, broken: none: TOTAL 82 cases, 82 passed, 0 failed (PARTIAL RUN, --only); failed: 
+rules, broken: no-recursors: TOTAL 82 cases, 67 passed, 15 failed (PARTIAL RUN, --only); failed: incomplete_mutual_second_rec incomplete_nested_rec incomplete_nested_rec_1 incomplete_nested_rec_last incomplete_plain incomplete_unreached moved_ctor moved_ctor_unreached moved_mutual_type moved_mutual_type_unreached moved_rec moved_rec_1 moved_rec_1_unreached moved_rec_unreached moved_rec_used_by_f
+rules, broken: no-nested: TOTAL 82 cases, 78 passed, 4 failed (PARTIAL RUN, --only); failed: incomplete_nested_rec_1 incomplete_nested_rec_last moved_rec_1 moved_rec_1_unreached
+rules, broken: short-of-last: TOTAL 82 cases, 81 passed, 1 failed (PARTIAL RUN, --only); failed: incomplete_nested_rec_last
+rules, broken: first-type-only: TOTAL 82 cases, 79 passed, 3 failed (PARTIAL RUN, --only); failed: incomplete_mutual_second_rec moved_mutual_type moved_mutual_type_unreached
+rules, broken: reached-only: TOTAL 82 cases, 77 passed, 5 failed (PARTIAL RUN, --only); failed: incomplete_unreached moved_ctor_unreached moved_mutual_type_unreached moved_rec_1_unreached moved_rec_unreached
+rules, broken: block-anywhere: TOTAL 82 cases, 73 passed, 9 failed (PARTIAL RUN, --only); failed: moved_ctor moved_ctor_unreached moved_mutual_type moved_mutual_type_unreached moved_rec moved_rec_1 moved_rec_1_unreached moved_rec_unreached moved_rec_used_by_f
+rules, broken: parts-follow: TOTAL 82 cases, 76 passed, 6 failed (PARTIAL RUN, --only); failed: part_dangling.ir part_dangling.ir.sig part_dangling.olean.private part_dangling.olean.server part_dangling_beside_quoted part_entry_link_loop
+rules, broken: abs-L-ok: TOTAL 82 cases, 81 passed, 1 failed (PARTIAL RUN, --only); failed: manifest_path_absolute_L
+rules, broken: abs-T-ok: TOTAL 82 cases, 81 passed, 1 failed (PARTIAL RUN, --only); failed: manifest_path_absolute_T
+rules, broken: empty-ok: TOTAL 82 cases, 81 passed, 1 failed (PARTIAL RUN, --only); failed: manifest_path_empty
+rules, broken: parts-olean-only: TOTAL 82 cases, 78 passed, 4 failed (PARTIAL RUN, --only); failed: part_named.ir part_named.ir.sig part_named.olean.private part_named.olean.server
+rules, broken: names-ok: TOTAL 82 cases, 72 passed, 10 failed (PARTIAL RUN, --only); failed: file_name_doubled_alone file_name_doubled_beside file_name_other_alone file_name_other_beside file_name_suffixed_alone file_name_suffixed_beside file_name_trailing_dot_alone file_name_trailing_dot_beside file_name_wrong_case_alone file_name_wrong_case_beside
+rules, broken: parts-by-module: TOTAL 82 cases, 77 passed, 5 failed (PARTIAL RUN, --only); failed: file_name_doubled_alone file_name_other_alone file_name_suffixed_alone file_name_trailing_dot_alone file_name_wrong_case_alone
+rules, broken: name-prefix: TOTAL 82 cases, 78 passed, 4 failed (PARTIAL RUN, --only); failed: file_name_doubled_alone file_name_doubled_beside file_name_suffixed_alone file_name_suffixed_beside
+rules, broken: name-nocase: TOTAL 82 cases, 80 passed, 2 failed (PARTIAL RUN, --only); failed: file_name_wrong_case_alone file_name_wrong_case_beside

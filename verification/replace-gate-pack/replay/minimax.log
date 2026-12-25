@@ -1,0 +1,35 @@
+ok  x00_baseline                       want ACCEPTED  got ACCEPTED  (3.7s) ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := Le
+ok  x01_part_beside_plain              want PARTS     got PARTS     (2.3s) REFUSED PARTS Thm: /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifacts/
+ok  x02_part_beside_quoted_dot         want PARTS     got PARTS     (2.3s) REFUSED PARTS A.«x.y»: /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifa
+ok  x03_file_name_keeps_guillemets     want PARTS     got PARTS     (2.3s) REFUSED PARTS A.«x.y»: /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifa
+ok  x27_table_names_server_part        want PARTS     got PARTS     (2.3s) REFUSED PARTS Thm: /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifacts/
+ok  x18_symlink_part                   want PARTS     got PARTS     (2.5s) REFUSED PARTS Thm: /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifacts/
+ok  x17_dangling_symlink_part          want PARTS     got PARTS     (2.4s) REFUSED PARTS Thm: /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifacts/
+ok  x17_dangling_symlink_part~ok       want ACCEPTED  got ACCEPTED  (3.9s) ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := Le
+ok  x04_row_name_but_other_module      want IMPORT    got IMPORT    (2.5s) REFUSED IMPORT the file listed as A.«x.y» was built under another name
+ok  x05_reserved_root_quoted           want MODNAME   got MODNAME   (2.3s) REFUSED MODNAME «Init».Zz is a reserved name
+ok  x06_two_spellings_one_module       want MODNAME   got MODNAME   (2.4s) REFUSED MODNAME A.b is listed twice
+ok  x22_module_string_space            want MODNAME   got MODNAME   (2.3s) REFUSED MODNAME A. B is no module name
+ok  x23_module_string_unclosed_quote   want MODNAME   got MODNAME   (2.3s) REFUSED MODNAME A.«x is no module name
+ok  x24_quote_inside_component         want MODNAME   got MODNAME   (2.3s) REFUSED MODNAME A«x» is no module name
+ok  x07_rec_type_binder_name           want KERNEL    got KERNEL    (3.7s) REFUSED KERNEL T.rec: the kernel holds something else
+ok  x07_rec_type_binder_name~ok        want ACCEPTED  got ACCEPTED  (3.8s) ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := Le
+ok  x08_rec_type_binder_info           want KERNEL    got KERNEL    (3.8s) REFUSED KERNEL T.rec: the kernel holds something else
+ok  x09_ctor_type_binder_name          want KERNEL    got KERNEL    (3.7s) REFUSED KERNEL T.rec: the kernel holds something else
+ok  x10_inductive_param_binder_name    want KERNEL    got KERNEL    (3.8s) REFUSED KERNEL T.rec: the kernel holds something else
+ok  x11_rec_rule_rhs_binder_name       want KERNEL    got KERNEL    (3.8s) REFUSED KERNEL T.rec: the kernel holds something else
+ok  x12_def_value_binder_name          want ACCEPTED  got ACCEPTED  (3.7s) ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := Le
+ok  x13_def_value_mdata                want ACCEPTED  got ACCEPTED  (3.8s) ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := Le
+ok  x14_rec_type_mdata                 want KERNEL    got KERNEL    (3.8s) REFUSED KERNEL Invalid recursor T.rec
+ok  x15_thm_type_mdata                 want SHAPE     got SHAPE     (4.2s) REFUSED SHAPE t is not of the form f = K.denote k
+ok  x16_rec_in_other_module            want KERNEL    got KERNEL    (4.0s) REFUSED KERNEL T: T.rec is no recursor of its module
+ok  x16_rec_in_other_module~ok         want ACCEPTED  got ACCEPTED  (3.8s) ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := Le
+ok  x16c_rec_in_importing_module       want KERNEL    got KERNEL    (3.8s) REFUSED KERNEL T: T.rec is no recursor of its module
+ok  x16b_rec_removed_entirely          want KERNEL    got KERNEL    (3.8s) REFUSED KERNEL T: T.rec is no recursor of its module
+ok  x19_other_directory_same_module    want ACCEPTED  got ACCEPTED  (3.8s) ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := Le
+ok  x20_attr_two_hops                  want ATTR      got ATTR      (3.8s) REFUSED ATTR deep, reached from f, has implemented_by in F
+ok  x21_attr_in_thm_proof_only         want ACCEPTED  got ACCEPTED  (3.7s) ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := Le
+ok  x25_manifest_line_without_file     want BASE      got BASE      (2.4s) REFUSED BASE LeanNative/Roadmap/Replace/Kernel.olean.private is in the manifest but not on
+ok  x26_manifest_without_kernel_line   want BASE      got BASE      (3.2s) REFUSED BASE the manifest has no line for LeanNative/Roadmap/Replace/Kernel.olean
+
+33 cases, 33 as required, 0 differ

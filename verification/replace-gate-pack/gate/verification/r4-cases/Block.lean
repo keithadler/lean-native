@@ -1,0 +1,2 @@
+inductive ReviewToken where
+  | fresh

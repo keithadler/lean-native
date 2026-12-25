@@ -1,0 +1,5 @@
+nested 0 ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, in 
+param 0 ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, in 
+plain 0 ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, in 
+prop 0 ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, in 
+recarg 0 ACCEPTED f { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, in 

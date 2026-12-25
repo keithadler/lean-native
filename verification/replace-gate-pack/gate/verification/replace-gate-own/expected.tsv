@@ -1,0 +1,52 @@
+# case	exit	CODE	note (amendment, or A<n> of EVIDENCE.md in ../replace-gate)
+planted_wrong_k	1	KERNEL
+planted_wrong_k~ok	0	ACCEPTED
+planted_swapped_args	1	KERNEL
+planted_swapped_args~ok	0	ACCEPTED
+shadow_denote_lies	1	SHADOW
+shadow_denote_lies~ok	0	ACCEPTED	A1.3
+shadow_denote_same_meaning	1	SHADOW	A1.3
+shadow_denote_same_meaning~ok	0	ACCEPTED	A1.3
+shadow_unchanged_copy	1	SHADOW	A2
+shadow_unchanged_copy~ok	0	ACCEPTED	A2
+shadow_bogus_proof	1	SHADOW	A1.3
+shadow_bogus_proof~ok	0	ACCEPTED	A1.3
+shadow_two_user_modules	1	SHADOW	A1.3
+shadow_two_user_modules~ok	0	ACCEPTED	A1.3
+shadow_init_constant	1	SHADOW
+shadow_init_constant~ok	0	ACCEPTED
+forged_word_def	1	KERNEL	A1.1
+forged_word_def~ok	0	ACCEPTED	A1.1
+forged_word_ctor	1	KERNEL	A1.1
+forged_word_ctor~ok	0	ACCEPTED	A1.1
+forged_word_type	1	KERNEL	A1.1
+forged_word_type~ok	0	ACCEPTED	A1.1
+module_named_Init.X	1	MODNAME
+module_named_Init.X~ok	0	ACCEPTED
+module_named_Std.X	1	MODNAME
+module_named_Std.X~ok	0	ACCEPTED
+module_named_Lean.X	1	MODNAME
+module_named_Lean.X~ok	0	ACCEPTED
+module_named_Lean	1	MODNAME
+module_named_Lean~ok	0	ACCEPTED
+module_named_LeanNative.X	1	MODNAME
+module_named_LeanNative.X~ok	0	ACCEPTED
+module_named_LeanNative.Roadmap.Replace.X	1	MODNAME
+module_named_LeanNative.Roadmap.Replace.X~ok	0	ACCEPTED
+flag_is_module	1	PARTS	A1.4
+flag_is_module~ok	0	ACCEPTED	A1.4
+table_leaves_exchanged	1	IMPORT	A1.5
+table_leaves_exchanged~ok	0	ACCEPTED	A1.5
+constNames_other_name	1	IMPORT	A1.3
+constNames_other_name~ok	0	ACCEPTED	A1.3
+constNames_other_length	1	IMPORT	A1.3
+constNames_other_length~ok	0	ACCEPTED	A1.3
+k_free_variable_planted	1	KERNEL	A6
+k_free_variable_planted~ok	0	ACCEPTED	A6
+k_metadata_planted	1	DECODE
+k_metadata_planted~ok	0	ACCEPTED
+csimp_on_base_constant	1	ATTR	A1.2
+csimp_on_base_constant~ok	0	ACCEPTED	A1.2
+builtin_init_on_f	1	ATTR	A1.2
+builtin_init_on_f~ok	0	ACCEPTED	A1.2
+order_KERNEL_before_ATTR	1	KERNEL

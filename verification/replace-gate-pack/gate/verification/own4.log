@@ -1,0 +1,23 @@
+#[ReviewToken.recOn, ReviewToken.rec]
+#[NTree.brecOn_2, NLeaf.brecOn.go, NLeaf.brecOn, NTree.rec, NLeaf.brecOn.eq, NTree.brecOn_1.go, NTree.brecOn_1, NTree.brecOn_2.go, NTree.rec_1, NLeaf.rec, NLeaf.recOn, NTree.brecOn.eq, NTree.brecOn, NTree.brecOn.go, NTree.rec_2, NTree.brecOn_2.eq, NTree.recOn, NTree.brecOn_1.eq]
+== /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifacts/roadmap-dec19/campaign/exp/pack6-runs/gatebuild2-b
+ok   block_full want 0 got 0 ACCEPTED topWord { params := [], count := LeanNative.Replace.Exp.lit 0, init := LeanNative.Replace.Exp.lit 184 
+ok   block_norec want 1 got 1 REFUSED KERNEL ReviewToken: ReviewToken.rec is no recursor of its module 
+ok   nest_full want 0 got 0 ACCEPTED topWord { params := [], count := LeanNative.Replace.Exp.lit 0, init := LeanNative.Replace.Exp.lit 184 
+ok   nest_norec want 1 got 1 REFUSED KERNEL NTree: NTree.rec is no recursor of its module 
+ok   nest_norec2 want 1 got 1 REFUSED KERNEL NLeaf: NLeaf.rec is no recursor of its module 
+ok   nest_norec_1 want 1 got 1 REFUSED KERNEL NTree: NTree.rec_1 is no recursor of its module 
+ok   nest_norec_last want 1 got 1 REFUSED KERNEL NTree: NTree.rec_2 is no recursor of its module 
+ok   manifest_absolute want 2 got 2  usage: manifest: the path /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifacts/roadmap-dec19/campaign/exp/pack6-runs/gatebuild2-b/LeanNative/Roadmap/Replace/Kernel.olean is not relat
+ok   manifest_empty_path want 2 got 2  usage: manifest: the path is not relative
+ok   manifest_other_relative want 0 got 0 ACCEPTED topWord { params := [], count := LeanNative.Replace.Exp.lit 0, init := LeanNative.Replace.Exp.lit 184 
+ok   used_full want 0 got 0 ACCEPTED topWord { params := [], count := LeanNative.Replace.Exp.lit 0, init := LeanNative.Replace.Exp.lit 184 
+ok   used_norec want 1 got 1 REFUSED MISSING ReviewToken.rec not found, needed by useRec 
+ok   part_alone.olean.server want 0 got 0 ACCEPTED topWord { params := [], count := LeanNative.Replace.Exp.lit 0, init := LeanNative.Replace.Exp.lit 184 
+ok   part_beside.olean.server want 1 got 1 REFUSED PARTS Checks: /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifacts/roadmap-dec19/cam 
+ok   part_alone.olean.private want 0 got 0 ACCEPTED topWord { params := [], count := LeanNative.Replace.Exp.lit 0, init := LeanNative.Replace.Exp.lit 184 
+ok   part_beside.olean.private want 1 got 1 REFUSED PARTS Checks: /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifacts/roadmap-dec19/cam 
+ok   part_alone.ir want 0 got 0 ACCEPTED topWord { params := [], count := LeanNative.Replace.Exp.lit 0, init := LeanNative.Replace.Exp.lit 184 
+ok   part_beside.ir want 1 got 1 REFUSED PARTS Checks: /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifacts/roadmap-dec19/cam 
+ok   part_alone.ir.sig want 0 got 0 ACCEPTED topWord { params := [], count := LeanNative.Replace.Exp.lit 0, init := LeanNative.Replace.Exp.lit 184 
+ok   part_beside.ir.sig want 1 got 1 REFUSED PARTS Checks: /var/lib/sandboxed-node/e3ec93f8-d9f3-4bc5-906c-5d7ed38017e1/artifacts/roadmap-dec19/cam 

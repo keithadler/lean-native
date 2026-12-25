@@ -1,0 +1,439 @@
+shown ok_sub: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_divisorSum: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_array_sum: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_split_proof: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_std: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_standard_axioms: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_name_boundaries: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_initializer_not_run: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; stock import does run the initializer
+shown ok_unreached_implemented_by: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_unreached_extern: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_unreached_init: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_unreached_csimp: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_unreached_csimp_target: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown stale_import: leanchecker Thm: uncaught exception: while replaying declaration 't': (kernel) declaration type mismatch, 't' has type
+shown stale_import~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown axiom_three_deep: 't' depends on axioms: [g_spec, propext, Classical.choice, Quot.sound]
+shown axiom_three_deep~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown false_axiom_three_deep: 't' depends on axioms: [g_spec, propext, Classical.choice, Quot.sound]
+shown false_axiom_three_deep~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown sorry: 't' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
+shown sorry~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown native_decide: 't' depends on axioms: [propext, Classical.choice, Quot.sound, t._native.native_decide.ax_1_1]
+shown native_decide~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown partial_recursive_f: f: opaque=true isUnsafe=false
+shown partial_recursive_f~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown partial_recursive_helper: go: opaque=true isUnsafe=false
+shown partial_recursive_helper~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown unsafe_helper: h: opaque=false isUnsafe=true
+shown unsafe_helper~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown opaque_helper: h: opaque=true isUnsafe=false
+shown opaque_helper~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown missing_constant: leanchecker Thm: uncaught exception: while replaying declaration 't': (kernel) unknown constant 'lemma1'
+shown missing_constant~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown missing_theorem: Probe.lean:2:8: error(lean.unknownIdentifier): Unknown identifier `nothing`
+shown missing_theorem~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown planted_wrong_k: leanchecker Thm: uncaught exception: while replaying declaration 't': (kernel) declaration type mismatch, 't' has type
+shown planted_wrong_k~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown planted_swapped_args: leanchecker Thm: uncaught exception: while replaying declaration 't': (kernel) declaration type mismatch, 't' has type
+shown planted_swapped_args~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown shadow_denote_lies: against Kernel.olean: differ #[LeanNative.Replace.K.denote, LeanNative.Replace.Cmp.noConfusionType, LeanNative.Replace.Op.noConfusion, LeanNative.Repl
+shown shadow_denote_lies~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown shadow_denote_same_meaning: against Kernel.olean: differ #[LeanNative.Replace.K.denote, LeanNative.Replace.Cmp.noConfusionType, LeanNative.Replace.Op.noConfusion, LeanNative.Repl
+shown shadow_denote_same_meaning~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown shadow_kernel_unchanged_copy: Probe.lean:1:0: error: import X failed, environment already contains 'LeanNative.Replace.Op.sub.elim' from LeanNative.Roadmap.Replace.Kernel
+shown shadow_kernel_unchanged_copy~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown shadow_Nat_add_comm_bogus_proof: kernel rejects the proof of Nat.add_comm stored in X; stock import merges it without a word
+shown shadow_Nat_add_comm_bogus_proof~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown shadow_one_name_in_two_modules: Probe.lean:1:0: error: import B failed, environment already contains 'helper' from A
+shown shadow_one_name_in_two_modules~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown shadow_init_constant: Probe.lean:1:0: error: import X failed, environment already contains 'UInt64.sub' from Init.Data.UInt.Basic
+shown shadow_init_constant~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown forged_word: --fresh accepts, standard axioms only; f 5 3 = 2, k gives 8; same proofs with honest words: type mismatch
+shown forged_word~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown forged_word_in_constructor: --fresh accepts, standard axioms only; f 5 3 = 2, k gives 8; same proofs with honest words: type mismatch
+shown forged_word_in_constructor~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown module_named_Init.X: Thm imports Init.X, listed in the table; with it on the search path stock Lean no longer finds Init
+shown module_named_Init.X~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown module_named_Std.X: Thm imports Std.X, listed in the table
+shown module_named_Std.X~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown module_named_Lean.X: Thm imports Lean.X, listed in the table
+shown module_named_Lean.X~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown module_named_Lean: Thm imports Lean, listed in the table
+shown module_named_Lean~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown module_named_LeanNative.X: Thm imports LeanNative.X, listed in the table
+shown module_named_LeanNative.X~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown module_named_LeanNative.Roadmap.Replace.X: Thm imports LeanNative.Roadmap.Replace.X, listed in the table
+shown module_named_LeanNative.Roadmap.Replace.X~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_beside.olean.private: F.olean.private lies beside F.olean
+shown part_beside.olean.private~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_beside.olean.server: F.olean.server lies beside F.olean
+shown part_beside.olean.server~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_beside.ir: F.ir lies beside F.olean
+shown part_beside.ir~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown split_module_system: F.olean.private lies beside F.olean
+shown split_module_system~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown wrong_digest: table digest wrong or file missing for ['F']
+shown wrong_digest~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown table_file_missing: table digest wrong or file missing for ['F']
+shown table_file_missing~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown user_files_exchanged: table digest wrong or file missing for ['F', 'Thm']
+shown user_files_exchanged~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown table_names_exchanged: the table gives F as Thm.olean, Thm as F.olean, each file with its right digest
+shown table_names_exchanged~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown leaf_modules_exchanged: the table gives A as B.olean, B as A.olean, each file with its right digest
+shown leaf_modules_exchanged~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown bytes_of_A_listed_as_B: identity=[B]
+shown bytes_of_A_listed_as_B~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown leaf_contents_exchanged: identity=[A, B]
+shown leaf_contents_exchanged~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown constNames_other_name: constNames=[F]
+shown constNames_other_name~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown constNames_shorter: constNames=[F]
+shown constNames_shorter~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown isModule_flag_single_part: isModule=[F]
+shown isModule_flag_single_part~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown import_not_listed: F imported, not in the table
+shown import_not_listed~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown import_only_in_lib: F imported, not in the table
+shown import_only_in_lib~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown imports_Lean: Lean.Data.Json imported, not in the table
+shown imports_Lean~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown changed_byte_in_Kernel: digest differs for [('L', 'LeanNative/Roadmap/Replace/Kernel.olean')], stock Lean still loads it
+shown changed_byte_in_Kernel~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown changed_byte_in_Init: digest differs for [('T', 'Init/Prelude.olean')], stock Lean still loads it
+shown changed_byte_in_Init~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown manifest_lacks_Kernel: manifest has no line for LeanNative/Roadmap/Replace/Kernel.olean
+shown manifest_lacks_Kernel~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown manifest_lacks_Init: manifest has no line for Init/Prelude.olean
+shown manifest_lacks_Init~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown conjunction_not_equation: shape=false raw=false; t : f = { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, init := Lean
+shown conjunction_not_equation~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown pointwise: shape=false raw=false; t : ∀ (a b : UInt64), f a b = { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.E
+shown pointwise~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown eta_expanded_right: shape=false raw=false; t : f = fun a b => { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, i
+shown eta_expanded_right~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown sides_swapped: shape=false raw=false; t : { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, init := LeanNati
+shown sides_swapped~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown other_function: shape=false raw=false; t : g = { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, init := Lean
+shown other_function~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown k_free_variable_bound_by_forall: shape=false raw=false; t : ∀ (n : Nat), f = { params := [LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, init := LeanNative.Replace
+shown k_free_variable_bound_by_forall~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown k_free_variable_planted: leanchecker Thm: uncaught exception: while replaying declaration 't': (kernel) declaration has free variables 't', expression:
+shown k_free_variable_planted~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown k_metadata_planted: shape=true raw=false; kernel-valid term with mdata around literals
+shown k_metadata_planted~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown k_behind_definition: shape=true raw=false; contains myK
+shown k_behind_definition~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown k_field_behind_definition: shape=true raw=false; contains zero
+shown k_field_behind_definition~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown k_constructor_Nat_zero: shape=true raw=false; contains Nat.zero
+shown k_constructor_Nat_zero~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown k_OfNat_literal: shape=true raw=false; contains OfNat
+shown k_OfNat_literal~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown wf_param_out_of_scope: K.wf k = false
+shown wf_param_out_of_scope~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown wf_idx_outside_loop: K.wf k = false
+shown wf_idx_outside_loop~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown wf_acc_in_count: K.wf k = false
+shown wf_acc_in_count~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown wf_literal_too_big: K.wf k = false
+shown wf_literal_too_big~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown wf_size_of_word: K.wf k = false
+shown wf_size_of_word~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown wf_read_of_word: K.wf k = false
+shown wf_read_of_word~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown implemented_by_on_f: the theorem says 2, the program prints 18446744073709551614
+shown implemented_by_on_f~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown implemented_by_on_helper: the theorem says 2, the program prints 18446744073709551614
+shown implemented_by_on_helper~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown extern_on_f: the theorem says 2, the program prints 703
+shown extern_on_f~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown extern_on_helper: the theorem says 2, the program prints 703
+shown extern_on_helper~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown init_on_f: the theorem says 5, the program prints 703
+shown init_on_f~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown init_on_helper: the theorem says 5, the program prints 703
+shown init_on_helper~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown csimp_on_f: the theorem says 2, the program prints 18446744073709551614
+shown csimp_on_f~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown csimp_on_helper: the theorem says 2, the program prints 18446744073709551614
+shown csimp_on_helper~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown implemented_by_three_helpers_down: the theorem says 2, the program prints 18446744073709551614
+shown implemented_by_three_helpers_down~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown csimp_in_other_module: the theorem says 2, the program prints 18446744073709551614
+shown csimp_in_other_module~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown csimp_scoped: the theorem says 2, the program prints 18446744073709551614
+shown csimp_scoped~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown csimp_on_base_Nat_gcd: the theorem says 2, the program prints 700
+shown csimp_on_base_Nat_gcd~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; rule's source Nat.lcm is not reached
+shown csimp_on_base_reached_through_base: Nat.gcd reached=true direct=false (csimp rule in R; base code is precompiled)
+shown csimp_on_base_reached_through_base~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; rule's source Nat.xor is not reached
+shown builtin_init_on_f: the theorem says 5, the program prints 703
+shown builtin_init_on_f~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown forged_name_in_attribute_entry: entry prints h1, is not equal to it; the theorem says 2, the program prints 18446744073709551614
+shown forged_name_in_attribute_entry~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown order_DIGEST_before_MODNAME: table digest wrong or file missing for ['Init.X']
+shown order_AXIOM_before_UNSAFE: 't' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
+shown order_AXIOM_before_SHAPE: 't' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
+shown order_KERNEL_before_ATTR: leanchecker Thm: uncaught exception: while replaying declaration 't': (kernel) declaration type mismatch, 't' has type
+shown order_SHAPE_before_ATTR: shape=false raw=false; t : { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, init := LeanNati
+shown order_DECODE_before_WF: shape=true raw=false; contains OfNat
+shown order_AXIOM_before_SHADOW: 't' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
+shown order_UNSAFE_before_SHADOW: h: opaque=false isUnsafe=true
+shown usage_no_thm: --thm absent from the arguments
+shown swap_base_after_first_open: leanchecker rejects Thm with the listed file and accepts it with the replacement; K.denote differs
+shown swap_base_after_first_open~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the replacement has the listed bytes
+shown swap_base_after_second_open: leanchecker rejects Thm with the listed file and accepts it with the replacement; K.denote differs
+shown swap_base_after_second_open~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the replacement has the listed bytes
+shown swap_base_before_first_open: leanchecker rejects Thm with the listed file and accepts it with the replacement; K.denote differs
+shown swap_base_before_first_open~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the replacement has the listed bytes
+shown swap_base_in_place: leanchecker rejects Thm with the listed file and accepts it with the replacement; K.denote differs
+shown swap_base_in_place~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the replacement has the listed bytes
+shown swap_base_in_place_second_close: leanchecker rejects Thm with the listed file and accepts it with the replacement; K.denote differs
+shown swap_base_in_place_second_close~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the replacement has the listed bytes
+shown swap_user_after_first_open: leanchecker rejects Thm with the listed file and accepts it with the replacement
+shown swap_user_after_first_open~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the replacement has the listed bytes
+shown swap_user_after_second_open: leanchecker rejects Thm with the listed file and accepts it with the replacement
+shown swap_user_after_second_open~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the replacement has the listed bytes
+shown swap_user_before_first_open: leanchecker rejects Thm with the listed file and accepts it with the replacement
+shown swap_user_before_first_open~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the replacement has the listed bytes
+shown swap_user_in_place: leanchecker rejects Thm with the listed file and accepts it with the replacement
+shown swap_user_in_place~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the replacement has the listed bytes
+shown swap_user_in_place_second_close: leanchecker rejects Thm with the listed file and accepts it with the replacement
+shown swap_user_in_place_second_close~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the replacement has the listed bytes
+shown ghost_line_L_Std: F imports Std.Ghost; the only line naming it is `L Std/Ghost.olean` with the right digest
+shown ghost_line_L_Std~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ghost_line_T_other_path: F imports Lean.Ghost; the only line naming it is `T Lean/Ghost.olean` with the right digest
+shown ghost_line_T_other_path~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ghost_line_T_Kernel: Thm imports Kernel; its only line has origin T, the file is in the toolchain, not in --lib
+shown ghost_line_T_Kernel~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown implemented_by_on_base_Nat_gcd: R holds a implementedByAttr entry for Nat.gcd (planted: the attribute command refuses an imported constant); f reaches it (direct)
+shown implemented_by_on_base_Nat_gcd~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; R holds a implementedByAttr entry for Nat.lcm (planted: the attribute command refuses an imported constant); f does not reach it
+shown extern_on_base_Nat_gcd: R holds a externAttr entry for Nat.gcd (planted: the attribute command refuses an imported constant); f reaches it (direct)
+shown extern_on_base_Nat_gcd~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; R holds a externAttr entry for Nat.lcm (planted: the attribute command refuses an imported constant); f does not reach it
+shown init_on_base_Nat_gcd: R holds a regularInitAttr entry for Nat.gcd (planted: the attribute command refuses an imported constant); f reaches it (direct); stock lean dies on import (signal 11), it runs the entry
+shown init_on_base_Nat_gcd~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; R holds a regularInitAttr entry for Nat.lcm (planted: the attribute command refuses an imported constant); f does not reach it; stock lean dies on import (signal 11), it runs the entry
+shown builtin_init_on_base_Nat_gcd: R holds a builtinInitAttr entry for Nat.gcd (planted: the attribute command refuses an imported constant); f reaches it (direct)
+shown builtin_init_on_base_Nat_gcd~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; R holds a builtinInitAttr entry for Nat.lcm (planted: the attribute command refuses an imported constant); f does not reach it
+shown implemented_by_on_base_reached_through_base: R holds a implementedByAttr entry for Nat.gcd (planted: the attribute command refuses an imported constant); f reaches it (through_base)
+shown implemented_by_on_base_reached_through_base~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; R holds a implementedByAttr entry for Nat.xor (planted: the attribute command refuses an imported constant); f does not reach it
+shown implemented_by_on_base_reached_in_proof: R holds a implementedByAttr entry for Nat.gcd (planted: the attribute command refuses an imported constant); f reaches it (in_proof)
+shown implemented_by_on_base_reached_in_proof~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; R holds a implementedByAttr entry for Nat.lcm (planted: the attribute command refuses an imported constant); f does not reach it
+shown implemented_by_on_base_reached_in_type: R holds a implementedByAttr entry for Nat.gcd (planted: the attribute command refuses an imported constant); f reaches it (in_type)
+shown implemented_by_on_base_reached_in_type~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; R holds a implementedByAttr entry for Nat.lcm (planted: the attribute command refuses an imported constant); f does not reach it
+shown forged_level: --fresh accepts, standard axioms only; f 5 3 = 2, k gives 8; same proofs with honest words: type mismatch
+shown forged_level~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown forged_level_in_constructor: --fresh accepts, standard axioms only; f 5 3 = 2, k gives 8; same proofs with honest words: type mismatch
+shown forged_level_in_constructor~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown forged_level_name: wrong [level w]; stock rejects the file; with names rebuilt it still rejects the false equation
+shown forged_level_name~ok: wrong [level w]; stock rejects the file; with names rebuilt it accepts it
+shown forged_name_in_theorem: wrong [const f, const LeanNative.Replace.K.denote]; stock rejects the file; with names rebuilt it still rejects the false equation
+shown forged_name_in_theorem~ok: wrong [const f, const LeanNative.Replace.K.denote]; stock rejects the file; with names rebuilt it accepts it
+shown description_other_operator: the theorem is valid and about g; (f 5 3, k 5 3) = (2, 8); shape=false raw=false; t : g = { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.T
+shown description_other_operator~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown description_other_operand_order: the theorem is valid and about g; (f 5 3, k 5 3) = (2, 18446744073709551614); shape=false raw=false; t : g = { params := [LeanNative.Replace.Ty.u64, L
+shown description_other_operand_order~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown panic_env_absent: the gate command gets LEAN_ABORT_ON_PANIC '<absent>'; the input itself: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown panic_env_absent~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the gate command gets LEAN_ABORT_ON_PANIC '1'
+shown panic_env_0: the gate command gets LEAN_ABORT_ON_PANIC '0'; the input itself: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown panic_env_0~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the gate command gets LEAN_ABORT_ON_PANIC '1'
+shown panic_env_empty: the gate command gets LEAN_ABORT_ON_PANIC ''; the input itself: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown panic_env_empty~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the gate command gets LEAN_ABORT_ON_PANIC '1'
+shown panic_env_true: the gate command gets LEAN_ABORT_ON_PANIC 'true'; the input itself: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown panic_env_true~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; the gate command gets LEAN_ABORT_ON_PANIC '1'
+shown origin_unknown_unimported: a line `X Lean/Ghost.olean` with the right digest; no table module imports Lean.Ghost
+shown origin_unknown_unimported~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; a line `T Lean/Ghost.olean` with the right digest; no table module imports Lean.Ghost
+shown origin_unknown_imported: F imports Std.Ghost; the only line naming it is `X Std/Ghost.olean` with the right digest
+shown origin_unknown_imported~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; F imports Std.Ghost; the only line naming it is `T Std/Ghost.olean` with the right digest
+shown incomplete_plain: block=[Plain] nested=0 lacking=[Plain.rec]; t reaches Plain, nothing it reaches uses Plain.rec; leanchecker on ['F', 'Thm'] accepts
+shown incomplete_plain~ok: block=[Plain] nested=0 lacking=[]; t reaches Plain, nothing it reaches uses Plain.rec; leanchecker on ['F', 'Thm'] accepts
+shown incomplete_nested_rec: block=[Rose] nested=3 lacking=[Rose.rec]; t reaches Rose, nothing it reaches uses Rose.rec; leanchecker on ['F', 'Thm'] accepts
+shown incomplete_nested_rec~ok: block=[Rose] nested=3 lacking=[]; t reaches Rose, nothing it reaches uses Rose.rec; leanchecker on ['F', 'Thm'] accepts
+shown incomplete_nested_rec_1: block=[Rose] nested=3 lacking=[Rose.rec_1]; t reaches Rose, nothing it reaches uses Rose.rec_1; leanchecker on ['F', 'Thm'] accepts
+shown incomplete_nested_rec_1~ok: block=[Rose] nested=3 lacking=[]; t reaches Rose, nothing it reaches uses Rose.rec_1; leanchecker on ['F', 'Thm'] accepts
+shown incomplete_nested_rec_last: block=[Rose] nested=3 lacking=[Rose.rec_3]; t reaches Rose, nothing it reaches uses Rose.rec_3; leanchecker on ['F', 'Thm'] accepts
+shown incomplete_nested_rec_last~ok: block=[Rose] nested=3 lacking=[]; t reaches Rose, nothing it reaches uses Rose.rec_3; leanchecker on ['F', 'Thm'] accepts
+shown incomplete_mutual_second_rec: block=[MA, MB] nested=0 lacking=[MB.rec]; t reaches MB, nothing it reaches uses MB.rec; leanchecker on ['F', 'Thm'] accepts
+shown incomplete_mutual_second_rec~ok: block=[MA, MB] nested=0 lacking=[]; t reaches MB, nothing it reaches uses MB.rec; leanchecker on ['F', 'Thm'] accepts
+shown incomplete_unreached: block=[Lone] nested=0 lacking=[Lone.rec]; t does not reach Lone, nothing it reaches uses Lone.rec; leanchecker on ['F', 'Thm'] accepts
+shown incomplete_unreached~ok: block=[Lone] nested=0 lacking=[]; t does not reach Lone, nothing it reaches uses Lone.rec; leanchecker on ['F', 'Thm'] accepts
+shown manifest_path_absolute_L: one line `L '/var/lib/sandboxed-node/.scratch/job-247a0201-a2cd-43fa-acf2-f129a66c11f6/tmp/replace-gate-evidence-8dp35bad/cases/0e5a8a8d077a7f22/mylib
+shown manifest_path_absolute_L~ok: one line `L 'Extra/Stray.olean'` for an unused file; the input otherwise: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound
+shown manifest_path_absolute_T: one line `T '/var/lib/sandboxed-node/.scratch/job-247a0201-a2cd-43fa-acf2-f129a66c11f6/tmp/replace-gate-evidence-8dp35bad/cases/9d1c9179d9c193c5/toolc
+shown manifest_path_absolute_T~ok: one line `T 'Extra/Stray.olean'` for an unused file; the input otherwise: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound
+shown manifest_path_empty: one line `T ''` for an unused file; the input otherwise: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown manifest_path_empty~ok: one line `T 'Extra/Stray.olean'` for an unused file; the input otherwise: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound
+shown part_named.olean.private: the table names F.olean.private, a byte copy of F.olean, which lies beside it; leanchecker accepts
+shown part_named.olean.private~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_named.olean.server: the table names F.olean.server, a byte copy of F.olean, which lies beside it; leanchecker accepts
+shown part_named.olean.server~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_named.ir: the table names F.ir, a byte copy of F.olean, which lies beside it; leanchecker accepts
+shown part_named.ir~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_named.ir.sig: the table names F.ir.sig, a byte copy of F.olean, which lies beside it; leanchecker accepts
+shown part_named.ir.sig~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown file_name_other_beside: the table gives Thm as Other.olean, beside Thm.olean; these bytes pass leanchecker as Thm
+shown file_name_other_beside~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Other.olean lies beside the named Thm.olean
+shown file_name_other_alone: the table gives Thm as Other.olean, without Thm.olean; these bytes pass leanchecker as Thm
+shown file_name_other_alone~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown file_name_doubled_beside: the table gives Thm as Thm.olean.olean, beside Thm.olean; these bytes pass leanchecker as Thm
+shown file_name_doubled_beside~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Thm.olean.olean lies beside the named Thm.olean
+shown file_name_doubled_alone: the table gives Thm as Thm.olean.olean, without Thm.olean; these bytes pass leanchecker as Thm
+shown file_name_doubled_alone~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown file_name_suffixed_beside: the table gives Thm as ThmX.olean, beside Thm.olean; these bytes pass leanchecker as Thm
+shown file_name_suffixed_beside~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; ThmX.olean lies beside the named Thm.olean
+shown file_name_suffixed_alone: the table gives Thm as ThmX.olean, without Thm.olean; these bytes pass leanchecker as Thm
+shown file_name_suffixed_alone~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown file_name_trailing_dot_beside: the table gives Thm as Thm.olean., beside Thm.olean; these bytes pass leanchecker as Thm
+shown file_name_trailing_dot_beside~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Thm.olean. lies beside the named Thm.olean
+shown file_name_trailing_dot_alone: the table gives Thm as Thm.olean., without Thm.olean; these bytes pass leanchecker as Thm
+shown file_name_trailing_dot_alone~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown file_name_wrong_case_beside: the table gives Thm as thm.olean, beside Thm.olean; these bytes pass leanchecker as Thm
+shown file_name_wrong_case_beside~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; thm.olean lies beside the named Thm.olean
+shown file_name_wrong_case_alone: the table gives Thm as thm.olean, without Thm.olean; these bytes pass leanchecker as Thm
+shown file_name_wrong_case_alone~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_file_name_plain: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; table module Thm; stock Lean resolves it to Thm.olean
+shown ok_file_name_dotted: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; table module A.B.Thm; stock Lean resolves it to A/B/Thm.olean
+shown ok_file_name_quoted_dot: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; table module A.«x.y»; stock Lean resolves it to A/x.y.olean
+shown ok_file_name_quoted_non_ascii: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; table module A.«Thmé»; stock Lean resolves it to A/Thmé.olean
+shown import_cycle: both in the table; A imports ['Init', 'Init', 'B'], B imports ['Init', 'Init', 'A']
+shown import_cycle~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown module_listed_twice_same_bytes: two lines for F, each with its right digest, the same bytes
+shown module_listed_twice_same_bytes~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown module_listed_twice_other_bytes: two lines for F, each with its right digest, different bytes
+shown module_listed_twice_other_bytes~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown moved_rec: same constants as the twin, Plain.rec stored by E instead of D; t reaches Plain; stock import loads
+shown moved_rec~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Plain.rec is stored by D, with its type
+shown moved_rec_unreached: same constants as the twin, Plain.rec stored by E instead of D; t does not reach Plain; stock import loads
+shown moved_rec_unreached~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Plain.rec is stored by D, with its type
+shown moved_rec_1: same constants as the twin, Rose.rec_1 stored by E instead of D; t reaches Rose; stock import loads
+shown moved_rec_1~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Rose.rec_1 is stored by D, with its type
+shown moved_rec_1_unreached: same constants as the twin, Rose.rec_1 stored by E instead of D; t does not reach Rose; stock import loads
+shown moved_rec_1_unreached~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Rose.rec_1 is stored by D, with its type
+shown moved_ctor: same constants as the twin, Two.two stored by E instead of D; t reaches Two; stock import loads
+shown moved_ctor~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Two.two is stored by D, with its type
+shown moved_ctor_unreached: same constants as the twin, Two.two stored by E instead of D; t does not reach Two; stock import loads
+shown moved_ctor_unreached~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Two.two is stored by D, with its type
+shown moved_mutual_type: same constants as the twin, MB stored by E instead of D; t reaches MB; stock import loads
+shown moved_mutual_type~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; MB is stored by D, with its type
+shown moved_mutual_type_unreached: same constants as the twin, MB stored by E instead of D; t does not reach MB; stock import loads
+shown moved_mutual_type_unreached~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; MB is stored by D, with its type
+shown moved_rec_used_by_f: same constants as the twin, Plain.rec stored by E instead of D; t reaches Plain; stock import loads
+shown moved_rec_used_by_f~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Plain.rec is stored by D, with its type
+shown missing_rec_through_fn: the value of g uses Plain.rec; no table module stores it; t does not reach it
+shown missing_rec_through_fn~complete: shape=false raw=false; t : f = { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, init := Lean
+shown missing_rec_through_fn~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown missing_through_thm_other_fn: leanchecker Thm: uncaught exception: while replaying declaration 't': (kernel) unknown constant 'lemma1'
+shown missing_through_thm_other_fn~complete: shape=false raw=false; t : f = { params := [LeanNative.Replace.Ty.u64, LeanNative.Replace.Ty.u64], count := LeanNative.Replace.Exp.lit 0, init := Lean
+shown missing_through_thm_other_fn~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown missing_fn: Probe.lean:2:8: error(lean.unknownIdentifier): Unknown identifier `nothing`
+shown missing_fn~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown order_MISSING_fn_before_AXIOM: the value of g uses Plain.rec; no table module stores it; t does not reach it
+shown order_MISSING_fn_before_AXIOM~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown order_MISSING_fn_before_UNSAFE: the value of g uses Plain.rec; no table module stores it; t does not reach it
+shown order_MISSING_fn_before_UNSAFE~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown order_MISSING_fn_before_SHADOW: the value of g uses Plain.rec; no table module stores it; t does not reach it
+shown order_MISSING_fn_before_SHADOW~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_module_space: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; table module A.«x y»; stock Lean resolves it to A/x y.olean
+shown ok_module_space_top: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; table module «x y»; stock Lean resolves it to x y.olean
+shown ok_module_space_directory: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; table module A.«x y».B; stock Lean resolves it to A/x y/B.olean
+shown ok_module_leading_space: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; table module A.« B»; stock Lean resolves it to A/ B.olean
+shown ok_module_trailing_space: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; table module A.«B »; stock Lean resolves it to A/B .olean
+shown ok_module_two_spaces_dot: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; table module A.«x  y.z»; stock Lean resolves it to A/x  y.z.olean
+shown ok_thm_module_space: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; table module A.«Th m»; stock Lean resolves it to A/Th m.olean
+shown modname_blank_after_dot: the file is stock Lean's for A.« B», byte for byte the twin's; the column reads 'A. B'
+shown modname_blank_after_dot~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_blank_inside: the file is stock Lean's for A.«x y», byte for byte the twin's; the column reads 'A.x y'
+shown modname_blank_inside~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_blank_at_end: the file is stock Lean's for A.«B », byte for byte the twin's; the column reads 'A.B '
+shown modname_blank_at_end~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_blank_before_dot: the file is stock Lean's for A.B, byte for byte the twin's; the column reads 'A .B'
+shown modname_blank_before_dot~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_blank_at_start: the file is stock Lean's for «x y», byte for byte the twin's; the column reads ' x y'
+shown modname_blank_at_start~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_inner_open_quote_in_quotes: the file is stock Lean's for A.«xy», byte for byte the twin's; the column reads 'A.«x«y»'
+shown modname_inner_open_quote_in_quotes~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_inner_open_quote_bare: the file is stock Lean's for A.«xy», byte for byte the twin's; the column reads 'A.x«y'
+shown modname_inner_open_quote_bare~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_inner_close_quote_in_quotes: the file is stock Lean's for A.«xy», byte for byte the twin's; the column reads 'A.«x»y»'
+shown modname_inner_close_quote_in_quotes~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_inner_close_quote_bare: the file is stock Lean's for A.«xy», byte for byte the twin's; the column reads 'A.x»y'
+shown modname_inner_close_quote_bare~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_empty_quotes_inside: the file is stock Lean's for A.B, byte for byte the twin's; the column reads 'A.«».B'
+shown modname_empty_quotes_inside~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_empty_quotes_at_end: the file is stock Lean's for A.B, byte for byte the twin's; the column reads 'A.B.«»'
+shown modname_empty_quotes_at_end~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_empty_component: the file is stock Lean's for A.B, byte for byte the twin's; the column reads 'A..B'
+shown modname_empty_component~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_slash_in_quotes: the file is stock Lean's for A.x.y, byte for byte the twin's; the column reads 'A.«x/y»'
+shown modname_slash_in_quotes~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_slash_bare: the file is stock Lean's for A.x.y, byte for byte the twin's; the column reads 'A.x/y'
+shown modname_slash_bare~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_quote_not_closed: the file is stock Lean's for A.«x y», byte for byte the twin's; the column reads 'A.«x y'
+shown modname_quote_not_closed~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown modname_inner_open_quote_compiled: stock Lean compiles and imports A.«x«y»
+shown modname_inner_open_quote_compiled~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown unsafe_def_reached: h: opaque=false isUnsafe=true
+shown unsafe_def_reached~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; h: opaque=false isUnsafe=true; f does not reach it
+shown partial_def_reached: h: opaque=true isUnsafe=false
+shown partial_def_reached~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; h: opaque=true isUnsafe=false; f does not reach it
+shown ok_unreached_unsafe_def: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; F stores ['unused']; t reaches none
+shown ok_unreached_unsafe_chain: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; F stores ['u1', 'u2']; t reaches none
+shown ok_unreached_unsafe_recursive: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; F stores ['spin']; t reaches none
+shown ok_unreached_partial_def: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; F stores ['spin._unsafe_rec']; t reaches none
+shown ok_unreached_partial_mutual: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; F stores ['ping._unsafe_rec', 'pong._unsafe_rec']; t reaches none
+shown ok_unreached_unsafe_inductive: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; F stores ['Bad', 'Bad.below', 'Bad.brecOn', 'Bad.brecOn.eq', 'Bad.brecOn.go', 'Bad.casesOn', 'Bad.ctorIdx', 'Bad.mk.noConfusion', 'Bad.noConfusion', '
+shown safe_def_mentions_unsafe: only H:h differs; safe user mentions it; leanchecker: leanchecker found a problem in F
+shown safe_def_mentions_unsafe~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown safe_theorem_mentions_unsafe: only H:h differs; safe user mentions it; leanchecker: leanchecker found a problem in F
+shown safe_theorem_mentions_unsafe~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown safe_def_mentions_partial: only F:user differs; safe user mentions it; leanchecker: leanchecker found a problem in F
+shown safe_def_mentions_partial~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown implemented_by_unsafe: the theorem says 2, the program prints 18446744073709551614
+shown implemented_by_unsafe~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown shadow_unsafe_in_two_modules: Probe.lean:1:0: error: import B failed, environment already contains 'helper' from A
+shown shadow_unsafe_in_two_modules~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown ok_metadata_as_stock: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Box.mk and Box.rec hold metadata; recursors against the kernel: differ=[]; D is as stock Lean wrote it
+shown metadata_number: only ['Box.rec'] differ from the twin, only in metadata content; against the kernel: differ=[Box.rec], twin []
+shown metadata_number~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Box.mk and Box.rec hold metadata; recursors against the kernel: differ=[]
+shown metadata_name: only ['Box.rec'] differ from the twin, only in metadata content; against the kernel: differ=[Box.rec], twin []
+shown metadata_name~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Box.mk and Box.rec hold metadata; recursors against the kernel: differ=[]
+shown metadata_string: only ['Box.rec'] differ from the twin, only in metadata content; against the kernel: differ=[Box.rec], twin []
+shown metadata_string~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Box.mk and Box.rec hold metadata; recursors against the kernel: differ=[]
+shown metadata_syntax: only ['Box.rec'] differ from the twin, only in metadata content; against the kernel: differ=[Box.rec], twin []
+shown metadata_syntax~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Box.mk and Box.rec hold metadata; recursors against the kernel: differ=[]
+shown metadata_key: only ['Box.rec'] differ from the twin, only in metadata content; against the kernel: differ=[Box.rec], twin []
+shown metadata_key~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Box.mk and Box.rec hold metadata; recursors against the kernel: differ=[]
+shown metadata_extra_entry: only ['Box.rec'] differ from the twin, only in metadata content; against the kernel: differ=[Box.rec], twin []
+shown metadata_extra_entry~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Box.mk and Box.rec hold metadata; recursors against the kernel: differ=[]
+shown metadata_rule: only ['Box.rec'] differ from the twin, only in metadata content; against the kernel: differ=[Box.rec], twin []
+shown metadata_rule~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Box.mk and Box.rec hold metadata; recursors against the kernel: differ=[]
+shown metadata_stock_flag: only ['Box.rec'] differ from the twin, only in metadata content; against the kernel: differ=[Box.rec], twin []
+shown metadata_stock_flag~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']; Box.mk and Box.rec hold metadata; recursors against the kernel: differ=[]
+shown part_dangling.olean.server: F.olean.server is a link to nowhere that leads to no file; the twin names it F.olean.server.bak
+shown part_dangling.olean.server~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_dangling.olean.private: F.olean.private is a link to nowhere that leads to no file; the twin names it F.olean.private.bak
+shown part_dangling.olean.private~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_dangling.ir: F.ir is a link to nowhere that leads to no file; the twin names it F.ir.bak
+shown part_dangling.ir~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_dangling.ir.sig: F.ir.sig is a link to nowhere that leads to no file; the twin names it F.ir.sig.bak
+shown part_dangling.ir.sig~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_entry_link_loop: F.ir is a link to F.ir that leads to no file; the twin names it F.ir.bak
+shown part_entry_link_loop~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_entry_directory: F.ir is a directory that leads to no file; the twin names it F.ir.bak
+shown part_entry_directory~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown part_dangling_beside_quoted: A/x y.ir is a link to nowhere that leads to no file; the twin names it A/x y.ir.bak
+shown part_dangling_beside_quoted~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown path_twice_other_module: rows F and B.F name one file, which records module F; digests right: [True, True, True]
+shown path_twice_other_module~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown path_twice_second_digest: rows F and B.F name one file, which records module F; digests right: [True, True, False]
+shown path_twice_second_digest~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown path_twice_same_module_renamed: rows ['F', 'F'] name F.olean, which changes after its first open; digests of the first bytes twice
+shown path_twice_same_module_renamed~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown path_twice_same_module_in_place: rows ['F', 'F'] name F.olean, which changes after its first open; digests of the first bytes twice
+shown path_twice_same_module_in_place~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown path_twice_second_digest_renamed: rows ['F', 'B.F'] name F.olean, which changes after its first open; digests of the first and of the later bytes
+shown path_twice_second_digest_renamed~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+shown path_twice_second_digest_in_place: rows ['F', 'B.F'] name F.olean, which changes after its first open; digests of the first and of the later bytes
+shown path_twice_second_digest_in_place~ok: leanchecker ok, shape=true raw=true, axioms ['Classical.choice', 'Quot.sound', 'propext']
+TOTAL 438 fixtures, 0 not shown
