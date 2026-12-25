@@ -226,18 +226,24 @@ def packN (F : Fold) : List Nat → Nat
   | [a] => a
   | a :: as => a + F.packN as * 2 ^ F.radix
 
-/-- One turn of the loop; parameter 1 is the byte array. -/
-def step (F : Fold) : Exp := F.pack (F.steps.map (S.exp F.top (F.unpack .acc) (.read 1 .idx)))
-
 def seed (F : Fold) : Nat := F.packN F.seeds
 
-/-- `Σⱼ Nᵢⱼ sⱼ`, each product reduced; `none` for a row of zeros. -/
+/-- `Σⱼ rowⱼ sⱼ`, each product reduced; `none` for a row of zeros. -/
 def rowE (F : Fold) (s : Exp) (row : List Nat) : Option Exp :=
   (row.zipIdx.filterMap fun (n, j) =>
     if n = 0 then none
     else if n = 1 then some (F.unpack s j)
     else some (.bin .mod (.bin .mul (.lit n) (F.unpack s j)) (.lit F.m))).foldr
       (fun e r => some (match r with | none => e | some r => .bin .add e r)) none
+
+/-- One turn of the loop, in the derived form: component `i` is `(Σⱼ Aᵢⱼ sⱼ + cᵢ(x)) % m`, where `cᵢ(x)` is the
+    source's step at the zero state. It equals the source's step by the theorem on `S.row` that the join needs too,
+    and no component waits for another one of the same turn. Parameter 1 is the byte array. -/
+def step (F : Fold) : Exp :=
+  let A := F.rows.getD []
+  F.pack <| F.steps.zipIdx.map fun (e, i) =>
+    let c := e.exp F.top (fun _ => .lit 0) (.read 1 .idx)
+    .bin .mod (match F.rowE .acc (A.getD i []) with | none => c | some r => .bin .add r c) (.lit F.m)
 
 /-- The join: `s` before the chunk, `r` the result of the chunk from the zero state, `L` its length. -/
 def join (F : Fold) (s r L : Exp) : Exp :=

@@ -61,8 +61,9 @@ where
 /-- Contract rule 13. -/
 def minItems (W : Nat) : Nat := if W ≤ 4 then 65536 else 1048576
 
-/-- The smallest number of bytes that a fold gives to threads. -/
-def minBytes (_W : Nat) : Nat := 65536
+/-- The smallest number of bytes that a fold gives to threads: the least power of two at which every threaded round of
+    Adler-32 was faster than every sequential one (`verification/par-bytes/bench.py --small`). -/
+def minBytes (W : Nat) : Nat := if W ≤ 4 then 65536 else if W ≤ 8 then 131072 else 262144
 
 def minOf (p : ThreadRules.Plan) (W : Nat) : Nat :=
   match p with | .sum _ => minItems W | .fold _ => minBytes W
