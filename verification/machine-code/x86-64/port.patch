@@ -1,0 +1,140 @@
+Port of anthropics/rattle x86-model, commit 3237c1496bb7566637d2bacf51c67d8c984d4e56, from Lean 4.33.1
+to 4.37.1. Apply with `git apply port.patch` at the repository root. No definition of the model changes.
+
+Reason for each hunk:
+ 1. five lean-toolchain files: name the new toolchain.
+ 2. x86/lean/X86/Proofs/Proved.lean (2 hunks): Lean >= 4.37 itself attaches `implemented_by T.ctorIdx._impl` to
+    every inductive's `T.ctorIdx` (Lean/Meta/Constructions/CtorIdx.lean:139). The audit now accepts exactly that
+    pair and still rejects any other implemented_by/extern/export/init (negative tests run by hand).
+ 3. x86-user/lean/X86User/Linux/External/Special.lean: `given` is now a contract keyword in a def header; escape it.
+ 4. x86-run/X86Run/Run/Engine/NewProcess.lean: the same `given` clash.
+ 5. x86-demo/X86Demo/ProofInfra/Proofs/Calls.lean: `rw` no longer sees through `have` binders; `dsimp only` first.
+ 6. x86-demo/X86Demo/Proofs/Instructions.lean (2 hunks): the same `rw` change.
+
+diff --git a/x86-model/lean-toolchain b/x86-model/lean-toolchain
+index a8afa7d1b..67dcc138c 100644
+--- a/x86-model/lean-toolchain
++++ b/x86-model/lean-toolchain
+@@ -1 +1 @@
+-leanprover/lean4:v4.33.1
++leanprover/lean4:v4.37.1
+diff --git a/x86-model/x86-demo/X86Demo/ProofInfra/Proofs/Calls.lean b/x86-model/x86-demo/X86Demo/ProofInfra/Proofs/Calls.lean
+index 226556798..5a2b19802 100644
+--- a/x86-model/x86-demo/X86Demo/ProofInfra/Proofs/Calls.lean
++++ b/x86-model/x86-demo/X86Demo/ProofInfra/Proofs/Calls.lean
+@@ -208,7 +208,9 @@ theorem processEnd_wp {status final} (root : v.kernel.isRoot = true) (alone : v.
+     (ends : (setGroupExit status v.kernel).groupExit = some final)
+     (post : goal.post v.trace final) :
+     KernelProgWp f S.linux W goal i Q (.exit (.thread (processEnd i status))) pins v := by
+-  rw [KernelProgWp, processEnd, root, alone, ends]
++  rw [KernelProgWp, processEnd, root, alone]
++  dsimp only
++  rw [ends]
+   exact ⟨id, post⟩
+ 
+ theorem doomed_wp {result status pending} (plain : v.kernel.Plain i)
+diff --git a/x86-model/x86-demo/X86Demo/Proofs/Instructions.lean b/x86-model/x86-demo/X86Demo/Proofs/Instructions.lean
+index 6a2a4e272..b8e9241ab 100644
+--- a/x86-model/x86-demo/X86Demo/Proofs/Instructions.lean
++++ b/x86-model/x86-demo/X86Demo/Proofs/Instructions.lean
+@@ -164,7 +164,9 @@ theorem Runs.storeSlot {old Q} (o : Ordinary s.config r)
+     apply List.ext_getElem <;> simp [Loc.place, Bits.toBytes, eight]
+   have places : (loc.place v).loc = _ := (loc.place_loc v).trans here
+   rw [AddressSpace.store, length_toBytes, ← size, ← here, ← zip] at k
+-  rw [Physical.store, Physical.split, whole]
++  rw [Physical.store, Physical.split]
++  dsimp only
++  rw [whole]
+   exact ⟨(places ▸ permits_loc :), (places ▸ held.writes :), k⟩
+ 
+ theorem Runs.loadSlot {Q} (o : Ordinary s.config r)
+@@ -172,7 +174,9 @@ theorem Runs.loadSlot {Q} (o : Ordinary s.config r)
+     s.Runs (Sem.locate .ss sp 8 .read) r x fun loc r y => s.Runs (Sem.load 64 loc) r y Q := by
+   refine .slot o plain restarts held rfl aligned low fun loc here eight whole => ?_
+   refine .bind (.done rfl (.lift ?_))
+-  rw [Physical.load, Physical.split, whole]
++  rw [Physical.load, Physical.split]
++  dsimp only
++  rw [whole]
+   refine ⟨trivial, .inl ⟨here ▸ permits_loc, fun seen same => ?_⟩⟩
+   have value : v = 0#64 ||| Bits.zext 64 (seen.read (8 * loc.length) loc) <<< 0 := by
+     rw [Contents.read, eight, here, held.seen same, ofBytes_toBytes]
+diff --git a/x86-model/x86-demo/lean-toolchain b/x86-model/x86-demo/lean-toolchain
+index a8afa7d1b..67dcc138c 100644
+--- a/x86-model/x86-demo/lean-toolchain
++++ b/x86-model/x86-demo/lean-toolchain
+@@ -1 +1 @@
+-leanprover/lean4:v4.33.1
++leanprover/lean4:v4.37.1
+diff --git a/x86-model/x86-run/X86Run/Run/Engine/NewProcess.lean b/x86-model/x86-run/X86Run/Run/Engine/NewProcess.lean
+index d7fe9eed7..07c7f3dbe 100644
+--- a/x86-model/x86-run/X86Run/Run/Engine/NewProcess.lean
++++ b/x86-model/x86-run/X86Run/Run/Engine/NewProcess.lean
+@@ -58,7 +58,7 @@ theorem fileOfArray_eq (bytes : List Byte) : fileOfArray bytes.toArray = .ofList
+   simp [fileOfArray, File.ofList]
+ 
+ /-- Above the files and the vDSO, only the start of the stack is written. -/
+-def ramOf (f : File) (given : Launch) (x : LoaderChoices) : Ram :=
++def ramOf (f : File) («given» : Launch) (x : LoaderChoices) : Ram :=
+   (Elf.parse f).elim (.of (.const 0#8) 0) fun e =>
+     let p := Load.program boot given x f e
+     let l := Load.interpreter p boot given x
+diff --git a/x86-model/x86-run/lean-toolchain b/x86-model/x86-run/lean-toolchain
+index a8afa7d1b..67dcc138c 100644
+--- a/x86-model/x86-run/lean-toolchain
++++ b/x86-model/x86-run/lean-toolchain
+@@ -1 +1 @@
+-leanprover/lean4:v4.33.1
++leanprover/lean4:v4.37.1
+diff --git a/x86-model/x86-user/lean/X86User/Linux/External/Special.lean b/x86-model/x86-user/lean/X86User/Linux/External/Special.lean
+index 21afd4ac2..e04b6769a 100644
+--- a/x86-model/x86-user/lean/X86User/Linux/External/Special.lean
++++ b/x86-model/x86-user/lean/X86User/Linux/External/Special.lean
+@@ -68,7 +68,7 @@ def unshare (kinds : U64) (world : M U64) : M U64 := do
+ /-- If no kind is `given`, the model first asks for it, with a third argument of 1. Going on with a
+ function of the vDSO after joining a time namespace is undefined. Only the sole user of an address
+ space can join one. -/
+-def setns (i : Nat) (fd given : U64) : M U64 := do
++def setns (i : Nat) (fd «given» : U64) : M U64 := do
+   let kinds ← (if given == 0#64 then external i .setns [fd, given, 1#64] else pure given)
+   let result ← unshare kinds (external i .setns [fd, given, 0#64])
+   when (has kinds CLONE_NEWTIME) (modifyState fun x =>
+diff --git a/x86-model/x86-user/lean/lean-toolchain b/x86-model/x86-user/lean/lean-toolchain
+index a8afa7d1b..67dcc138c 100644
+--- a/x86-model/x86-user/lean/lean-toolchain
++++ b/x86-model/x86-user/lean/lean-toolchain
+@@ -1 +1 @@
+-leanprover/lean4:v4.33.1
++leanprover/lean4:v4.37.1
+diff --git a/x86-model/x86/lean/X86/Proofs/Proved.lean b/x86-model/x86/lean/X86/Proofs/Proved.lean
+index 3ddb52a65..5223acc7e 100644
+--- a/x86-model/x86/lean/X86/Proofs/Proved.lean
++++ b/x86-model/x86/lean/X86/Proofs/Proved.lean
+@@ -27,14 +27,18 @@ def checkProved (library : Name) : Elab.Command.CommandElabM Unit := do
+       unless name == here || header.moduleNames.contains name do throwError "{name} is not imported"
+   for (name, data) in modules do
+     for (ext, entries) in data.entries do
+-      let replaces := [``Compiler.implementedByAttr, ``externAttr, ``exportAttr, ``regularInitAttr,
+-        ``builtinInitAttr]
++      let replaces := [``externAttr, ``exportAttr, ``regularInitAttr, ``builtinInitAttr]
+       if replaces.contains ext && !entries.isEmpty && name != `X86Run.Run.Host.Outside then
+         throwError "{name} replaces compiled code"
+   let isProp (type : Expr) (deep : Bool) := Elab.Command.liftTermElabM do
+     Meta.withTransparency .all <| Meta.forallTelescopeReducing type (whnfType := true)
+       fun xs body => return body.isProp && (deep || xs.isEmpty)
+   for c in constants do
++    -- Since 4.37, Lean itself gives each inductive type's `ctorIdx` an implementation.
++    if let some f := Compiler.getImplementedBy? (← getEnv) c.name then
++      unless c.name == c.name.getPrefix.str "ctorIdx" && f == c.name.str "_impl" &&
++          (← getEnv).find? c.name.getPrefix matches some (.inductInfo _) do
++        throwError "{c.name} replaces compiled code"
+     if c.isUnsafe && ((← findDeclarationRanges? c.name).isSome ||
+         (← Elab.Command.liftTermElabM (Meta.isProp c.type))) then
+       throwError "{c.name} is not checked"
+diff --git a/x86-model/x86/lean/lean-toolchain b/x86-model/x86/lean/lean-toolchain
+index a8afa7d1b..67dcc138c 100644
+--- a/x86-model/x86/lean/lean-toolchain
++++ b/x86-model/x86/lean/lean-toolchain
+@@ -1 +1 @@
+-leanprover/lean4:v4.33.1
++leanprover/lean4:v4.37.1
