@@ -4,7 +4,6 @@ import LeanNative.Proofs.Par.LL.SeqFn
 # The worker of an accepted module computes the value of its chunk
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -17,7 +16,7 @@ open LeanNative.Replace (K Exp lower)
 theorem varReg_us (v u : Nat) : (varReg v u).toList.count '_' = 1 := by
   rw [varReg_toList]
   have h : ∀ n, (natDigits n).count '_' = 0 := fun n => List.count_eq_zero.mpr (natDigits_no_us n)
-  simp [List.count_cons, List.count_append, h]
+  simp [List.count_append, h]
 
 theorem varReg_ne_p (v u v' u' : Nat) : varReg v u ≠ varReg v' u' ++ "_p" := by
   intro h
@@ -55,7 +54,7 @@ def got (st : LowerState) (j : VarId) : LowerState :=
 theorem get_op {st : LowerState} {a j : VarId} {x : RegName} {n : Nat} (h : st.lookupVar? a = some (.obj, .reg x)) (hn : n < 2 ^ 31) :
     lowerPrimOp st j i64 (.projScalar n .i64) [a] = some ([getAt (varReg j st.nextTmp) x n], got st j) := by
   have : ¬ 2 ^ 31 ≤ n := by omega
-  simp [lowerPrimOp, h, hn, this, ctorGetScalarShim?, emitRtCall, LowerState.freshVarReg, getAt, got, getSym]
+  simp [lowerPrimOp, h, this, ctorGetScalarShim?, emitRtCall, LowerState.freshVarReg, getAt, got, getSym]
   first | done | decide | rfl
 
 theorem got_look (st : LowerState) (j x : VarId) :

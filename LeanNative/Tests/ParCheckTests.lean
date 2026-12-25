@@ -41,6 +41,11 @@ def withG (c : Code) : Bool := parOk (spoil (fun d => { d with body := c }) (aft
 #guard (madeNames "f").all fun s => !withG (.call 1 i64 s [0] (.ret 1)) && !withG (.letOp 1 .obj (.fnAddr s) [] (.ret 0))
 #guard (madeNames "f").all fun s =>
   !parOk { after 4 65536 with externSigs := [(s, [], i64)] } "f" sqE 4 65536
+-- every made name, declared by the program: `parOk` refuses it, not a later step
+#guard (madeNames "f").all fun s =>
+  let taken := { before with decls := before.decls ++ [{ name := s, params := [], retTy := i64, body := .ret 0 }] }
+  !(installPar taken "f" sqE 4 65536).isSome &&
+    !parOk { after 4 65536 with decls := (after 4 65536).decls ++ taken.decls.drop before.decls.length } "f" sqE 4 65536
 
 #guard
   let m := after 4 65536
@@ -147,6 +152,20 @@ def refusal (glibc : Bool) (v : String) : Option String :=
 #guard refusal true "4" == none
 #guard ["1", "4"].all fun v =>
   refusal false v == some "[lean-native] --dataflow-workers needs an x86-64 Linux host with glibc"
+-- the first `--lto` or `--opt` wins in the driver, so a second one must not pass unread
+#guard ["--lto=thin", "--lto", "--opt=-O2"].all fun x =>
+  match LeanNative.Driver.Par.workersOf ["--dataflow-workers=1", "--lto=off", "--opt=-O3", x] .hybrid true false true with
+  | .error e => e.endsWith "given twice"
+  | .ok _ => false
+-- coreutils marks a digest whose path contains a backslash or a newline
+run_cmd do
+  let dir ← IO.FS.createTempDir
+  for name in ["plain", "a\\b", "a\nb", "-c"] do
+    IO.FS.writeFile (dir / name) "abc"
+    let got ← LeanNative.Driver.Par.sha256Of (dir / name).toString
+    unless got == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" do
+      throwError "sha256Of {name.quote}: {got}"
+  IO.FS.removeDirAll dir
 -- W, min_n and the interface version are in every parallel cache key
 #guard (LeanNative.Driver.Par.cacheTag 4 != LeanNative.Driver.Par.cacheTag 8) && LeanNative.Driver.Par.cacheTag 4 != ""
 #guard LeanNative.Driver.Par.minItems 4 == 65536 && LeanNative.Driver.Par.minItems 5 == 1048576
@@ -212,6 +231,26 @@ def callC : List String := ["sub    $0x18,%rsp", "call   300 <c>", "add    $0x18
   stackOfAll [callW, callC, [i, "ret"]] == (none, false)
 #guard stackOfAll [] == (none, false)
 #guard !LeanNative.Driver.Par.threadStackOk "" ["s", "w"]
+-- below `rsp`: up to the red zone and not lower, and the constant has to be readable
+#guard [ "mov    %rax,-0x80(%rsp)", "mov    -0x8(%rsp,%rcx,8),%rax", "mov    %rax,(%rsp)", "vmovups %zmm0,0x40(%rsp)" ].all
+  fun i => stackOf callW [i, "ret"] == (some 152, true)
+#guard [ "mov    %rax,-0x81(%rsp)", "mov    %rax,-0x400(%rsp)", "addq   $0x1,-0x400(%rsp)", "mov    %rax,-0x100(%rsp,%rcx,8)",
+    "lea    -0x400(%rsp),%rax", "mov    %rax,foo(%rsp)", "mov    %rax,0xffffffffffffff00(%rsp)", "mov    %rax,-0x100(%esp)",
+    "xchg   %rax,(%rdi)" ].all fun i => stackOf callW [i] == (none, false) &&
+      (i.startsWith "xchg" || stackOf callW [i, "ret"] == (none, false))
+-- a jump behind the last instruction
+#guard stackOf callW ["je     202 <w+0x2>", "ret", "nop"] == (none, false)
+
+open LeanNative.Driver.Par (threadStackOk) in
+/-- The worker's text as given, below a readable start function. -/
+def rawOk (worker : String) : Bool :=
+  threadStackOk ("0000000000000100 <s>:\n     100:\tret\n\n0000000000000200 <w>:\n" ++ worker) ["s", "w"]
+
+#guard rawOk "     200:\tret\n\nDisassembly of section .fini:\n"
+-- a line that cannot be read refuses the function, also behind an empty line
+#guard [ "     200:\tnop\n     201: sub    $0x400,%rsp\n     208:\tret\n", "     200:\tnop\n     2x1:\tsub    $0x400,%rsp\n     208:\tret\n",
+    "     200:\tnop\n     201:\tsub:\t$0x400,%rsp\n     208:\tret\n", "     200:\tret\n\t...\n",
+    "     200:\tret\n\n     201:\tsub    $0x400,%rsp\n" ].all (!rawOk ·)
 
 /-! ## `markPar` -/
 

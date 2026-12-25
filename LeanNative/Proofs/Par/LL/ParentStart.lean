@@ -8,7 +8,6 @@ import LeanNative.Proofs.Par.LL.ParentShape
 or not: a refused start is recorded in the status.
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -163,11 +162,11 @@ theorem run_spawn (P : Par ll f gl e n w g) {st : ExecState} {cs : List Ch} {r i
     Steps.call (vs := [.ptr (BitVec.ofNat 64 c.base), .ptr (BitVec.ofNat 64 a.base)]) (by rw [← h1, ← h2]; rfl) (h6 st (some d) rfl hg)
   rcases h5 with ⟨hs, hL⟩ | ⟨rfl, id, hid, hL⟩
   · refine ⟨⟨i, c, a, s, 0⟩, _, rfl, rfl, rfl, run, upd_bind, fin _ rfl rfl rfl (fun h => absurd h hs) ?_⟩
-    have : jobs g (cs ++ [⟨i, c, a, s, 0⟩]) = jobs g cs := by simp [jobs, List.filter_append, List.filter_cons, hs]; exact hs
+    have : jobs g (cs ++ [⟨i, c, a, s, 0⟩]) = jobs g cs := by simp [jobs, List.filter_append, List.filter_cons]; exact hs
     rw [this]; exact hL
   · refine ⟨⟨i, c, a, 0, id⟩, _, rfl, rfl, rfl, run, upd_bind, fin _ rfl rfl rfl (fun _ => hid) ?_⟩
     have : jobs g (cs ++ [⟨i, c, a, 0, id⟩]) = jobs g cs ++ [(id, job g y)] := by
-      simp [jobs, List.filter_append, List.filter_cons]; rfl
+      simp [jobs, List.filter_append]; rfl
     rw [this]; exact hL
 
 /-- The registers of a chunk. -/

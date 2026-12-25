@@ -20,7 +20,6 @@ of the parent is not shown: the oracle keeps no record of who runs. By `Threads`
 This shows that the premise is consistent, not that a system with real threads meets it.
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL

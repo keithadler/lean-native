@@ -7,7 +7,6 @@ import LeanNative.Proofs.Par.LL.Peel
 `collect_code` and `start_code` show that the code generator emits exactly these.
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL

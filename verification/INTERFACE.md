@@ -1,4 +1,4 @@
-# What `demo_par_sum_squares.py` needs, on top of contract draft 23
+# What `demo_par_sum_squares.py` needs, on top of contract draft 24
 
 Names and numbers are in the block at the top of the test.
 
@@ -12,7 +12,8 @@ Names and numbers are in the block at the top of the test.
    - built parallel: `dataflow_parallel` = exactly one `{decl, worker, schedule: "static", workers, min_n}`,
      `decl`/`worker` as `nm` prints them; no `dataflow_parallel_refused`;
    - W >= 2 asked, nothing parallel: `dataflow_parallel: []` and `dataflow_parallel_refused`, one of
-     `recognition`, `startup`, `install`, `parOk`, `lowerPar`, `threadsOk`, `link`, `stack` (`lowerPar` and `stack` are not tested here).
+     `recognition`, `startup`, `install`, `parOk`, `lowerPar`, `threadsOk`, `link` (`lowerPar` is not tested here but in
+     `par-threads/cache.py`).
 4. Patch points, exactly one `def` of each, written `def name ... := body`:
    - `installPar` (returns `Option`), `parOk`, `threadsOk` (return `Bool`) under `LeanNative/`;
    - `parLinkOk ... : IO Bool` under `LeanNative/Driver/`;

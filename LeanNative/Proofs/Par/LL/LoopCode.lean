@@ -7,7 +7,6 @@ import LeanNative.Proofs.Par.LL.Code
 blocks of `blocksOf`, and their instructions compute count, start value, one turn and the result.
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL

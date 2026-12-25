@@ -294,6 +294,8 @@ private def hydrateImpureFromMono (monoEntries : Array (Lean.Compiler.LCNF.Decl 
     let manager ← Lean.Compiler.LCNF.getPassManager
     let sccs ← Lean.Compiler.LCNF.splitScc monoEntries
     for scc in sccs do
+      -- Stored declarations all number their variables from 1: renumber, or two of them get mixed up.
+      let scc ← Lean.Compiler.LCNF.withPhase .mono (Lean.Compiler.LCNF.cleanup scc)
       let imp0 : Array (Lean.Compiler.LCNF.Decl .impure) ← Lean.Compiler.LCNF.withPhase .mono do
         Lean.Compiler.LCNF.toImpure.phase.toPurity.withAssertPurity .pure fun hIn =>
           Lean.Compiler.LCNF.toImpure.phaseOut.toPurity.withAssertPurity .impure fun hOut => do
@@ -522,6 +524,117 @@ def dataflowCandidates (env : Lean.Environment) (pkgPfx : String) : List (String
     | some (.defnInfo ci) => some (LCNFIngest.mangleDeclName pkgPfx n, ci.value)
     | _ => none
 
+/-- `code` without binder names, every called constant passed through `f`. -/
+private partial def mapCallees {m : Type → Type} [Monad m] (f : Lean.Name → m Lean.Name)
+    (code : Lean.Compiler.LCNF.Code .impure) : m (Lean.Compiler.LCNF.Code .impure) := do
+  let go := mapCallees f
+  match code with
+  | .let d k =>
+    let value ← match d.value with
+      | .fap g args _ => pure (.fap (← f g) args)
+      | .pap g args _ => pure (.pap (← f g) args)
+      | v => pure v
+    return .let { d with binderName := .anonymous, value } (← go k)
+  | .jp (.mk x _ ps ty body) k =>
+    return .jp (.mk x .anonymous (ps.map ({ · with binderName := .anonymous })) ty (← go body)) (← go k)
+  | .cases (.mk ty res x alts) =>
+    return .cases (.mk ty res x (← alts.mapM fun
+      | .ctorAlt info k _ => return .ctorAlt info (← go k)
+      | .default k => return .default (← go k)))
+  | .oset x i y k _ => return .oset x i y (← go k)
+  | .uset x i y k _ => return .uset x i y (← go k)
+  | .sset x i o y ty k _ => return .sset x i o y ty (← go k)
+  | .setTag x i k _ => return .setTag x i (← go k)
+  | .inc x n c p k _ => return .inc x n c p (← go k)
+  | .dec x n c p objs k _ => return .dec x n c p objs (← go k)
+  | .del x k _ => return .del x (← go k)
+  | .jmp x args => return .jmp x args
+  | .return x => return .return x
+  | .unreach ty => return .unreach ty
+
+/-- What `EmitC` reads from the environment besides the code when it prints a definition or a call. -/
+private structure Printed where
+  extern? : Option Lean.ExternAttrData
+  exported? : Option Lean.Name
+  /-- The C symbol of a toolchain function; a helper is known by its number. -/
+  symbol? : Option String
+  signature? : Option (Lean.Expr × Array (Lean.Expr × Bool))
+  inits : List (Option Lean.Name)
+  marks : List Bool
+  deriving BEq
+
+private def printedOf (root name : Lean.Name) (isLocal : Bool) : Lean.CoreM Printed := do
+  let env ← Lean.getEnv
+  -- The value of a simple ground constant is not compared.
+  if Lean.Compiler.LCNF.isSimpleGroundDecl env name then throwError "{name} is a ground value"
+  let sig? ← Lean.Compiler.LCNF.getImpureSignature? name
+  return {
+    extern? := Lean.getExternAttrData? env name
+    -- The candidate may be exported: that names its symbol and leaves its code alone.
+    exported? := if name == root then none else Lean.getExportNameFor? env name
+    symbol? := if isLocal then none else some (Lean.getSymbolStem env name)
+    signature? := sig?.map fun s => (s.type, s.params.map fun p => (p.type, p.borrow))
+    inits := [Lean.getInitFnNameFor? env name, Lean.getBuiltinInitFnNameFor? env name]
+    marks := [Lean.hasInitAttr env name, Lean.isIOUnitInitFn env name, Lean.isIOUnitBuiltinInitFn env name,
+      Lean.isClosedTermName env name, Lean.isMarkedMeta env name] }
+
+/-- What `EmitC` prints `root` and every declaration compiled with it that `root` reaches from: their
+    code, and the attributes of each of them and of each toolchain function they call.
+    Those declarations are numbered in the order of their first use, so two environments that compile
+    the same code give equal answers. -/
+private partial def reachedCode (root : Lean.Name) :
+    Lean.CoreM (Array (Lean.Compiler.LCNF.Decl .impure) × Array Printed) :=
+  go 0 #[root] #[] #[]
+where
+  go (i : Nat) (names : Array Lean.Name) (out : Array (Lean.Compiler.LCNF.Decl .impure))
+      (printed : Array Printed) : Lean.CoreM (Array (Lean.Compiler.LCNF.Decl .impure) × Array Printed) := do
+    let some name := names[i]? | return (out, printed)
+    let some decl ← Lean.Compiler.LCNF.getLocalImpureDecl? name | throwError "no code for {name}"
+    let decl ← Lean.Compiler.LCNF.normalizeFVarIds decl
+    let env ← Lean.getEnv
+    let number (g : Lean.Name) : StateM (Array Lean.Name × Array Lean.Name) Lean.Name := do
+      if (Lean.Compiler.LCNF.impureExt.getState env).contains g then
+        if !(← get).1.contains g then modify fun s => (s.1.push g, s.2)
+        return .num .anonymous ((← get).1.idxOf g)
+      modify fun s => (s.1, s.2.push g)
+      return g
+    let (value, names, called) := (decl.value.mapCodeM (mapCallees number)).run (names, #[])
+    let printed := printed.push (← printedOf root name true) ++ (← called.mapM (printedOf root · false))
+    go (i + 1) names (out.push { decl with
+      name := .anonymous, levelParams := [], inlineAttr? := none, value
+      params := decl.params.map ({ · with binderName := .anonymous }) }) printed
+
+/-- The candidates for which stock's code follows the definition: compiled again in a fresh environment
+    that imports the toolchain modules only, the definition gives the code stock C holds. A compiler pass,
+    a constant folder or a `@[csimp]` theorem of the user's that changed that code is seen here, also when
+    it is no longer registered, and so is an attribute that changes how `EmitC` prints it. A definition the recognizer refuses is not compiled again: it is kept as
+    it is by `tryCheckedDataflow`, unless `also` holds for it. -/
+def stockCandidates (pkgPfx : String) (also : String → Lean.Expr → Bool := fun _ _ => false) :
+    Lean.CoreM (List (String × Lean.Expr)) := do
+  let env ← Lean.getEnv
+  let recognized (c : String × Lean.Expr) :=
+    (LeanNative.Dataflow.extractNormalized c.2 0).isSome || also c.1 c.2
+  let cands := dataflowCandidates env pkgPfx
+  if !cands.any recognized then return cands
+  let toolchain ← env.header.moduleNames.filterM (IR.isToolchainModule ·)
+  unsafe Lean.enableInitializersExecution
+  let fresh ← Lean.importModules (toolchain.map ({ module := · })) {} (loadExts := true) (level := .private)
+  let mut follows := []
+  for (name, _) in (Lean.Compiler.LCNF.impureExt.getState env).toList do
+    let some (.defnInfo ci) := env.find? name | continue
+    let symbol := LCNFIngest.mangleDeclName pkgPfx name
+    if recognized (symbol, ci.value) then
+      let compiled : Lean.CoreM _ := do
+        Lean.addDecl (.defnDecl ci)
+        Lean.Compiler.LCNF.main #[name] {}
+        reachedCode name
+      let same ← try
+          let (want, _) ← compiled.toIO { fileName := "", fileMap := "".toFileMap } { env := fresh }
+          pure (want == (← reachedCode name))
+        catch _ => pure false
+      if same then follows := symbol :: follows
+  return cands.filter fun c => !recognized c || follows.contains c.1
+
 /-- Apply the checked square/add lowering to every candidate. A miss keeps the ingested body. -/
 def wireCheckedDataflowModule (m : LNIR0.Module) (candidates : List (String × Lean.Expr)) :
     LNIR0.Module × DataflowWireStats :=
@@ -621,7 +734,7 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
 def ingestValidatedForMode (filePath : String) (mode : BackendMode) (strict : Bool := false)
     (mutate : LNIR0.Module → LNIR0.Module := id) (pkgPfx : String := "") :
     CoreM (LNIR0.Module × List (String × String)) := do
-  let (rawMod, fallbacks, rejected) ← IngestValidate.ingestValidatedModule filePath pkgPfx mutate
+  let (rawMod, fallbacks, rejected) ← IngestValidate.ingestValidatedModule filePath pkgPfx mutate (mode != .lakeLlvm)
   if (strict || mode == .lnir) && !rejected.isEmpty then
     throwError s!"[lean-native] fail-closed: ingest validation rejected {rejected}"
   return (rawMod, fallbacks)
@@ -644,7 +757,7 @@ private def ingestFromOleanRaw (label : String) (modName : Lean.Name) (mode : Ba
     let fixedC := if emitStockC then rewriteSelfInitInEmitC env modName pkg? directImports rawC else ""
     validationStarted.set true
     let (rawMod, initFallbacks) ← ingestValidatedForMode label mode strict mutate pkgPfx
-    let cands := if enableDataflow then dataflowCandidates env pkgPfx else []
+    let cands ← if enableDataflow then stockCandidates pkgPfx else pure []
     return (rawMod, initFallbacks, (directImports.map (·.module)).toList, fixedC, cands)
 
 /-- Resolve the `.olean` candidate and effective source path for `filePath` / `--from-olean <Mod>`:
@@ -867,7 +980,8 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
             if Lean.isExport env n then some (LCNFIngest.mangleDeclName "" n) else none
           let rawMod := { rawMod with decls, externSigs := rawMod.externSigs.filter (!exported.contains ·.1) }
           let initFallbacks := initFallbacks ++ ownDecls.map fun d => (d.name, "rules_engine_code")
-          let cands := if enableDataflow then dataflowCandidates env "" else []
+          -- A function that a rule changed does not follow its definition any more: it is refused here.
+          let cands ← if enableDataflow then stockCandidates "" else pure []
           let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
             enableDataflow cands (protectedSyms := plans.map (·.1) ++ trees.map (·.sym))
           return (closedMod, recp, cOut)

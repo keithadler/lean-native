@@ -8,7 +8,6 @@ import LeanNative.Proofs.Par.LL.LoopRun
 the worker. The sum of the values is returned and all blocks of the parent are freed.
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -28,9 +27,14 @@ structure Far (k : Nat) (d : RegName) : Prop where
   s : ∀ j, sR j ≠ d
   sum : ∀ j t, j < k → varReg (V j 5) t ≠ d
 
-theorem far_var {k a t : Nat} (h : 4 ≤ a) (h' : a < 10) : Far k (varReg (V k a) t) := by
-  refine ⟨fun j e => ?_, fun j e => ?_, fun j e => ?_, fun j s hj e => V_ne' (by omega) (by decide) h' (varReg_inj e).1⟩ <;>
-    exact V_ne (by omega) (by decide) h' (varReg_inj e).1
+/-- 5 is the sum of a chunk; 6, 7 and 8 are the registers of its join and of its direct call. -/
+theorem far_var {k t : Nat} : Far k (varReg (V k 5) t) ∧ Far k (varReg (V k 6) t) ∧
+    Far k (varReg (V k 7) t) ∧ Far k (varReg (V k 8) t) := by
+  have far : ∀ a, 4 ≤ a → a < 10 → Far k (varReg (V k a) t) := fun a h h' => by
+    refine ⟨fun j e => ?_, fun j e => ?_, fun j e => ?_, fun j s hj e => V_ne' (by omega) (by decide) h' (varReg_inj e).1⟩ <;>
+      exact V_ne (by omega) (by decide) h' (varReg_inj e).1
+  exact ⟨far 5 (by decide) (by decide), far 6 (by decide) (by decide), far 7 (by decide) (by decide),
+    far 8 (by decide) (by decide)⟩
 theorem far_tmp {k t : Nat} : Far k (tmpReg t) :=
   ⟨fun _ => varReg_ne_tmpReg _ _ _, fun _ => varReg_ne_tmpReg _ _ _, fun _ => varReg_ne_tmpReg _ _ _, fun _ _ _ => varReg_ne_tmpReg _ _ _⟩
 theorem far_phi {k u p : Nat} : Far k (jpPhiReg u p) :=
@@ -274,7 +278,7 @@ theorem collect_run (P : Par ll f gl e n w g) {fn : LLVMFn} : ∀ (N k t : Nat) 
       obtain ⟨s5, t5, u5, h5⟩ := run_free P (st := bindReg s3 (jpPhiReg x.j (V x.j 4)) (.bits .i64 (g x.j))) h3 (L4.regs x (hr x (List.mem_cons_self ..)))
       have L5 := L4.trans u5.later
       have u6 : Upd s5 (bindReg s5 (varReg (V x.j 5) (t + 4)) (.bits .i64 (z + g x.j : BitVec 64))) _ _ := upd_plain
-      have L6 := L5.trans (u6.later (far_var (by decide) (by decide)))
+      have L6 := L5.trans (u6.later far_var.1)
       obtain ⟨b, rest, m', e1, e2, e3, e4, e5⟩ := ih (x.j + 1) (t + 5) (lbl := jpLabel x.j) (phis := phiOf x.j t) (acc := nextI x.j t o)
         (o := .reg (varReg (V x.j 5) (t + 4))) (st := s3) (st1 := bindReg s5 (varReg (V x.j 5) (t + 4)) (.bits .i64 (z + g x.j : BitVec 64))) (z := z + g x.j)
         hl (fun y hy => L6.regs y (hr y (List.mem_cons_of_mem _ hy))) (L6.globals.trans hg) (.inr ⟨x.j, _, Nat.lt_succ_self _, rfl⟩) u6.new h5
@@ -320,7 +324,7 @@ theorem collect_run (P : Par ll f gl e n w g) {fn : LLVMFn} : ∀ (N k t : Nat) 
     by_cases hs : x.s = 0
     · obtain ⟨s3, t3, L3, v3, h3⟩ := run_join P (k := x.j) (d := varReg (V x.j 6) (t + 1)) (d' := varReg (V x.j 7) (t + 2))
         (st := { bindReg st1 (tmpReg t) (.bits .i1 (bit x.s)) with prevBlock := some lbl }) h (L2.regs x rx) hs (L2.globals.trans hg)
-        (far_var (by decide) (by decide)) (far_var (by decide) (by decide))
+        far_var.2.1 far_var.2.2.1
       obtain ⟨b, m', e1, e2, e3, e4⟩ := land { s3 with prevBlock := some (blkLabel (2 * x.j + 2)) } ((L2.trans L3).trans frame_prev.later) (by
         simp only [evalPhis, phiOf, List.map_cons, List.map_nil, resolvePhi, List.find?_cons, beq_self_eq_true]
         rw [← v3]; rfl) h3
@@ -329,7 +333,7 @@ theorem collect_run (P : Par ll f gl e n w g) {fn : LLVMFn} : ∀ (N k t : Nat) 
       exact u2.new.trans (congrArg (LLVMVal.bits .i1) (ite_eq_left hs))
     · obtain ⟨s3, t3, L3, v3, h3⟩ := run_miss P (k := x.j) (d := varReg (V x.j 8) (t + 3))
         (st := { bindReg st1 (tmpReg t) (.bits .i1 (bit x.s)) with prevBlock := some lbl }) h (L2.regs x rx) hs (L2.globals.trans hg)
-        (far_var (by decide) (by decide))
+        far_var.2.2.2
       have n1 : (blkLabel (2 * x.j + 2) == blkLabel (2 * x.j + 2 + 1)) = false :=
         beq_eq_false_iff_ne.mpr fun h => by have := blkLabel_inj h; omega
       obtain ⟨b, m', e1, e2, e3, e4⟩ := land { s3 with prevBlock := some (blkLabel (2 * x.j + 2 + 1)) } ((L2.trans L3).trans frame_prev.later) (by

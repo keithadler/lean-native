@@ -7,7 +7,6 @@ import LeanNative.Proofs.Par.LL.ThreadFns
 its argument object, and the accepted chunks run as threads.
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -215,7 +214,7 @@ structure Upd (st st' : ExecState) (d : RegName) (v : LLVMVal) : Prop where
 
 theorem upd_bind {st : ExecState} {m : ByteMem} {d : RegName} {v : LLVMVal} : Upd st (bindReg { st with mem := m } d v) d v := by
   refine ⟨rfl, ?_, fun d' h => ?_⟩
-  · simp [evalOperand, lookupReg, bindReg, List.lookup]
+  · simp [evalOperand, lookupReg, bindReg]
   · have hb : (d' == d) = false := beq_eq_false_iff_ne.mpr h
     simp [evalOperand, lookupReg, bindReg, List.lookup, hb]
 

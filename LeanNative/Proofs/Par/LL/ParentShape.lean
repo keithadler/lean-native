@@ -4,7 +4,6 @@ import LeanNative.Proofs.Par.LL.ParentCode
 # The parent function of an accepted module is the block list `parentBlocks`
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -126,7 +125,7 @@ theorem Joins.find : ∀ {n k t : Nat} {l : List JPInfo}, Joins n k t l → ∀ 
   | succ n ih =>
     rintro k t _ ⟨J, l, rfl, h1, h2⟩ j hj
     cases j with
-    | zero => exact ⟨J, by simp [List.find?_cons, h1.uid], h1⟩
+    | zero => exact ⟨J, by simp [h1.uid], h1⟩
     | succ j =>
       obtain ⟨I, h3, h4⟩ := ih h2 j (by omega)
       refine ⟨I, ?_, ?_⟩

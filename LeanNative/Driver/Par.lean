@@ -41,8 +41,9 @@ def workersOf (args : List String) (mode : BackendMode) (enableDataflow fromOlea
     if !(mode == .hybrid && enableDataflow && !fromOlean) then
       throw s!"[lean-native] {flagName} needs --backend=hybrid --enable-dataflow and a source file"
     if !glibc then throw s!"[lean-native] {flagName} needs an x86-64 Linux host with glibc"
-    let opts := args.filter fun x => x == "--opt" || x.startsWith "--opt="
-    if opts.length > 1 then throw s!"[lean-native] {flagName}: --opt given twice"
+    for opt in ["--opt", "--lto"] do
+      if (args.filter fun x => x == opt || x.startsWith (opt ++ "=")).length > 1 then
+        throw s!"[lean-native] {flagName}: {opt} given twice"
     if !["-O0", "-O1", "-O2", "-O3"].contains (findFlagValue args "--opt" "-O3") then
       throw s!"[lean-native] {flagName} supports --opt=-O0..-O3"
     if findFlagValue args "--lto" "off" != "off" then throw s!"[lean-native] {flagName} requires --lto=off"
@@ -64,11 +65,15 @@ def minItems (W : Nat) : Nat := if W ≤ 4 then 65536 else 1048576
 def cacheTag (W : Nat) : String :=
   s!"\npar={ThreadRules.interfaceVersion}\nworkers={W}\nmin_n={minItems W}"
 
+/-- `--zero` keeps coreutils from marking a path that contains a backslash or a newline. -/
 def sha256Of (path : String) : IO String := do
-  let out ← IO.Process.output { cmd := "sha256sum", args := #[path] }
-  return ((out.stdout.splitOn " ").headD "")
+  let out ← IO.Process.output { cmd := "sha256sum", args := #["--zero", "--", path] }
+  let digest := (out.stdout.splitOn " ").headD ""
+  unless out.exitCode == 0 && digest.length == 64 do
+    throw <| IO.userError s!"[lean-native] sha256sum failed on {path}: {out.stderr}"
+  return digest
 
-/-- Adds the parallel fields to a receipt's JSON object. -/
+/-- Adds the parallel fields and the digest of `outBin` to a receipt's JSON object. -/
 def withFields (json outBin : String) (spec : Option (String × Nat × Nat)) (refused : Option String)
     (kernels : List String := []) : IO String := do
   let entry := fun (f, W, minN) =>
@@ -81,8 +86,8 @@ def withFields (json outBin : String) (spec : Option (String × Nat × Nat)) (re
 /-- The function, its loop term and the declaration that rule 2 writes in place of the ingested one. -/
 abbrev Marked := String × LeanNative.Replace.Exp × LNIR0.Decl
 
-/-- How rule 2 picks a function. -/
-abbrev Pick := Lean.Environment → LNIR0.Module → Option Marked
+/-- How rule 2 picks a function among the candidates whose compiled code follows their definition. -/
+abbrev Pick := List (String × Lean.Expr) → Lean.Environment → LNIR0.Module → Option Marked
 
 /-- Line and column of a declaration. -/
 def sourcePos (env : Lean.Environment) (n : Lean.Name) : Nat × Nat :=
@@ -91,13 +96,14 @@ def sourcePos (env : Lean.Environment) (n : Lean.Name) : Nat × Nat :=
   | none => (1000000000, 0)
 
 /-- The first recognised function in source order; the compiler's declaration list is not in that order. -/
-def pickRecognised : Pick := fun env m =>
+def pickRecognised : Pick := fun cands env m =>
   let impure := (Lean.Compiler.LCNF.impureExt.getState env).toList.map (·.2.name)
   let ordered := (impure.map fun n => (sourcePos env n, n)).toArray.qsort fun a b => Prod.lexLt a.1 b.1
   ordered.toList.findSome? fun (_, n) => do
     let some (.defnInfo ci) := env.find? n | none
     let f := LCNFIngest.mangleDeclName "" n
     let d ← m.decls.find? (·.name == f)
+    guard (cands.any (·.1 == f))
     let (e, marked) ← ThreadRules.markPar d ci.value
     some (f, e, marked)
 
@@ -180,14 +186,16 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
     let cOut ← Lean.Compiler.LCNF.emitC `Main
     let (rawMod, fallbacks) ← ingestValidatedForMode srcPath mode true mutate
     let env ← Lean.getEnv
-    let marked? := pick env rawMod
+    let loops := fun f e => (rawMod.decls.find? (·.name == f)).any fun d => (ThreadRules.markPar d e).isSome
+    let all ← stockCandidates "" loops
+    let marked? := pick all env rawMod
     let name? := marked?.map (·.1)
     let markedMod := { rawMod with decls := rawMod.decls.map fun d =>
       match marked? with
       | some (f, _, d') => if d.name == f then d' else d
       | none => d }
     -- the marked function is not offered to the sequential rewrite, which would replace the loop
-    let cands := (dataflowCandidates env "").filter fun c => some c.1 != name?
+    let cands := all.filter fun c => some c.1 != name?
     let (closed, recp) ← classifyFromIngested srcPath markedMod fallbacks mode arch ltoMode true cands (unmarked name?)
     return (closed, recp, cOut, marked?, hasStartup env)
   let some (f, e, _) := marked? | return .error "recognition"
@@ -222,10 +230,10 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
       return .error "link"
     if !(← parLinkOk staged (← inputs.get) (f :: ThreadRules.madeNames f)) then return .error "link"
     if !(← stackOk staged [ThreadRules.startName f, ThreadRules.workerName f]) then return .error "stack"
+    let json ← withFields recp.toJson staged (some (f, W, minN)) none
     IO.FS.rename (stage / (name ++ ".lnir.ll")) (outBin ++ ".lnir.ll")
     IO.FS.rename staged outBin
     for (p, t) in ← pending.get do ArtifactCache.writeCacheEntry p t
-    let json ← withFields recp.toJson outBin (some (f, W, minN)) none
     return .ok (recp, stats, json)
   finally
     try IO.FS.removeDirAll stage catch _ => pure ()

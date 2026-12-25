@@ -7,7 +7,6 @@ import LeanNative.Backend.LLVMAst.EvalCall
 The rules of `Steps`, `Calls` and `Ends`, and what a well-formed memory gives for an access.
 -/
 
-set_option linter.unusedSimpArgs false
 
 namespace ThreadRules.LL
 

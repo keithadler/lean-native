@@ -8,7 +8,6 @@ For every module, every size of memory, all refused threads and any interleaving
 that satisfies `Runtime` and `Threads`. So `threads_ok` is not empty.
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -126,5 +125,3 @@ theorem threads_ok_orc {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W 
   threads_ok h hn (runtime ll gl (startName f) a refuse mix) ha (threads ll gl (startName f) a refuse mix) n hm hr
 
 end ThreadRules.LL
-
-#print axioms ThreadRules.LL.threads_ok_orc

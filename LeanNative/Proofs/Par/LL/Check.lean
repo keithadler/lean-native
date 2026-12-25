@@ -42,5 +42,3 @@ theorem threads_ok_checked {m : Module} {ll : LLVMModule} {f : String} {e : Exp}
   exact threads_ok h (names_of_check h) R ha T n hm hr
 
 end ThreadRules.LL
-
-#print axioms ThreadRules.LL.threads_ok_checked

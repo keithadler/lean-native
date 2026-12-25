@@ -9,7 +9,6 @@ import LeanNative.Proofs.Par.LL.WorkerFn
 `Threads` (`pthread_create` and `pthread_join`).
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -213,6 +212,3 @@ theorem threads_ok {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN
     exact e5
 
 end ThreadRules.LL
-
-#print axioms ThreadRules.LL.seq_ok
-#print axioms ThreadRules.LL.threads_ok

@@ -7,7 +7,6 @@ Each lemma takes a successful run on a node and gives the run on the rest, with 
 that were added. The list of external names (`externs`) is not followed.
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -41,7 +40,7 @@ theorem peel_dec {x : VarId} {r : RegName} {k : Code} (hx : st.lookupVar? x = so
   cases F with
   | zero => simp [lowerCodeCFG] at h
   | succ F =>
-    simp only [lowerCodeCFG, hx, Option.bind_eq_bind, Option.bind_some, Option.bind_eq_some_iff] at h
+    simp only [lowerCodeCFG, hx, Option.bind_eq_bind, Option.bind_some] at h
     simp only [show ((1 : Nat) == 0) = false from rfl, Bool.false_eq_true, ite_false, Option.bind_eq_some_iff] at h
     obtain ⟨⟨i, st1⟩, h1, h2⟩ := h
     obtain ⟨rfl, ex, rfl⟩ := emit_eq h1
@@ -180,7 +179,7 @@ theorem peel_cases {x : VarId} {o : Operand} {A D : Code} (hx : st.lookupVar? x 
     match G with
     | 0 => simp [lowerCodeCFG.emitScalarAlts] at h
     | 1 =>
-      simp only [lowerCodeCFG.emitScalarAlts, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      simp only [lowerCodeCFG.emitScalarAlts, Option.bind_eq_bind] at h
       obtain ⟨_, _, _, _, ⟨⟩⟩ := h
     | F + 2 =>
       simp only [lowerCodeCFG.emitScalarAlts, beq_self_eq_true, ite_true, Option.bind_eq_bind, Option.bind_some,

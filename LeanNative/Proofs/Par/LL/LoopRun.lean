@@ -6,7 +6,6 @@ import LeanNative.Proofs.Par.LoopChunks
 # Running the blocks of a word loop gives the value of the loop
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -123,14 +122,14 @@ theorem loop_ends {fn : LLVMFn} {k : K} {vs : List LeanNative.Replace.Val} {P : 
         have a2 : accAt k vs (j + 1) = k.step.eval vs (UInt64.ofNat j) (accAt k vs j) := by
           simp only [accAt, Nat.fold_succ]
         rw [a1, a2]
-        simp only [blocksOf, List.getElem_cons_succ, List.getElem_cons_zero, evalPhis, List.map_cons, List.map_nil, resolvePhi,
+        simp only [evalPhis, List.map_cons, List.map_nil, resolvePhi,
           List.find?_cons, ne, beq_self_eq_true]
         exact congr (congrArg _ (congrArg _ e1)) (congrArg (fun v => [(P.av, v)]) e2)
   obtain ⟨σ', q, h⟩ := R.enter
   obtain ⟨g, e1, e2⟩ := h (some "entry")
   refine .br (st' := σ') ?_ rfl f0 (head N.toNat 0 (by omega) _ g ?_)
   · exact hpre.append (.of_all q)
-  · simp only [blocksOf, List.getElem_cons_succ, List.getElem_cons_zero, evalPhis, List.map_cons, List.map_nil, resolvePhi,
+  · simp only [evalPhis, List.map_cons, List.map_nil, resolvePhi,
       List.find?_cons, beq_self_eq_true]
     exact congr (congrArg _ (congrArg _ e1)) (congrArg (fun v => [(P.av, v)]) e2)
 

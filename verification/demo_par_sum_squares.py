@@ -22,7 +22,7 @@ from pathlib import Path
 # --- Everything the contract may still change -------------------------------
 WORKERS_ON = (2, 3, 4, 8, 16)
 WORKERS_ALL = (1,) + WORKERS_ON
-MIN_N = {w: 65536 if w <= 4 else 262144 for w in range(2, 17)}
+MIN_N = {w: 65536 if w <= 4 else 1048576 for w in range(2, 17)}
 WORKERS_ACCEPTED = tuple(w for w in range(2, 17) if w not in WORKERS_ON)
 BIG_N = 4194304
 BIG_VALUE = 6148905895144194048
@@ -379,8 +379,8 @@ def compile_observer(out_dir: Path) -> Path:
     return so
 
 
-def symbols(exe: Path) -> list[tuple[str, str, int | None]]:
-    p = run(["nm", str(exe)])
+def symbols(exe: Path, *flags: str) -> list[tuple[str, str, int | None]]:
+    p = run(["nm", *flags, str(exe)])
     require(p.returncode == 0, f"nm failed: {p.stderr[-300:]}")
     out = []
     for line in p.stdout.splitlines():
@@ -756,8 +756,10 @@ def check_link(exe: Path, sym: str = SYM) -> None:
     for h in HELPERS:
         defined = sum(1 for s, t, a in syms if s == sym + h and a is not None and t in "TtW")
         require(defined == 1, f"{sym + h} is defined {defined} times in the executable")
+    # The dynamic table is what the loader reads; lld leaves the versions out of the static one.
+    dynamic = symbols(exe, "-D", "--with-symbol-versions")
     for libc in ("pthread_create", "pthread_join", "abort"):
-        hits = [(s, t) for s, t, _ in syms if s.split("@")[0] == libc]
+        hits = [(s, t) for s, t, _ in dynamic if s.split("@")[0] == libc]
         require(bool(hits) and all(t == "U" and "@GLIBC_" in s for s, t in hits),
                 f"{libc} is not bound to a GLIBC version: {hits}")
 

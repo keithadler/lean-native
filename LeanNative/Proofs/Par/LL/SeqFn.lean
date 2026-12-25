@@ -6,7 +6,6 @@ import LeanNative.Proofs.Lowering.LowerJPDag
 # The sequential function of an accepted module computes the sequential value
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL

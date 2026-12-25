@@ -8,7 +8,6 @@ import LeanNative.Proofs.Lowering.LowerJPDag
 the value of the expression into the operand of the result. Nothing else that existed before changes.
 -/
 
-set_option linter.unusedSimpArgs false
 set_option autoImplicit false
 
 namespace ThreadRules.LL
@@ -91,7 +90,7 @@ theorem fresh_tmp {st : LowerState} {k : Nat} (hk : st.nextTmp ≤ k) :
 
 @[simp] theorem eval_bind (σ : ExecState) (r : RegName) (v : LLVMVal) :
     evalOperand (bindReg σ r v) (.reg r) = v := by
-  simp [evalOperand, lookupReg, bindReg, List.lookup]
+  simp [evalOperand, lookupReg, bindReg]
 
 /-- One operation: its code, and what the code does with operands that hold words. -/
 def OpCode (st : LowerState) (c : VarId) (s : ScalarTy) (p : PrimOp) (x y : VarId) (ox oy : Operand)
@@ -151,7 +150,7 @@ theorem div_exec {st : LowerState} {x y : VarId} {ox oy fb : Operand} (hx : Look
     simp only [stepInstrBy, hb, e0, icmpEval, σ1]
     by_cases h0 : b = 0#64
     · subst h0; simp
-    · simp only [h0, ite_false]
+    · simp only [h0]
       exact congrArg (fun q : Bool => Sum.inr (bindReg σ (tmpReg st.nextTmp) (.bits .i1 (if q = true then 1#1 else 0#1))))
         (decide_eq_false h0)
   have e2 : stepInstrBy rc σ1 (.select (tmpReg (st.nextTmp + 1)) (.reg (tmpReg st.nextTmp)) (.int .i64) (.constInt .i64 1) oy) = .inr σ2 := by
@@ -288,7 +287,7 @@ theorem cmp_code {st : LowerState} {x y : VarId} {ox oy : Operand} (c : VarId) (
   case eq =>
     refine go .eq ?_ fun a b => ?_
     · simp [Cmp.prim, lowerPrimOp, h1, h2, emitCmpToTy, LowerState.freshTmp, intWidthOfScalar]
-    · simp [icmpEval, Cmp.eval, ← UInt64.toBitVec_inj]; rfl
+    · simp [icmpEval, Cmp.eval]; rfl
   case lt =>
     refine go .ult ?_ fun a b => rfl
     simp [Cmp.prim, lowerPrimOp, h1, h2, emitCmpToTy, LowerState.freshTmp, intWidthOfScalar]
@@ -316,7 +315,7 @@ theorem select_code {st : LowerState} {x y z : VarId} {ox oy oz : Operand} (c : 
     refine ⟨bindReg σ (varReg c st.nextTmp) (.bits .i64 (if p then a else b).toBitVec), ?_, eval_bind .., (Same.refl st σ).bind _ (fresh_var c (Nat.le_refl _))⟩
     have e1 := evalTypedOperand_of_opOldJ σ (.int .i64) hy.old
     have e2 := evalTypedOperand_of_opOldJ σ (.int .i64) hz.old
-    simp only [execInstrsBy, stepInstrBy, ha, e1, e2, hb, hc, intWidthOfScalar]
+    simp only [execInstrsBy, stepInstrBy, ha, e1, e2, hb, hc]
     cases p <;> rfl
 
 /-! ## Expressions -/
@@ -341,7 +340,7 @@ theorem cfg_lit (st : LowerState) (c : VarId) (v : BitVec 64) (ty F lbl phis acc
       show Operand.constInt .i64 (BitVec.ofNat 64 (ScalarTy.i64.clamp v).toNat) = _
       rw [e]
       exact congrArg (Operand.constInt .i64) (BitVec.eq_of_toNat_eq (by simp))
-    simp [lowerCodeCFG, Nat.add_sub_cancel, this]
+    simp [lowerCodeCFG, this]
 
 theorem look_lit (st : LowerState) (c : VarId) (v : BitVec 64) :
     Look (st.bindVar c i64 (.constInt .i64 v)) i64 c (.constInt .i64 v) :=
@@ -454,7 +453,7 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
     · intro ty F lbl phis acc k
       simp only [Exp.code]
       rw [c1, c2, cfg_letOp c3]
-      simp only [Exp.fresh, List.append_assoc, Nat.sub_sub, Nat.add_assoc, Nat.reduceAdd]
+      simp only [Exp.fresh, List.append_assoc, Nat.sub_sub, Nat.add_assoc]
     · intro rc σ vs i ac H
       obtain ⟨σ1, e1, w1, q1⟩ := r1 rc σ vs i ac H
       have H1 := H.carry v g1 q1

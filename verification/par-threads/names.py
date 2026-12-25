@@ -100,7 +100,7 @@ def check_undefined(repo, d, name):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[3], help="built repository")
+    ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2], help="built repository")
     ap.add_argument("--only", action="append", help="case name")
     args = ap.parse_args()
     repo = args.repo.resolve()

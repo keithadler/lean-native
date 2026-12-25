@@ -114,13 +114,17 @@ theorem namesOk_iff (m : Module) : namesOk m = true ↔ Names m := by
 /-! ## The three declarations -/
 
 theorem sitesOk_iff (m : Module) (f : String) : sitesOk m f = true ↔
+    (∀ d ∈ m.decls, d.name ∉ [startName f, spawnName f, joinName f]) ∧
     (∀ d ∈ m.decls, d.name ≠ f → ∀ c ∈ d.body.callees ++ takenAddrs d.body, ¬ Reserved c ∧ c ∉ madeNames f) ∧
     ∀ c ∈ outsideNames m, ¬ Reserved c ∧ c ≠ f ∧ c ∉ madeNames f := by
   have r : ∀ s, reserved s = false ↔ ¬ Reserved s := fun s => by rw [← reserved_iff]; simp
   simp only [sitesOk, List.all_eq_true, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, Bool.not_eq_true',
     bne_iff_ne, List.contains_eq_mem, decide_eq_false_iff_not, r, and_assoc]
-  exact and_congr_left' ⟨fun h d hd hn => (h d hd).resolve_left hn,
-    fun h d hd => (Classical.em (d.name = f)).imp id (h d hd)⟩
+  constructor
+  · rintro ⟨x, h, y⟩
+    exact ⟨x, fun d hd hn => (h d hd).resolve_left hn, y⟩
+  · rintro ⟨x, h, y⟩
+    exact ⟨x, fun d hd => (Classical.em (d.name = f)).imp id (h d hd), y⟩
 
 /-! ## What an accepted module promises -/
 
