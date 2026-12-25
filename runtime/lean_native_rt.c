@@ -400,13 +400,17 @@ static void *ln_pool_worker(void *arg) {
     return NULL;
 }
 
-/* Stays visible after the builtin-bitcode link, which makes the runtime private to lnir.o: the boxed wrapper has
-   17 parameters and is left to stock.o. ELF needs `retain` for this, Mach-O has only `used`. */
+/* These two stay visible after the builtin-bitcode link, which makes the runtime private to lnir.o: a boxed wrapper
+   with 17 parameters is left to stock.o, which calls them. ELF needs `retain` for this, Mach-O has only `used`. */
 #if defined(__ELF__)
 __attribute__((used, retain))
 #else
 __attribute__((used))
 #endif
+uint64_t ln_pool_sumsq(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+    uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t), ln_pool_eqwork(uint64_t, uint64_t,
+    uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+    uint64_t, uint64_t, uint64_t, uint64_t);
 uint64_t ln_pool_sumsq(uint64_t n, uint64_t w,
     uint64_t b1, uint64_t b2, uint64_t b3, uint64_t b4, uint64_t b5,
     uint64_t b6, uint64_t b7, uint64_t b8, uint64_t b9, uint64_t b10,
