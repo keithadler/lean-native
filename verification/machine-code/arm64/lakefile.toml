@@ -1,0 +1,22 @@
+# Standalone build of the imported ISA closure (no dependency, no Mathlib).
+name = "arm64-feasibility"
+defaultTargets = ["Arm64"]
+
+# Upstream options of AsmCore/lakefile.toml and Arm64/lakefile.toml.
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+warningAsError = true
+
+# Roots are listed one by one: upstream's umbrella files AsmCore.lean/Arm64.lean are not imported.
+[[lean_lib]]
+name = "Arm64"
+srcDir = "vendor"
+roots = [
+  "Arm64.Trusted.ISA",
+  "AsmCore.ExecStatus",
+  "AsmCore.Memory",
+  "AsmCore.Pure.BitVecOps",
+  "AsmCore.Pure.FloatFormat",
+  "AsmCore.Pure.SimdOps",
+]
