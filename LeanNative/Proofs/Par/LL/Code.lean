@@ -327,6 +327,34 @@ theorem select_code {st : LowerState} {x y z : VarId} {ox oy oz : Operand} (c : 
     simp only [execInstrsBy, stepInstrBy, ha, e1, e2, hb, hc]
     cases p <;> rfl
 
+/-! The three add no variable but their own. -/
+
+theorem op_else {st st1 : LowerState} {x y c : VarId} {ox oy : Operand} (hx : Look st i64 x ox) (hy : Look st i64 y oy)
+    (op : Op) {ins : List LLVMInstr} (h : lowerPrimOp st c i64 op.prim [x, y] = some (ins, st1)) (z : VarId) (hz : z ≠ c) :
+    st1.lookupVar? z = st.lookupVar? z := by
+  have h1 := hx.look
+  have h2 := hy.look
+  cases op <;> simp [Op.prim, lowerPrimOp, h1, h2, emitSafeDivRem, LowerState.freshTmp, LowerState.freshVarReg, intWidthOfScalar] at h <;>
+    (rw [← h.2, lookupVar_bindVar, ite_eq_right hz]; rfl)
+
+theorem cmp_else {st st1 : LowerState} {x y c : VarId} {ox oy : Operand} (hx : Look st i64 x ox) (hy : Look st i64 y oy)
+    (op : Cmp) {ins : List LLVMInstr} (h : lowerPrimOp st c (.scalar .i1) op.prim [x, y] = some (ins, st1)) (z : VarId) (hz : z ≠ c) :
+    st1.lookupVar? z = st.lookupVar? z := by
+  have h1 := hx.look
+  have h2 := hy.look
+  cases op <;> simp [Cmp.prim, lowerPrimOp, h1, h2, emitCmpToTy, LowerState.freshTmp, intWidthOfScalar] at h <;>
+    (rw [← h.2, lookupVar_bindVar, ite_eq_right hz]; rfl)
+
+theorem select_else {st st1 : LowerState} {x y u c : VarId} {ox oy ou : Operand} (hx : Look st (.scalar .i1) x ox)
+    (hy : Look st i64 y oy) (hu : Look st i64 u ou) {ins : List LLVMInstr}
+    (h : lowerPrimOp st c i64 (.select .i64) [x, y, u] = some (ins, st1)) (z : VarId) (hz : z ≠ c) :
+    st1.lookupVar? z = st.lookupVar? z := by
+  have h1 := hx.look
+  have h2 := hy.look
+  have h3 := hu.look
+  simp [lowerPrimOp, h1, h2, h3, LowerState.freshVarReg, intWidthOfScalar] at h
+  rw [← h.2, lookupVar_bindVar, ite_eq_right hz]; rfl
+
 /-! ## Expressions -/
 
 theorem cfg_letOp {st st1 : LowerState} {c : VarId} {t : LNIRType} {p : PrimOp} {args : List VarId}
@@ -427,7 +455,7 @@ bytes are read, and only inside. -/
 def ExpCode (ps : List LeanNative.Replace.Ty) (iv av : VarId) (st : LowerState) (c : Nat) (e : Exp) : Prop :=
   ∃ ins st1, ∃ x : Nat, ∃ o, (∀ ty F lbl phis acc k, lowerCodeCFG ty F lbl phis acc st (e.code iv av c k) =
       lowerCodeCFG ty (F - e.fresh) lbl phis (acc ++ ins) st1 (k x (c + e.fresh))) ∧
-    Grow st st1 c ∧ x < c + e.fresh ∧ Look st1 i64 x o ∧ (∀ i ∈ low ins, isCall i = false) ∧
+    Grow st st1 c ∧ (∀ z : Nat, c + e.fresh ≤ z → st1.lookupVar? z = st.lookupVar? z) ∧ x < c + e.fresh ∧ Look st1 i64 x o ∧ (∀ i ∈ low ins, isCall i = false) ∧
     ∀ rc σ vs ws i a, Holds ps.length iv av st σ ws i a → Fits ps vs ws σ.mem → e.Runs ps vs i a →
       ∃ σ', execInstrsBy rc σ (low ins) = .inr σ' ∧ evalOperand σ' o = .bits .i64 (e.eval vs i a).toBitVec ∧
         Same st σ σ'
@@ -585,6 +613,14 @@ theorem cfg_read {st : LowerState} (hs : Sig st) {p x : VarId} {op ox : Operand}
     simp [llvmTypeOfLNIR, didRead, readC]
     rfl
 
+theorem above_lit {st : LowerState} {c z : Nat} {o : Operand} (h : c + 1 ≤ z) :
+    (st.bindVar c i64 o).lookupVar? z = st.lookupVar? z := by
+  rw [lookupVar_bindVar, ite_eq_right (Nat.ne_of_gt h)]
+
+theorem above_read {st : LowerState} {c z : Nat} (h : c + 1 ≤ z) : (didRead st c).lookupVar? z = st.lookupVar? z := by
+  unfold didRead
+  rw [lookupVar_bindVar, ite_eq_right (Nat.ne_of_gt h), lookup_extern]; rfl
+
 theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64 ∨ t = .bytes) {iv av : VarId} {ui ua : Bool} (e : Exp) :
     ∀ {st : LowerState} {c : Nat}, e.wf ps ui ua = true → (.bytes ∈ ps → Sig st) → Vars ps.length iv av st c →
       ExpCode ps iv av st c e := by
@@ -592,7 +628,7 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
   | lit n =>
     intro st c h hs v
     refine ⟨[], st.bindVar c i64 (.constInt .i64 (BitVec.ofNat 64 n)), c, _, ?_, grow_var st c i64 _ (Nat.le_refl _),
-      Nat.lt_succ_self _, look_lit .., by simp, fun rc σ vs ws i a _ _ _ => ⟨σ, rfl, rfl, .refl _ _⟩⟩
+      fun z hz => above_lit hz, Nat.lt_succ_self _, look_lit .., by simp, fun rc σ vs ws i a _ _ _ => ⟨σ, rfl, rfl, .refl _ _⟩⟩
     intro ty F lbl phis acc k
     simp only [Exp.code, Exp.fresh, List.append_nil]
     exact cfg_lit ..
@@ -602,22 +638,22 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
       simp only [Exp.wf, beq_iff_eq] at h
       exact (List.getElem?_eq_some_iff.mp h).1
     obtain ⟨o, l⟩ := v.param p hp
-    exact ⟨[], st, p, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, Nat.lt_of_lt_of_le hp v.np, l,
+    exact ⟨[], st, p, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, fun _ _ => rfl, Nat.lt_of_lt_of_le hp v.np, l,
       by simp, fun rc σ vs ws i a H M _ => ⟨σ, rfl, (H.param p hp o l).trans (by rw [← M.u64 p (beq_iff_eq.mp h)]; rfl), .refl _ _⟩⟩
   | idx =>
     intro st c h hs v
     obtain ⟨o, l⟩ := v.idx
-    exact ⟨[], st, iv, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, v.iv, l,
+    exact ⟨[], st, iv, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, fun _ _ => rfl, v.iv, l,
       by simp, fun rc σ vs ws i a H _ _ => ⟨σ, rfl, H.idx o l, .refl _ _⟩⟩
   | acc =>
     intro st c h hs v
     obtain ⟨o, l⟩ := v.acc
-    exact ⟨[], st, av, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, v.av, l,
+    exact ⟨[], st, av, o, by intros; simp [Exp.code, Exp.fresh], .refl _ _, fun _ _ => rfl, v.av, l,
       by simp, fun rc σ vs ws i a H _ _ => ⟨σ, rfl, H.acc o l, .refl _ _⟩⟩
   | size p =>
     intro st c h hs v
     refine ⟨[], st.bindVar c i64 (.constInt .i64 0#64), c, _, ?_, grow_var st c i64 _ (Nat.le_refl _),
-      Nat.lt_succ_self _, look_lit .., by simp, fun rc σ vs ws i a _ _ r => r.elim⟩
+      fun z hz => above_lit hz, Nat.lt_succ_self _, look_lit .., by simp, fun rc σ vs ws i a _ _ r => r.elim⟩
     intro ty F lbl phis acc k
     simp only [Exp.code, Exp.fresh, List.append_nil]
     exact cfg_lit ..
@@ -627,11 +663,15 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
     have hb : ps[p]? = some .bytes := h.1.resolve_left fun e => by
       rcases hps _ (List.mem_of_getElem? e) with h | h <;> cases h
     have hp : p < ps.length := (List.getElem?_eq_some_iff.mp hb).1
-    obtain ⟨i1, s1, x, ox, c1, g1, x1, l1, n1, r1⟩ := ih h.2 hs v
+    obtain ⟨i1, s1, x, ox, c1, g1, a1, x1, l1, n1, r1⟩ := ih h.2 hs v
     obtain ⟨op, lp⟩ := v.param p hp
     have lp1 := lp.grow g1 (Nat.lt_of_lt_of_le hp v.np)
     refine ⟨i1 ++ [readC (varReg (c + j.fresh) s1.nextTmp) op ox], didRead s1 (c + j.fresh), c + j.fresh, _, ?_,
-      g1.trans (grow_read ..) (Nat.le_add_right _ _), Nat.lt_succ_self _, look_read .., ?_, ?_⟩
+      g1.trans (grow_read ..) (Nat.le_add_right _ _),
+      fun z hz => by
+        simp only [Exp.fresh] at hz
+        rw [above_read (by omega), a1 z (by omega)],
+      Nat.lt_succ_self _, look_read .., ?_, ?_⟩
     · intro ty F lbl phis acc k
       simp only [Exp.code]
       rw [c1, cfg_read (g1.sig (hs (List.mem_of_getElem? hb))) lp1 l1]
@@ -650,12 +690,15 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
   | bin op a b iha ihb =>
     intro st c h hs v
     simp only [Exp.wf, Bool.and_eq_true] at h
-    obtain ⟨i1, s1, x, ox, c1, g1, x1, l1, n1, r1⟩ := iha h.1 hs v
+    obtain ⟨i1, s1, x, ox, c1, g1, a1, x1, l1, n1, r1⟩ := iha h.1 hs v
     have v1 := v.grow g1 (Nat.le_add_right c a.fresh)
-    obtain ⟨i2, s2, y, oy, c2, g2, y2, l2, n2, r2⟩ := ihb h.2 (fun m => g1.sig (hs m)) v1
+    obtain ⟨i2, s2, y, oy, c2, g2, a2, y2, l2, n2, r2⟩ := ihb h.2 (fun m => g1.sig (hs m)) v1
     have l1' := l1.grow g2 x1
     obtain ⟨i3, s3, o, c3, g3, l3, n3, r3⟩ := op_code (c + a.fresh + b.fresh) l1' l2 op
     refine ⟨i1 ++ i2 ++ i3, s3, c + a.fresh + b.fresh, o, ?_, (g1.trans g2 (by omega)).trans g3 (by omega),
+      fun z hz => by
+        simp only [Exp.fresh] at hz
+        rw [op_else l1' l2 op c3 z (Nat.ne_of_gt (by omega)), a2 z (by omega), a1 z (by omega)],
       by simp only [Exp.fresh]; omega, l3, by simp only [low, List.flatMap_append, readOp_id n3]; exact noCall_append (noCall_append n1 n2) n3, ?_⟩
     · intro ty F lbl phis acc k
       simp only [Exp.code]
@@ -671,13 +714,13 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
     intro st c h hs v
     simp only [Exp.wf, Bool.and_eq_true] at h
     obtain ⟨⟨⟨ha, hb⟩, ht⟩, he⟩ := h
-    obtain ⟨i1, s1, x, ox, c1, g1, x1, l1, n1, r1⟩ := iha ha hs v
+    obtain ⟨i1, s1, x, ox, c1, g1, a1, x1, l1, n1, r1⟩ := iha ha hs v
     have v1 := v.grow g1 (Nat.le_add_right c a.fresh)
-    obtain ⟨i2, s2, y, oy, c2, g2, y2, l2, n2, r2⟩ := ihb hb (fun m => g1.sig (hs m)) v1
+    obtain ⟨i2, s2, y, oy, c2, g2, a2, y2, l2, n2, r2⟩ := ihb hb (fun m => g1.sig (hs m)) v1
     have v2 := v1.grow g2 (Nat.le_add_right _ b.fresh)
-    obtain ⟨i3, s3, u, ou, c3, g3, u3, l3, n3, r3⟩ := iht ht (fun m => g2.sig (g1.sig (hs m))) v2
+    obtain ⟨i3, s3, u, ou, c3, g3, a3, u3, l3, n3, r3⟩ := iht ht (fun m => g2.sig (g1.sig (hs m))) v2
     have v3 := v2.grow g3 (Nat.le_add_right _ t.fresh)
-    obtain ⟨i4, s4, w, ow, c4, g4, w4, l4, n4, r4⟩ := ihe he (fun m => g3.sig (g2.sig (g1.sig (hs m)))) v3
+    obtain ⟨i4, s4, w, ow, c4, g4, a4, w4, l4, n4, r4⟩ := ihe he (fun m => g3.sig (g2.sig (g1.sig (hs m)))) v3
     have g24 := g3.trans g4 (Nat.le_add_right _ t.fresh)
     have g14 := g2.trans g24 (Nat.le_add_right _ b.fresh)
     have lx := l1.grow g14 x1
@@ -689,6 +732,10 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
     obtain ⟨i6, s6, o6, c6, g6, l6, n6, r6⟩ := select_code (c + a.fresh + b.fresh + t.fresh + e.fresh + 1) l5 lu5 lw5
     refine ⟨i1 ++ (i2 ++ (i3 ++ (i4 ++ (i5 ++ i6)))), s6, _, o6, ?_,
       g1.trans (g14.trans (g5.trans g6 (by omega)) (by omega)) (by omega),
+      fun z hz => by
+        simp only [Exp.fresh] at hz
+        rw [select_else l5 lu5 lw5 c6 z (Nat.ne_of_gt (by omega)), cmp_else lx ly op c5 z (Nat.ne_of_gt (by omega)),
+          a4 z (by omega), a3 z (by omega), a2 z (by omega), a1 z (by omega)],
       by simp only [Exp.fresh]; omega, l6,
       by simp only [low, List.flatMap_append, readOp_id n5, readOp_id n6]; exact noCall_append n1 (noCall_append n2 (noCall_append n3 (noCall_append n4 (noCall_append n5 n6)))), ?_⟩
     · intro ty F lbl phis acc k
@@ -709,6 +756,138 @@ theorem exp_code {ps : List LeanNative.Replace.Ty} (hps : ∀ t ∈ ps, t = .u64
       obtain ⟨σ6, e6, w6, q6⟩ := r6 rc σ5 _ _ _ w5 ((q5.eval lu.old).trans ((q4.eval l3.old).trans w3))
         ((q5.eval l4.old).trans w4)
       refine ⟨σ6, by simp only [low, List.flatMap_append, readOp_id n5, readOp_id n6]; exact exec_append e1 (exec_append e2 (exec_append e3 (exec_append e4 (exec_append e5 e6)))), ?_,
+        q1.trans g1 (q14.trans g14 (q5.trans g5 q6))⟩
+      rw [w6]
+      simp only [Exp.eval]
+
+/-! ## Expressions of the total alone
+
+The code of the last step of the parent reads its operand from a variable above the fresh ones. -/
+
+theorem Look.over {st st1 : LowerState} {c : Nat} {ty : LNIRType} {x : VarId} {op : Operand} (h : Look st ty x op) (g : Grow st st1 c)
+    (hx : st1.lookupVar? x = st.lookupVar? x) : Look st1 ty x op :=
+  ⟨hx.trans h.look, h.old.mono g.tmp (by rw [g.uid]; exact Nat.le_refl _)⟩
+
+/-- `exp_code` for an expression of the total alone. The total may be a variable above the fresh ones. -/
+theorem acc_code {av : Nat} (iv : Nat) (e : Exp) : ∀ {st : LowerState} {c : Nat} {ov : Operand}, e.wf [] false true = true →
+    Look st i64 av ov → (av < c ∨ c + e.fresh ≤ av) →
+    ∃ ins st1, ∃ x : Nat, ∃ o, (∀ ty F lbl phis acc k, lowerCodeCFG ty F lbl phis acc st (e.code iv av c k) =
+        lowerCodeCFG ty (F - e.fresh) lbl phis (acc ++ ins) st1 (k x (c + e.fresh))) ∧
+      Grow st st1 c ∧ (x = av ∨ c ≤ x ∧ x < c + e.fresh) ∧
+      (∀ z : Nat, c + e.fresh ≤ z → st1.lookupVar? z = st.lookupVar? z) ∧
+      Look st1 i64 x o ∧ (∀ i ∈ ins, isCall i = false) ∧
+      ∀ rc σ vs i (a : UInt64), evalOperand σ ov = .bits .i64 a.toBitVec →
+        ∃ σ', execInstrsBy rc σ ins = .inr σ' ∧ evalOperand σ' o = .bits .i64 (e.eval vs i a).toBitVec ∧ Same st σ σ' := by
+  have keep : ∀ {st st1 : LowerState} {c n m x : Nat}, Grow st st1 (c + n) → (∀ z : Nat, c + n + m ≤ z → st1.lookupVar? z = st.lookupVar? z) →
+      (av < c ∨ c + n + m ≤ av) → (x = av ∨ c ≤ x ∧ x < c + n) → st1.lookupVar? x = st.lookupVar? x := by
+    intro st st1 c n m x g h ha hx
+    rcases hx with rfl | hx
+    · rcases ha with ha | ha
+      · exact g.vars _ (Nat.lt_of_lt_of_le ha (Nat.le_add_right _ _))
+      · exact h _ ha
+    · exact g.vars _ hx.2
+  induction e with
+  | lit n =>
+    intro st c ov h l ha
+    refine ⟨[], st.bindVar c i64 (.constInt .i64 (BitVec.ofNat 64 n)), c, _, ?_, grow_var st c i64 _ (Nat.le_refl _),
+      .inr ⟨Nat.le_refl _, Nat.lt_succ_self _⟩, fun z hz => ?_, look_lit .., by simp, fun rc σ vs i a _ => ⟨σ, rfl, rfl, .refl _ _⟩⟩
+    · intro ty F lbl phis acc k
+      simp only [Exp.code, Exp.fresh, List.append_nil]
+      exact cfg_lit ..
+    · rw [lookupVar_bindVar, ite_eq_right (Nat.ne_of_gt (Nat.lt_of_lt_of_le (Nat.lt_succ_self _) hz))]
+  | acc =>
+    intro st c ov h l ha
+    exact ⟨[], st, av, ov, by intros; simp [Exp.code, Exp.fresh], .refl _ _, .inl rfl, fun _ _ => rfl, l,
+      by simp, fun rc σ vs i a H => ⟨σ, rfl, H, .refl _ _⟩⟩
+  | param p => intro st c ov h; simp [Exp.wf] at h
+  | idx => intro st c ov h; simp [Exp.wf] at h
+  | size p => intro st c ov h; simp [Exp.wf] at h
+  | read p j ih => intro st c ov h; simp [Exp.wf] at h
+  | bin op a b iha ihb =>
+    intro st c ov h l ha
+    simp only [Exp.wf, Bool.and_eq_true] at h
+    simp only [Exp.fresh] at ha
+    obtain ⟨i1, s1, x, ox, c1, g1, x1, t1, l1, n1, r1⟩ := iha (c := c) h.1 l (by omega)
+    have l' : Look s1 i64 av ov := l.over g1 (by
+      rcases ha with ha | ha
+      · exact g1.vars _ ha
+      · exact t1 _ (by omega))
+    obtain ⟨i2, s2, y, oy, c2, g2, y2, t2, l2, n2, r2⟩ := ihb (c := c + a.fresh) h.2 l' (by omega)
+    have l1' : Look s2 i64 x ox := l1.over g2 (keep g2 t2 (by omega) x1)
+    obtain ⟨i3, s3, o, c3, g3, l3, n3, r3⟩ := op_code (c + a.fresh + b.fresh) l1' l2 op
+    have t3 := op_else l1' l2 op c3
+    refine ⟨i1 ++ i2 ++ i3, s3, c + a.fresh + b.fresh, o, ?_, (g1.trans g2 (by omega)).trans g3 (by omega),
+      .inr ⟨by omega, by simp only [Exp.fresh]; omega⟩, fun z hz => ?_, l3, noCall_append (noCall_append n1 n2) n3, ?_⟩
+    · intro ty F lbl phis acc k
+      simp only [Exp.code]
+      rw [c1, c2, cfg_letOp c3]
+      simp only [Exp.fresh, List.append_assoc, Nat.sub_sub, Nat.add_assoc]
+    · simp only [Exp.fresh] at hz
+      rw [t3 z (Nat.ne_of_gt (by omega)), t2 z (by omega), t1 z (by omega)]
+    · intro rc σ vs i ac H
+      obtain ⟨σ1, e1, w1, q1⟩ := r1 rc σ vs i ac H
+      obtain ⟨σ2, e2, w2, q2⟩ := r2 rc σ1 vs i ac ((q1.eval l.old).trans H)
+      obtain ⟨σ3, e3, w3, q3⟩ := r3 rc σ2 _ _ ((q2.eval l1.old).trans w1) w2
+      exact ⟨σ3, exec_append (exec_append e1 e2) e3, w3, (q1.trans g1 q2).trans (g1.trans g2 (by omega)) q3⟩
+  | ite op a b t e iha ihb iht ihe =>
+    intro st c ov h l ha
+    simp only [Exp.wf, Bool.and_eq_true] at h
+    simp only [Exp.fresh] at ha
+    obtain ⟨⟨⟨wa, wb⟩, wt⟩, we⟩ := h
+    obtain ⟨i1, s1, x, ox, c1, g1, x1, t1, l1, n1, r1⟩ := iha (c := c) wa l (by omega)
+    have la1 : Look s1 i64 av ov := l.over g1 (by
+      rcases ha with ha | ha
+      · exact g1.vars _ ha
+      · exact t1 _ (by omega))
+    obtain ⟨i2, s2, y, oy, c2, g2, y2, t2, l2, n2, r2⟩ := ihb (c := c + a.fresh) wb la1 (by omega)
+    have la2 : Look s2 i64 av ov := la1.over g2 (keep (x := av) (n := a.fresh) g2 t2 (by omega) (.inl rfl))
+    obtain ⟨i3, s3, u, ou, c3, g3, u3, t3, l3, n3, r3⟩ := iht (c := c + a.fresh + b.fresh) wt la2 (by omega)
+    have la3 : Look s3 i64 av ov := la2.over g3 (keep (x := av) (n := b.fresh) g3 t3 (by omega) (.inl rfl))
+    obtain ⟨i4, s4, w, ow, c4, g4, w4, t4, l4, n4, r4⟩ := ihe (c := c + a.fresh + b.fresh + t.fresh) we la3 (by omega)
+    have g24 := g3.trans g4 (Nat.le_add_right _ t.fresh)
+    have g14 := g2.trans g24 (Nat.le_add_right _ b.fresh)
+    have t24 : ∀ z : Nat, c + a.fresh + b.fresh + (t.fresh + e.fresh) ≤ z → s4.lookupVar? z = s2.lookupVar? z := fun z hz => by
+      rw [t4 z (by omega), t3 z (by omega)]
+    have t14 : ∀ z : Nat, c + a.fresh + (b.fresh + t.fresh + e.fresh) ≤ z → s4.lookupVar? z = s1.lookupVar? z := fun z hz => by
+      rw [t24 z (by omega), t2 z (by omega)]
+    have lx := l1.over g14 (keep g14 t14 (by omega) x1)
+    have ly := l2.over g24 (keep g24 t24 (by omega) y2)
+    have lu := l3.over g4 (keep g4 t4 (by omega) u3)
+    obtain ⟨i5, s5, o5, c5, g5, l5, n5, r5⟩ := cmp_code (c + a.fresh + b.fresh + t.fresh + e.fresh) lx ly op
+    have t5 := cmp_else lx ly op c5
+    have lu5 : Look s5 i64 u ou := lu.over g5 (t5 _ (by
+      rcases u3 with rfl | u3
+      · exact fun e => absurd (show (_ : Nat) = _ from e) (by omega)
+      · exact Nat.ne_of_lt (by omega)))
+    have lw5 : Look s5 i64 w ow := l4.over g5 (t5 _ (by
+      rcases w4 with rfl | w4
+      · exact fun e => absurd (show (_ : Nat) = _ from e) (by omega)
+      · exact Nat.ne_of_lt (by omega)))
+    obtain ⟨i6, s6, o6, c6, g6, l6, n6, r6⟩ := select_code (c + a.fresh + b.fresh + t.fresh + e.fresh + 1) l5 lu5 lw5
+    have t6 := select_else l5 lu5 lw5 c6
+    refine ⟨i1 ++ (i2 ++ (i3 ++ (i4 ++ (i5 ++ i6)))), s6, _, o6, ?_,
+      g1.trans (g14.trans (g5.trans g6 (by omega)) (by omega)) (by omega),
+      .inr ⟨by omega, by simp only [Exp.fresh]; omega⟩, fun z hz => ?_, l6,
+      noCall_append n1 (noCall_append n2 (noCall_append n3 (noCall_append n4 (noCall_append n5 n6)))), ?_⟩
+    · intro ty F lbl phis acc k
+      simp only [Exp.code]
+      rw [c1, c2, c3, c4, cfg_letOp c5, cfg_letOp c6]
+      simp only [Exp.fresh, List.append_assoc, Nat.sub_sub, Nat.add_assoc, Nat.reduceAdd]
+    · simp only [Exp.fresh] at hz
+      rw [t6 z (Nat.ne_of_gt (by omega)), t5 z (Nat.ne_of_gt (by omega)), t14 z (by omega), t1 z (by omega)]
+    · intro rc σ vs i ac H
+      obtain ⟨σ1, e1, w1, q1⟩ := r1 rc σ vs i ac H
+      have H1 := (q1.eval l.old).trans H
+      obtain ⟨σ2, e2, w2, q2⟩ := r2 rc σ1 vs i ac H1
+      have H2 := (q2.eval la1.old).trans H1
+      obtain ⟨σ3, e3, w3, q3⟩ := r3 rc σ2 vs i ac H2
+      obtain ⟨σ4, e4, w4, q4⟩ := r4 rc σ3 vs i ac ((q3.eval la2.old).trans H2)
+      have q24 := q3.trans g3 q4
+      have q14 := q2.trans g2 q24
+      obtain ⟨σ5, e5, w5, q5⟩ := r5 rc σ4 _ _ ((q14.eval l1.old).trans w1) ((q24.eval l2.old).trans w2)
+      obtain ⟨σ6, e6, w6, q6⟩ := r6 rc σ5 _ _ _ w5 ((q5.eval lu.old).trans ((q4.eval l3.old).trans w3))
+        ((q5.eval l4.old).trans w4)
+      refine ⟨σ6, exec_append e1 (exec_append e2 (exec_append e3 (exec_append e4 (exec_append e5 e6)))), ?_,
         q1.trans g1 (q14.trans g14 (q5.trans g5 q6))⟩
       rw [w6]
       simp only [Exp.eval]

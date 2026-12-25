@@ -219,7 +219,7 @@ theorem turn_code {t s : LowerState} {k : K} (hps : ∀ x ∈ k.params, x = .u64
       hb, intWidthOfScalar, Option.bind_eq_some_iff] at h
     exact h
   obtain ⟨s5, e1, e2⟩ := h'
-  obtain ⟨i1, s1, x, ox, c1, g1, x1, l1, n1, r1⟩ := exp_code (st := t4) hps k.step w3 (fun m => ⟨(hs m).loc, (hs m).ext⟩) (hv.later L4)
+  obtain ⟨i1, s1, x, ox, c1, g1, -, x1, l1, n1, r1⟩ := exp_code (st := t4) hps k.step w3 (fun m => ⟨(hs m).loc, (hs m).ext⟩) (hv.later L4)
   rw [c1, cfg_lit] at e1
   have gl := grow_var s1 (c + k.step.fresh) i64 (.constInt .i64 1#64) (Nat.le_refl _)
   have ll := look_lit s1 (c + k.step.fresh) 1#64
@@ -238,7 +238,7 @@ theorem turn_code {t s : LowerState} {k : K} (hps : ∀ x ∈ k.params, x = .u64
     ⟨rfl, rfl, by rw [E1]; exact Nat.le_trans L4.tmp g12.tmp, by rw [E1, g12.eq]; exact Nat.le_refl _⟩
   have S5 : .bytes ∈ k.params → Sig { s5 with varTys := t.varTys, varOps := t.varOps, activeJps := t.activeJps } := fun m =>
     ⟨by rw [E1, g12.eq]; exact (hs m).loc, by rw [E1, g12.eq]; exact (hs m).ext⟩
-  obtain ⟨i6, s6, y, oy, c6, g6, y6, l6, n6, r6⟩ := exp_code hps k.result w4 S5
+  obtain ⟨i6, s6, y, oy, c6, g6, -, y6, l6, n6, r6⟩ := exp_code hps k.result w4 S5
     ((hv.later L5).grow (.refl _ _) (Nat.le_trans hlt (Nat.le_add_right _ 2)))
   rw [c6] at e2
   have E2 := cfg_ret l6 e2
@@ -382,9 +382,9 @@ theorem loop_code {st s1 s2 : LowerState} {k : K} (hps : ∀ x ∈ k.params, x =
   simp only [K.wf, Bool.and_eq_true] at hw'
   obtain ⟨⟨⟨w1, w2⟩, -⟩, -⟩ := hw'
   have V0 : Vars k.params.length 0 0 st k.params.length := ⟨hv, hv 0 h0, hv 0 h0, Nat.le_refl _, h0, h0⟩
-  obtain ⟨i1, t1, n, on, c1, g1, n1, l1, nc1, r1⟩ := exp_code hps k.count w1 hs V0
+  obtain ⟨i1, t1, n, on, c1, g1, -, n1, l1, nc1, r1⟩ := exp_code hps k.count w1 hs V0
   have V1 := V0.grow g1 (Nat.le_add_right _ k.count.fresh)
-  obtain ⟨i2, t2, z, oz, c2, g2, z2, l2, nc2, r2⟩ := exp_code hps k.init w2 (fun m => g1.sig (hs m)) V1
+  obtain ⟨i2, t2, z, oz, c2, g2, -, z2, l2, nc2, r2⟩ := exp_code hps k.init w2 (fun m => g1.sig (hs m)) V1
   let c : Nat := k.params.length + k.count.fresh + k.init.fresh
   let t3 := t2.bindVar c i64 (.constInt .i64 0#64)
   have g3 : Grow t2 t3 c := grow_var t2 c i64 (.constInt .i64 0#64) (Nat.le_refl _)
