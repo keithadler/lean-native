@@ -121,9 +121,15 @@ private def exercise (dir : System.FilePath) : IO Unit := do
     s!"@[extern \"{sym}\"] opaque pool ({ps} : UInt64) : UInt64\n" ++
     s!"@[noinline] def call (x : UInt64) : UInt64 := pool {" ".intercalate (List.replicate n "x")} + 1\n" ++
     "def main (xs : List String) : IO Unit := IO.println s!\"{call (xs.length.toUInt64 + 97)}\"\n"
+  -- `f` has a body and a C name whose call must stay with stock C: native code must not call the body instead.
+  let body := "@[export ln_pool_sumsq, noinline] def real (x y : UInt64) : UInt64 := x + 100 * y\n" ++
+    "@[noinline] def f (x y : UInt64) : UInt64 := x + 10 * y\n" ++ "attribute [extern \"ln_pool_sumsq\"] f\n" ++
+    "@[noinline] def call (x : UInt64) : UInt64 := f x (x + 1)\n" ++
+    "def main (xs : List String) : IO Unit := IO.println s!\"{call (xs.length.toUInt64 + 5)}\"\n"
   for (name, program, expected) in [("Clash18", clash "ln_pool_sumsq" 18, "99\n"),
       ("Clash19", clash "ln_pool_eqwork" 19, "99\n"), ("Clash2", clash "ln_pool_sumsq" 2, "99\n"),
       ("Same17", clash "ln_pool_eqwork" 17, "99\n"),
+      ("Body", body, "605\n"),
       ("Sumsq", own "ln_pool_sumsq", "3\n"),
       ("Eqwork", own "ln_pool_eqwork", "3\n"), ("Closure", closure, "2504 332833500\n")] do
     IO.FS.writeFile (path s!"{name}.lean") program

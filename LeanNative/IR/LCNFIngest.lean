@@ -66,6 +66,8 @@ structure CalleeInfo where
   /-- `_boxed` wrapper with the C signature `(lean_object** _args)`: only its address may be used, and
       `params` holds the one packed pointer. -/
   packed   : Bool := false
+  /-- Only stock C may call it or take its address: the declaration that does is not lowered. -/
+  stockOnly : Bool := false
   deriving Inhabited, Repr
 
 /-- Bidirectional symbol table mapping LCNF `FVarId`s to `LNIR0` `VarId`s and `JoinPointId`s. -/
@@ -666,28 +668,30 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
 def takesPackedArgs (decl : Lean.Compiler.LCNF.Decl .impure) : Bool :=
   isBoxedName decl.name && decide (maxApplyArity < (decl.params.toList.filter (!·.type.isVoid)).length)
 
-/-- `code` calls a `packed` callee directly. `EmitC` writes such a call with one argument per parameter,
-    which does not fit the wrapper's C signature, so stock C rejects it as well. -/
-def callsPackedArgs (callees : List (Lean.Name × CalleeInfo)) :
+/-- `code` calls a `packed` callee directly, or uses a `stockOnly` callee in any way. `EmitC` writes a direct
+    call of a packed wrapper with one argument per parameter, which does not fit the wrapper's C signature, so
+    stock C rejects it as well. -/
+def usesRefusedCallee (callees : List (Lean.Name × CalleeInfo)) :
     Nat → Lean.Compiler.LCNF.Code .impure → Bool
   | 0, _ => false
   | fuel + 1, code => match code with
     | .let d k =>
       (match d.value with
-        | .fap fn _ _ => callees.any fun (n, info) => n == fn && info.packed
-        | _ => false) || callsPackedArgs callees fuel k
-    | .jp (.mk _ _ _ _ body) k => callsPackedArgs callees fuel body || callsPackedArgs callees fuel k
-    | .cases (.mk _ _ _ alts) => alts.toList.any fun alt => callsPackedArgs callees fuel alt.getCode
+        | .fap fn _ _ => callees.any fun (n, info) => n == fn && (info.packed || info.stockOnly)
+        | .pap fn _ _ => callees.any fun (n, info) => n == fn && info.stockOnly
+        | _ => false) || usesRefusedCallee callees fuel k
+    | .jp (.mk _ _ _ _ body) k => usesRefusedCallee callees fuel body || usesRefusedCallee callees fuel k
+    | .cases (.mk _ _ _ alts) => alts.toList.any fun alt => usesRefusedCallee callees fuel alt.getCode
     | .inc _ _ _ _ k | .dec _ _ _ _ _ k | .del _ k | .oset _ _ _ k | .uset _ _ _ k
-    | .sset _ _ _ _ _ k | .setTag _ _ k => callsPackedArgs callees fuel k
+    | .sset _ _ _ _ _ k | .setTag _ _ k => usesRefusedCallee callees fuel k
     | .return _ | .jmp _ _ | .unreach _ => false
 
-/-- The packed-argument rule for a whole declaration, shared by ingest and validator: `decl` is itself
-    such a wrapper or calls one directly. -/
-def refusedPackedArgs (callees : List (Lean.Name × CalleeInfo))
+/-- The rule for a whole declaration, shared by ingest and validator: `decl` is itself a wrapper with packed
+    arguments, or `usesRefusedCallee`. -/
+def refusedCallee (callees : List (Lean.Name × CalleeInfo))
     (decl : Lean.Compiler.LCNF.Decl .impure) : Bool :=
   takesPackedArgs decl || match decl.value with
-    | .code code => callsPackedArgs callees 16384 code
+    | .code code => usesRefusedCallee callees 16384 code
     | _ => false
 
 /-- Pure 1-to-1 lowering of one `Lean.Compiler.LCNF.Decl .impure` into `LNIR0.Decl`. -/
@@ -696,8 +700,8 @@ def lowerImpureDecl (decl : Lean.Compiler.LCNF.Decl .impure)
     (callees : List (Lean.Name × CalleeInfo) := []) : Except String LNIR0.Decl := do
   if !decl.safe then
     .error "unsafe declaration excluded by policy"
-  if refusedPackedArgs callees decl then
-    .error "boxed wrapper beyond 16 parameters takes packed arguments"
+  if refusedCallee callees decl then
+    .error "boxed wrapper with packed arguments, or a callee only stock C may call"
   match decl.value with
   | .extern _ =>
     .error "extern declaration has no Lean body"
@@ -775,14 +779,21 @@ def lowerableExtern (e : Option Lean.ExternEntry) : Bool :=
   | some (.inline ..) => false
   | some (.adhoc ..) => false
 
-/-- `sym` is one of the runtime's two 17-parameter entries, but the declaration that uses the name has another
-    signature. LLVM would adapt such a call to the entry's own signature when the runtime is linked into the
-    module, so the caller is left to stock C. -/
-def clashesWithPool (sym : String) (params : List LNIRType) (retTy : LNIRType) : Bool :=
-  ["ln_pool_sumsq", "ln_pool_eqwork"].contains sym &&
-    !(params == List.replicate 17 (.scalar .i64) && retTy == .scalar .i64)
+/-- C functions of the runtime that take and return `uint64_t` and keep their own name, with their parameter
+    counts. -/
+def poolSyms : List (String × Nat) :=
+  [("ln_pool_sumsq", 17), ("ln_pool_eqwork", 17), ("ln_pool_eqwork_status", 1), ("ln_eqwork_chunk", 2)]
 
-/-- C-ABI view of callee `fn` (`none` when it has no impure signature, uses `Float` or `clashesWithPool`). -/
+/-- `sym` is one of `poolSyms`, but the declaration that uses the name has another signature. LLVM would adapt
+    such a call to the runtime's own signature when the runtime is linked into the module, so the caller is
+    left to stock C. -/
+def clashesWithPool (sym : String) (params : List LNIRType) (retTy : LNIRType) : Bool :=
+  poolSyms.any fun (s, n) =>
+    s == sym && !(params == List.replicate n (.scalar .i64) && retTy == .scalar .i64)
+
+/-- C-ABI view of callee `fn` (`none` when it has no impure signature or uses `Float`). It is `stockOnly`
+    when its symbol `clashesWithPool`: without a record, a call would use the mangled name of `fn`, which can be
+    another function. -/
 def calleeInfo? (pkgPfx : String) (localNames : List Lean.Name) (fn : Lean.Name) :
     Lean.CoreM (Option CalleeInfo) := do
   let env ← getEnv
@@ -806,8 +817,9 @@ def calleeInfo? (pkgPfx : String) (localNames : List Lean.Name) (fn : Lean.Name)
       else match Lean.getExportNameFor? env fn with
         | some (.str .anonymous s) => s
         | _ => Lean.getSymbolStem env fn
-  if clashesWithPool sym params retTy then return none
   let arity := sig.params.size
+  if clashesWithPool sym params retTy then
+    return some { sym, keep, params, retTy, arity, isExtern, stockOnly := true }
   let fromToolchain ← match env.getModuleIdxFor? fn with
     | some idx => isToolchainModule env.header.moduleNames[idx.toNat]!
     | none => pure false
@@ -854,7 +866,8 @@ def ingestLocalImpureModule (moduleName : String := "LeanNative.Ingested")
       | .error reason => fallbacks := fallbacks ++ [(sym, reason)]
   -- Nullary callees are data in `EmitC` output: they resolve to their `constReadSym` wrapper.
   let externSigs := callees.filterMap fun (_, info) =>
-    if info.isExtern then
+    if info.stockOnly then none
+    else if info.isExtern then
       if info.directExtern then some (info.sym, info.params, info.retTy) else none
     else if info.arity == 0 then
       if info.constRead?.isSome then some (constReadSym info.sym, [], info.retTy) else none
