@@ -790,10 +790,11 @@ def hardware_matrix() -> dict[str, dict[str, dict]]:
         [".github/workflows/ci.yml", "profiles/arm64_apple_m3.json"],
     )
     m["aarch64"]["simulator_or_interpreter"] = cell(
-        "not_measured",
-        "No in-repo arm64 machine model; the LNSym bridge carries upstream Arm64 bisimulation "
-        "semantics (see external_bridges).",
-        [],
+        "partial",
+        "verification/machine-code/arm64 holds a pinned copy of an upstream arm64 instruction model "
+        "for research; no build of the compiler uses it. The LNSym bridge carries upstream Arm64 "
+        "bisimulation semantics (see external_bridges).",
+        ["verification/machine-code/arm64/README.md"],
     )
     m["aarch64"]["hardware_execution"] = cell(
         "partial",
@@ -817,7 +818,7 @@ def hardware_matrix() -> dict[str, dict[str, dict]]:
     )
     m["aarch64"]["binary_or_artifact_validation"] = cell(
         "unsupported",
-        "No arm64 machine-code decoder or ELF validator at this revision.",
+        "No arm64 ELF validator, and no decoder is applied to emitted binaries, at this revision.",
         [],
     )
     m["aarch64"]["remaining_external_assumptions"] = cell(
