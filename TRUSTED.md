@@ -101,11 +101,57 @@ caller's code. No worker receives a `lean_object*`, a shared mutable heap object
 or a borrowed buffer, so the future-buffer precondition above is still not
 exercised.
 
+**Threads started by generated code.** On x86-64 Linux with glibc, `build-exe` may emit calls to
+POSIX `pthread_create` and `pthread_join` for a loop whose parallel form is proved equal to the
+sequential one. The linked calls, `abort` included, resolve at run time to the implementations in
+the glibc of the host, with the System V C calling convention; no symbol of the program, generated
+or linked, replaces them. Trusted, beyond the entries above:
+
+- (1) *Start.* The effective default attributes at every creation specify `PTHREAD_CREATE_JOINABLE`,
+  and no other code in the process changes that. Called in an initialized process with valid,
+  aligned, writable storage for the thread id, a null attribute pointer and a function of type `ptr
+  (ptr)`: if `pthread_create` returns 0, that function runs exactly once on the given pointer, in a
+  joinable thread. If it returns another value, the function never runs, and of the storage
+  described by the heap model only the thread id word may have changed (`errno` and libc's own state
+  may change too).
+- (2) *Join.* The starter is the sole joiner. It reads the thread id word, unchanged since that
+  successful creation, passes it to `pthread_join` together with a live, aligned, writable result
+  slot, and uses it for nothing else. With normal worker termination, no cancellation, detach or
+  join cycle, and progress, `pthread_join` returns 0 after the function has returned and stores the
+  pointer it returned. Generated code tests for another value (such as `ESRCH`, `EINVAL`, `EDEADLK`)
+  and then calls `abort`, followed by `unreachable`; that case is outside the claim of equality.
+- (3) *Order.* What the caller did before a successful `pthread_create` happens before the function
+  starts, and the end of the thread happens before the successful `pthread_join` returns.
+- (4) *Result word.* On x86-64 System V LP64 Linux with glibc, with integral 64-bit LLVM pointers in
+  address space zero and a 64-bit `pthread_t`, the generated wrapper carries every defined `i64`
+  unchanged through `inttoptr`, the pointer return, the storage by `pthread_join` and an aligned
+  `i64` load. The pointer is never dereferenced and carries no attribute about its validity.
+- (5) *Isolation.* The model evaluates each worker on its own. That the machine gives the same
+  result when workers and caller overlap in time is not proved; it is trusted under these
+  conditions, whose generated-code obligations the final checker must establish for every accepted
+  program; noninterference by other agents is an environmental assumption. A worker writes only its
+  own stack. It reads only the words of its `args`, an object without pointer fields, and its own
+  stack; additional reads are confined to live immutable storage whose initialization happens before
+  the worker starts. Each successful start has its own live, correctly sized and aligned `args` and
+  cell until its join completes, and their bytes do not overlap. Between start and join only the two
+  pthread operations and the generated join sequence access the cell, and nobody writes `args`. Of
+  the modeled heap, writes attributable to `pthread_create`, successful or not, are confined to its
+  thread-id word, and writes attributable to `pthread_join` to its result word. Neither operation
+  invalidates other modeled storage. No other agent accesses the protected storage in conflict with
+  these conditions.
+- (6) *Environment.* Nothing cancels or detaches the caller or these threads. A signal handler that
+  interrupts them returns and leaves their storage alone; no asynchronous transfer of control, and
+  no child of a `fork`, continues the sequence in generated code. The available stack covers thread
+  start-up, wrapper, worker and the runtime's own needs. The system lets started threads finish.
+
+Not covered: other targets, and workers that allocate, count references, write shared memory or call
+the runtime.
+
 ## Compiler CLI driver
 
 ### Initializer execution for frontend elaboration
 
-`LeanNative/Driver/Main.lean`, 492 lines
+`LeanNative/Driver/Main.lean`, 497 lines
 
 - **Does:** Parses CLI commands (`lint`, `self-test`, `backend-plan`, `fast-check`, `emit-llvm`,
   `build-exe`, `optimize`, `census`) and invokes `unsafe Lean.enableInitializersExecution`
@@ -123,7 +169,7 @@ exercised.
 ### Nullary constant reads and project FFI calls
 
 `LeanNative/IR/LCNFIngest.lean`, 823 lines\
-`LeanNative/Driver/BuildExe.lean`, 1090 lines
+`LeanNative/Driver/BuildExe.lean`, 1125 lines
 
 - **Does:** A call to a nullary non-extern constant becomes a call to `__lnir_const_<sym>`, and
   `BuildExe.constReadWrappers` appends `LEAN_EXPORT <cType> __lnir_const_<sym>(void) { return <expr>; }`
@@ -145,6 +191,12 @@ exercised.
   - `Lean.findSysroot` (which honours `LEAN_SYSROOT`), `Lean.findOLean` and `realPath` find the
     toolchain directory and the `.olean` that was imported, and nobody else writes in that directory.
     If the test fails, the module counts as user code.
+  - The second compile of a dataflow candidate, in a fresh environment with the toolchain's modules and
+    default options, gives the code stock Lean gives for that definition when no module of the user's
+    interferes. Its comparison with the code stock C is printed from leaves out what `EmitC` does not
+    print: names of variables, names of the helpers (numbered by first use), level parameters and the
+    inline mark. It includes the attributes `EmitC` reads for each of these functions and for each
+    toolchain function they call, except the export name of the candidate itself.
 - **Not tested:** Executing project FFI calls (`lean-sys`, `lean-ui`): `build-exe` does not link
   project C libraries, so those calls are exercised only by the coverage census.
 

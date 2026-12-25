@@ -424,15 +424,27 @@ def toolchainSymbolCollision? (env : Environment) (names : List Name) :
     exported.foldl (fun m (s, n) => m.insert (if osx then "_" ++ s else s) (s, n)) {}
   return (out.stdout.splitOn "\n").findSome? fun line => wanted[(line.splitOn " ").getLast!]?
 
+/-- Declarations that call a local declaration which has compiled code and an `extern` entry that is C
+    text: `EmitC` prints the text in place of the call, and native code would call the compiled code. -/
+def inlineExternCallers (env : Environment) (decls : List (Decl .impure)) : List Name :=
+  let inlined := (decls.map (·.name)).filter fun n =>
+    !lowerableExtern (getExternAttrData? env n |>.bind (getExternEntryFor · `c))
+  if inlined.isEmpty then [] else
+    decls.filterMap fun d =>
+      match d.value with
+      | .code code => if (collectCalleeNames 16384 code).any inlined.contains then some d.name else none
+      | .extern _ => none
+
 /-- `ingestLocalImpureModule`, then `validateDecl` on every ingested declaration. A declaration that
     no local LCNF source validates leaves the module and becomes an `ingest_validate_rejected`
-    fallback. `mutate` corrupts the ingest output before validation (negative tests only).
+    fallback; so do the callers `inlineExternCallers` names, as `calls_inline_extern`. `mutate` corrupts the ingest output before validation (negative tests only).
     Returns `(module, fallbacks, rejected symbols)`. -/
 def ingestValidatedModule (moduleName : String := "LeanNative.Ingested") (pkgPfx : String := "")
     (mutate : LNIR0.Module → LNIR0.Module := id) (refuseCollisions : Bool := true) :
     CoreM (LNIR0.Module × List (String × String) × List String) := do
   let env ← getEnv
-  let names := (impureExt.getState env).toList.map (·.2.name)
+  let impureDecls := (impureExt.getState env).toList.map (·.2)
+  let names := impureDecls.map (·.name)
   if let some (sym, decl) ← toolchainSymbolCollision? env names then
     throwError "[lean-native] fail-closed: export symbol collision on '{sym}': '{decl}' names it \
       and the Lean toolchain library already defines it; rename the symbol"
@@ -441,6 +453,9 @@ def ingestValidatedModule (moduleName : String := "LeanNative.Ingested") (pkgPfx
       throwError "[lean-native] fail-closed: export symbol collision on '{sym}': '{decl}' names it \
         and it is the mangled name of '{owner}'; rename the symbol"
   let (raw, fbs) ← ingestLocalImpureModule moduleName pkgPfx
+  let stock := (inlineExternCallers env impureDecls).map (mangleDeclName pkgPfx)
+  let fbs := fbs ++ (raw.decls.filter (stock.contains ·.name)).map (·.name, "calls_inline_extern")
+  let raw := { raw with decls := raw.decls.filter (!stock.contains ·.name) }
   let m := mutate raw
   let (srcs, callees) ← localImpureSources pkgPfx
   let (kept, rejected) := m.decls.partition fun d =>

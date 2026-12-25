@@ -114,6 +114,16 @@ structure BackendReceipt where
   dataflowFallback        : Nat := 0
   deriving Repr, DecidableEq, Inhabited, BEq
 
+/-- JSON string escaping: the quote, the backslash and every character below U+0020. -/
+def escJson (s : String) : String :=
+  s.foldl (init := "") fun acc c =>
+    if c == '"' then acc ++ "\\\""
+    else if c == '\\' then acc ++ "\\\\"
+    else if c == '\n' then acc ++ "\\n"
+    else if c.toNat < 32 then
+      acc ++ "\\u00" ++ String.ofList [Nat.digitChar (c.toNat / 16), Nat.digitChar (c.toNat % 16)]
+    else acc.push c
+
 namespace BackendReceipt
 
 /-- Re-split `fallbackDecls` into the two named policy classes and the unexplained remainder. -/
@@ -127,13 +137,6 @@ def withPolicy (r : BackendReceipt) (unsafeSyms : List String) : BackendReceipt 
     outside the two named policy classes. -/
 def row4GateHolds (r : BackendReceipt) : Bool :=
   !r.provedDecls.isEmpty && r.unexplainedFallbacks.isEmpty
-
-private def escJson (s : String) : String :=
-  s.foldl (init := "") fun acc c =>
-    if c == '"' then acc ++ "\\\""
-    else if c == '\\' then acc ++ "\\\\"
-    else if c == '\n' then acc ++ "\\n"
-    else acc.push c
 
 private def strArrJson (xs : List String) : String :=
   "[" ++ String.intercalate "," (xs.map fun s => s!"\"{escJson s}\"") ++ "]"

@@ -35,5 +35,6 @@ import LeanNative.Tests.WordPeepholeExtTests
 import LeanNative.Tests.CliArgTests
 import LeanNative.Tests.ArtifactCacheAndFastpathTests
 import LeanNative.Tests.CountdownNoUnrollTests
+import LeanNative.Tests.ParCheckTests
 import LeanNative.Tests.ExportSymbolCollisionTests
 import LeanNative.Tests.StockCodegenTests

@@ -54,7 +54,8 @@ def screenAxiomGrade (ci : ConstantInfo) : Option String :=
 `allowOpaque := true`, as the collector also does), inductive constructor lists and recursor
 `all` lists; recursor rule right-hand sides are not walked. Toolchain-boundary constants are classified
 and not entered; budget exhaustion is itself a reported violation. `implemented_by` and `extern`
-targets are not followed (runtime, not kernel, dependencies). -/
+targets are not followed (runtime, not kernel, dependencies). A constant that was visited already
+is not queued again: it would be skipped when popped and only use up the budget. -/
 def coneViolations (env : Environment) (screen : ConstantInfo → Option String) :
     Nat → List Name → NameSet → List (Name × String) → List (Name × String)
   | 0, worklist, _, acc =>
@@ -88,7 +89,8 @@ def coneViolations (env : Environment) (screen : ConstantInfo → Option String)
                 | .inductInfo v => v.ctors
                 | .recInfo v => v.all
                 | _ => []
-              coneViolations env screen fuel (fromType ++ fromValue ++ fromDecl ++ rest) visited acc
+              let new := (fromType ++ fromValue ++ fromDecl).filter (!visited.contains ·)
+              coneViolations env screen fuel (new ++ rest) visited acc
 
 /-- Run the cone walk (type, value, constructor-list and recursor-`all` edges) from `roots`, sharing one visited set across roots. -/
 def auditCone (env : Environment) (roots : List Name) : List (Name × String) :=

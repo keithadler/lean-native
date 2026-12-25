@@ -195,6 +195,8 @@ import LeanNative.Proofs.Continuity.MultiIsaCFGTV
 import LeanNative.SPIRV.Proofs
 import LeanNative.GPU.Tile.Proofs
 import LeanNative.GPU.LaunchProofs
+import LeanNative.Proofs.Par.Recognise
+import LeanNative.Proofs.Par.LL.Check
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -2665,6 +2667,23 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.GPU.Tile.staleTile_disagrees
   , ``LeanNative.GPU.Tile.wgmmaBeforeWaitMutant_witness
   , ``LeanNative.GPU.Tile.mbarrier_two_arrivals_phase
+  , ``ThreadRules.chunks_ok
+  , ``ThreadRules.cuts_ok
+  , ``ThreadRules.parallel_ok
+  , ``ThreadRules.namesOk_iff
+  , ``ThreadRules.sitesOk_iff
+  , ``ThreadRules.installPar_ok
+  , ``ThreadRules.installPar_refines
+  , ``ThreadRules.installPar_observes
+  , ``ThreadRules.seq_computes
+  , ``ThreadRules.sumSquares_eq
+  , ``ThreadRules.sumSquares_parallel
+  , ``ThreadRules.markPar_sound
+  , ``ThreadRules.LL.seq_ok
+  , ``ThreadRules.LL.threads_ok
+  , ``ThreadRules.LL.names_of_check
+  , ``ThreadRules.LL.threads_ok_checked
+  , ``ThreadRules.LL.threads_ok_orc
   ]
 
 elab "#verify_lean_native_axioms" : command => do
