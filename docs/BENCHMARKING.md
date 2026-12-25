@@ -82,7 +82,9 @@ python3 registry/validate_registry.py --self-test
 # 2. Reproduce Wave 3 dogfood @[csimp] benchmarks directly (on main)
 lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11
 
-# 3. Run offline lean-native optimize A/A + A/B gate on HotPoly (on main)
+# 3. Run offline lean-native optimize A/A + A/B gate (on main). EqualArgs holds cones clang -O2 misses;
+#    HotPoly's cones are already optimal under clang -O2, so its gate can fail on some machines.
+./.lake/build/bin/lean-native optimize benchmarks/EqualArgsBenchmark.lean --out-dir /tmp/ln-opt-equal-args --runs 11
 ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/ln-opt --runs 11
 
 # 4. Validate & run the M1 Benchmark Lab suite (once active M1 benchmarks/lab/ track merges)

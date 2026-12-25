@@ -669,7 +669,7 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-lean-native-elan-v1-${{ hashFiles('lean-toolchain') }}
 
   tier1-benchmark:
-    name: Tier-1 HotPoly optimize sweep (11 runs, non-blocking)
+    name: Tier-1 optimize sweep (11 runs, non-blocking)
     needs: changes
     if: needs.changes.outputs.tier1 == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.benchmark == 'true')
     runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'lfglabs-dev/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'lfglabs-dev/lean-native')) && 'lean-auto-max4c-max10g-ubuntu-2604' || 'ubuntu-24.04' }}
@@ -734,7 +734,7 @@ jobs:
             || echo "::warning::turbo-lean cache pull skipped (no published cache pack yet or offline)"
           { echo "TURBO_LEAN_HOME=$TURBO_LEAN_HOME"; echo "TURBO_LEAN_NO_AUTO_PULL=1"; echo "TL_TRUST_DOMAIN=$TRUST_DOMAIN"; echo "TL_BIN=$CLIENT"; } >> "$GITHUB_ENV"
 
-      - name: Build lean-native and run 11-run HotPoly optimize sweep
+      - name: Build lean-native
         run: |
           set -euo pipefail
           # Unset, Lake sizes from host CPU count inside the 4-vCPU microVM (see tier0).
@@ -753,6 +753,31 @@ jobs:
               g('fetch', '-q', '--depth', '1', 'origin', p['rev']); g('checkout', '-q', '--detach', 'FETCH_HEAD')
           PY
           LEAN_NUM_THREADS=2 "$TL_BIN" --no-daemon --no-telemetry --json build LeanNative lean-native --project-dir . --trust-domain "$TL_TRUST_DOMAIN"
+
+      # Cones clang -O2 does not already optimize (see the file's header).
+      - name: Run 11-run EqualArgs optimize sweep
+        run: |
+          set -euo pipefail
+          export LEAN_NUM_THREADS=2
+          out=/tmp/opt_ci_equal_args
+          ./.lake/build/bin/lean-native optimize benchmarks/EqualArgsBenchmark.lean --out-dir "$out" --runs 11 \
+            || { jq -c 'del(.cones)' "$out/certs/receipts.json"; exit 1; }
+          jq -c 'del(.cones)' "$out/certs/receipts.json"
+          jq -e '.runs == 11 and .error_count == 0 and .work_units_matched == true and .digests_matched == true and .certified_cone_count >= 2' "$out/certs/receipts.json"
+          for cone in ratioSelf modSelf; do
+            grep -q "@\[csimp\] theorem ${cone}_csimp" "$out/EqualArgsBenchmarkOptimized.lean"
+            grep -q "private theorem ${cone}_lnir_veir_cert" "$out/certs/Certs/EqualArgsBenchmarkCert.lean"
+          done
+          lean "$out/EqualArgsBenchmarkOptimized.lean"
+          "$TL_BIN" --no-daemon --no-telemetry --json build --project-dir "$out/certs" --trust-domain "$TL_TRUST_DOMAIN"
+
+      # clang already reduces HotPoly's cones to one shift, so this step fails the speed gate on
+      # runners where the rest of the program is not faster either.
+      - name: Run 11-run HotPoly optimize sweep
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          export LEAN_NUM_THREADS=2
           ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt_ci --runs 11
           jq -e '.runs == 11 and .error_count == 0 and .work_units_matched == true and .digests_matched == true and .certified_cone_count >= 2' /tmp/opt_ci/certs/receipts.json
           grep -q "@\[csimp\] theorem hotCone_csimp" /tmp/opt_ci/HotPolyBenchmarkOptimized.lean
