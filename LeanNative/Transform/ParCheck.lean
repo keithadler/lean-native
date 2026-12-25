@@ -191,6 +191,12 @@ def roomOk (p : Plan) : Bool :=
 def Plan.ok (p : Plan) : Bool :=
   (match p with | .sum e => ownE e | .fold F => F.ok && (seqK p).wf && readsAtIdx p.step) && roomOk p
 
+/-- The code of every join and of the result uses only the variables it is given, and stays in its range. -/
+def codeOk (p : Plan) (W : Nat) : Bool :=
+  p.finish.wf [] false true && (List.range W).all fun k =>
+    let j := p.join (lenE W k)
+    j.wf [.u64, .u64] true true && decide (j.fresh ≤ 247)
+
 /-- Sum of squares. -/
 def sqE : Exp := .bin .mul .idx .idx
 
@@ -285,7 +291,7 @@ def madeNamesFree (stockC f : String) : Bool :=
 
 /-- The check of a finished module. -/
 def parOk (m : Module) (f : String) (p : Plan) (W minN : Nat) : Bool :=
-  p.ok && decide (0 < W) && decide (W < 2 ^ 64) && decide (minN < 2 ^ 64) && namesOk m && sitesOk m f &&
+  p.ok && codeOk p W && decide (0 < W) && decide (W < 2 ^ 64) && decide (minN < 2 ^ 64) && namesOk m && sitesOk m f &&
   (parallelParts f p W minN).all fun d => m.decls.any (Decl.exactEq d)
 
 /-- Ingestion lists called functions of the same module in `externSigs` too. Entries of the target are

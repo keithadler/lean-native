@@ -4,6 +4,46 @@ import LeanNative.Proofs.Replace.LowerSpec
 namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Semantics
 
+/-! ## Borrowed byte arrays
+
+The heap of `LNIR0` has no byte arrays. `Arrays` says what the arrays hold that live and do not change while
+the code runs: the callers of a function keep its borrowed arguments. The three operations below read them. -/
+
+structure Arrays where
+  /-- Content of the array object at this address. -/
+  data : Addr → Option ByteArray
+  /-- Address of its first byte. -/
+  base : Addr → UInt64
+  /-- The byte at an index from an address; none outside of the arrays. -/
+  byte : UInt64 → Nat → Option UInt8
+  inside : ∀ a d i, data a = some d → i < d.size → byte (base a) i = some (d.data.getD i 0)
+
+/-- No arrays. -/
+def Arrays.none : Arrays := ⟨fun _ => Option.none, fun _ => 0, fun _ _ => Option.none, nofun⟩
+
+open LeanNative.Replace (word readByte)
+
+/-- A byte at an index inside of an array. There is no rule for any other index. -/
+def byteRule (A : Arrays) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
+  ∃ (b i : UInt64) (x : UInt8), args = [word b, word i] ∧ A.byte b i.toNat = some x ∧ Q (word x.toUInt64) h
+
+/-- Size of a live array object. -/
+def sizeRule (A : Arrays) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
+  ∃ a d, args = [.ptr a] ∧ h.isLive a = true ∧ A.data a = some d ∧ Q (word (UInt64.ofNat d.size)) h
+
+/-- Address of the first byte of a live array object. -/
+def viewRule (A : Arrays) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
+  ∃ a d, args = [.ptr a] ∧ h.isLive a = true ∧ A.data a = some d ∧ Q (word (A.base a)) h
+
+/-- A program that can read bytes and nothing else. -/
+def readEnv (A : Arrays) : ProgEnv := { extCall := fun fn args h Q => fn = readByte ∧ byteRule A args h Q }
+
+/-- `p` reads bytes as `A` says. -/
+def ReadsBytes (A : Arrays) (p : ProgEnv) : Prop :=
+  p.decls.find? (·.name == readByte) = none ∧ ∀ args h Q, byteRule A args h Q → p.extCall readByte args h Q
+
+theorem readEnv_ok (A : Arrays) : ReadsBytes A (readEnv A) := ⟨rfl, fun _ _ _ h => ⟨rfl, h⟩⟩
+
 /-! ## Workers do not depend on the rest of the heap -/
 
 /-- Every live object of `h` is live in `h'` with the same content. Counts may differ. -/
@@ -25,7 +65,7 @@ theorem cond_transfer {c env} {h h' : Heap} (hc : okCond c = true) : evalGuard c
   cases c <;> first | rfl | cases hc
 
 mutual
-/-- Worker body: no allocation, count, reuse or call; `cases` on literals only, `guard` on words only.
+/-- Worker body: no allocation, count, reuse or call other than `readByte`; `cases` on literals only, `guard` on words only.
     This is what the proofs need. What a rule accepts is `workerOk`, which is narrower. -/
 def RO : Code → Bool
   | .letLit _ _ _ k => RO k
@@ -34,7 +74,8 @@ def RO : Code → Bool
   | .jp _ _ b k => RO b && RO k
   | .jmp .. | .ret _ => true
   | .guard c a b => okCond c && RO a && RO b
-  | .alloc .. | .reuse .. | .rcInc .. | .rcDec .. | .call .. | .unreachable => false
+  | .call _ _ fn _ k => fn == readByte && RO k
+  | .alloc .. | .reuse .. | .rcInc .. | .rcDec .. | .unreachable => false
 def ROAlts : List (Alt Code) → Bool
   | [] => true
   | .litAlt _ b :: r => RO b && ROAlts r
@@ -164,7 +205,7 @@ theorem matchCases_lit {s : Val} {h h' : Heap} {env : VarEnv} {d : Option Code} 
 
 /-- A worker body that finishes in one heap finishes in every extension of it, with the same
     result, and leaves that heap unchanged. -/
-theorem transfer {p p' : ProgEnv} {env jps h c Q} (hE : OmniEval p env jps h c Q) :
+theorem transfer {A : Arrays} {p' : ProgEnv} (hp : ReadsBytes A p') {env jps h c Q} (hE : OmniEval (readEnv A) env jps h c Q) :
     RO c → (∀ e ∈ jps, ROJ e) → ∀ h', Extends h h' →
       OmniEval p' env jps h' c (fun v k => k = h' ∧ Q v h) := by
   induction hE with
@@ -205,8 +246,14 @@ theorem transfer {p p' : ProgEnv} {env jps h c Q} (hE : OmniEval p env jps h c Q
   | reuse => intro hr; simp [RO] at hr
   | rcInc => intro hr; simp [RO] at hr
   | rcDec => intro hr; simp [RO] at hr
-  | callInternal => intro hr; simp [RO] at hr
-  | callExtern => intro hr; simp [RO] at hr
+  | callInternal _ hf => cases hf
+  | callExtern ha _ hx _ ih =>
+    intro hr hj h' e
+    simp only [RO, Bool.and_eq_true] at hr
+    obtain ⟨rfl, b, i, x, rfl, hb, hq⟩ := hx
+    refine .callExtern (Qmid := fun v k => v = word x.toUInt64 ∧ k = h') ha hp.1 (hp.2 _ _ _ ⟨b, i, x, rfl, hb, rfl, rfl⟩) ?_
+    rintro _ _ ⟨rfl, rfl⟩
+    exact ih _ _ hq hr.2 hj _ e
   | guardTrue hg _ ih =>
     intro hr hj h' e
     simp only [RO, Bool.and_eq_true] at hr
@@ -220,12 +267,13 @@ theorem transfer {p p' : ProgEnv} {env jps h c Q} (hE : OmniEval p env jps h c Q
 
 /-- Loads of the words of `args`, then word-only code (`wordCode`): literals of type `i64`, a fixed list
     of operations on `i64`, every type, variable and join point checked. No immediate, box, pointer
-    operation, `cases`, call, count or allocation. `args` is no word variable, so nothing else can use it. -/
+    operation, `cases`, count or allocation, and no call other than `readByte`. `args` is no word variable, so
+    nothing else can use it. -/
 def workerCode (args : VarId) (words : Nat) (vars : List (VarId × ScalarTy)) : Code → Bool
   | .letOp x ty (.projScalar off .i64) [b] k =>
       b == args && ty == .scalar .i64 && off % 8 == 0 && decide (off / 8 < words) &&
         workerCode args words ((x, .i64) :: vars) k
-  | c => LeanNative.Replace.wordCode vars [] c
+  | c => LeanNative.Replace.wordCode true vars [] c
 
 /-- The whole declaration, for an argument object with `words` words. -/
 def workerOk (words : Nat) (d : Decl) : Bool :=
@@ -241,7 +289,7 @@ theorem wordCond_ok {vars c} (h : LeanNative.Replace.wordCond vars c = true) : o
 theorem wordOp_ok {op r} (h : LeanNative.Replace.wordOp op = some r) : okOp op = true := by
   unfold LeanNative.Replace.wordOp at h; split at h <;> first | rfl | cases h
 
-theorem wordCode_ro : ∀ (c : Code) {vars jps}, LeanNative.Replace.wordCode vars jps c = true → RO c
+theorem wordCode_ro {b} : ∀ (c : Code) {vars jps}, LeanNative.Replace.wordCode b vars jps c = true → RO c
   | .letLit _ _ (.word .i64 _) k, vars, jps, h => by
     simp only [LeanNative.Replace.wordCode, Bool.and_eq_true] at h; simpa only [RO] using wordCode_ro k h.2
   | .letOp _ _ op _ k, vars, jps, h => by
@@ -251,6 +299,9 @@ theorem wordCode_ro : ∀ (c : Code) {vars jps}, LeanNative.Replace.wordCode var
     · cases h
   | .jp _ _ b k, vars, jps, h => by
     simp only [LeanNative.Replace.wordCode, Bool.and_eq_true] at h; simp only [RO, Bool.and_eq_true]; exact ⟨wordCode_ro b h.1.2, wordCode_ro k h.2⟩
+  | .call _ _ _ _ k, vars, jps, h => by
+    simp only [LeanNative.Replace.wordCode, Bool.and_eq_true] at h
+    simp only [RO, Bool.and_eq_true]; exact ⟨h.1.1.1.2, wordCode_ro k h.2⟩
   | .jmp .., _, _, _ => by simp [RO]
   | .ret _, _, _, _ => by simp [RO]
   | .guard _ a b, vars, jps, h => by
@@ -260,7 +311,7 @@ theorem wordCode_ro : ∀ (c : Code) {vars jps}, LeanNative.Replace.wordCode var
   | .letLit _ _ (.word .i16 _) _, _, _, h | .letLit _ _ (.word .i32 _) _, _, _, h
   | .letLit _ _ (.word .usize _) _, _, _, h | .letLit _ _ (.imm _) _, _, _, h
   | .letLit _ _ .unit _, _, _, h | .alloc .., _, _, h | .reuse .., _, _, h | .rcInc .., _, _, h
-  | .rcDec .., _, _, h | .call .., _, _, h | .cases .., _, _, h | .unreachable, _, _, h => by
+  | .rcDec .., _, _, h | .cases .., _, _, h | .unreachable, _, _, h => by
     simp [LeanNative.Replace.wordCode] at h
 
 theorem workerCode_ro {a w} {c : Code} {vars} (h : workerCode a w vars c = true) : RO c := by
@@ -278,10 +329,11 @@ theorem workerOk_ro {w d} (h : workerOk w d = true) : RO d.body := by
 
 def one (a : Addr) (o : HeapObj) : Heap := { cells := [(a, o)], nextAddr := a + 1 }
 
-/-- `r` is the result of worker `d` on argument object `o`, in the heap that holds only `o`. -/
-def Yields (d : Decl) (a : Addr) (o : HeapObj) (r : BitVec 64) : Prop :=
+/-- `r` is the result of worker `d` on argument object `o`, in the heap that holds only `o`,
+    beside the borrowed arrays. -/
+def Yields (A : Arrays) (d : Decl) (a : Addr) (o : HeapObj) (r : BitVec 64) : Prop :=
   workerOk o.scalars.length d = true ∧ ∃ env, bindParamList d.params [.ptr a] [] = some env ∧
-    OmniEval {} env [] (one a o) d.body (fun v _ => v = .word .i64 r)
+    OmniEval (readEnv A) env [] (one a o) d.body (fun v _ => v = .word .i64 r)
 
 /-- Record of a running thread; only the model has it. Its count is 0, so `lookup?` never finds it
     and no program operation can read, count, free or reuse it. -/
@@ -323,9 +375,9 @@ def joined (h : Heap) (p c a : Addr) (sc : List (ScalarTy × BitVec 64)) (t r : 
 /-- Start of worker `d`. The worker is part of the operation, not an argument.
     First branch, refused: any error code; POSIX leaves the thread id word undefined.
     Second branch: accepted. -/
-def startRule (d : Decl) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
+def startRule (A : Arrays) (d : Decl) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
   ∃ c a t0 r0 sc r, args = [.ptr c, .ptr a] ∧ c ≠ a ∧ Inv h ∧
-    h.lookup? c = some (cellObj t0 r0) ∧ h.lookup? a = some (argsObj sc) ∧ Yields d a (argsObj sc) r ∧
+    h.lookup? c = some (cellObj t0 r0) ∧ h.lookup? a = some (argsObj sc) ∧ Yields A d a (argsObj sc) r ∧
     (∀ e t, ScalarTy.i32.clamp e = e → e ≠ 0#64 → Q (.word .i32 e) (h.writeCell c (cellObj t r0))) ∧
     Q (.word .i32 0#64) (started h c a sc r)
 
@@ -334,9 +386,10 @@ def joinRule (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
   ∃ c p a sc r, args = [.ptr c] ∧ Inv h ∧ (p, rec c a sc r) ∈ h.cells ∧
     ∀ t, Q (.word .i32 0#64) (joined h p c a sc t r)
 
-def ext (ds : List Decl) (fn : String) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
+def ext (A : Arrays) (ds : List Decl) (fn : String) (args : List Val) (h : Heap) (Q : Val → Heap → Prop) : Prop :=
   (fn = "thread_join" ∧ joinRule args h Q) ∨
-  (fn ≠ "thread_join" ∧ ∃ d ∈ ds, fn = startOf d ∧ (∀ d' ∈ ds, fn = startOf d' → d' = d) ∧ startRule d args h Q)
+  (fn ≠ "thread_join" ∧ ∃ d ∈ ds, fn = startOf d ∧ (∀ d' ∈ ds, fn = startOf d' → d' = d) ∧ startRule A d args h Q) ∨
+  (fn = sizeOp ∧ sizeRule A args h Q) ∨ (fn = viewOp ∧ viewRule A args h Q) ∨ (fn = readByte ∧ byteRule A args h Q)
 
 /-! ## Heap facts -/
 
@@ -657,12 +710,12 @@ theorem startOf_ne (d : Decl) : startOf d ≠ "thread_join" := by
   exact absurd h2 (by decide)
 
 /-- The premise of start covers whatever else the heap holds while the thread runs. -/
-theorem Yields.anyHeap {d a o r} (hy : Yields d a o r) (ho : o.rc ≥ 1) {p : ProgEnv} {h' : Heap} {o'}
+theorem Yields.anyHeap {A d a o r} (hy : Yields A d a o r) (ho : o.rc ≥ 1) {p : ProgEnv} (hp : ReadsBytes A p) {h' : Heap} {o'}
     (hl : h'.lookup? a = some o') (h1 : o'.tag = o.tag) (h2 : o'.objs = o.objs) (h3 : o'.scalars = o.scalars) :
     ∃ env, bindParamList d.params [.ptr a] [] = some env ∧
       OmniEval p env [] h' d.body (fun v k => k = h' ∧ v = .word .i64 r) := by
   obtain ⟨hr, env, hb, he⟩ := hy
-  refine ⟨env, hb, transfer he (workerOk_ro hr) (by simp) h' ?_⟩
+  refine ⟨env, hb, transfer hp he (workerOk_ro hr) (by simp) h' ?_⟩
   intro b x hx
   by_cases hab : a = b
   · subst hab
