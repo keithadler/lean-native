@@ -938,9 +938,9 @@
       "current": {
         "bv_decide_theorems": 0,
         "open_gaps": 4,
-        "trusted_file_entries": 6,
+        "trusted_file_entries": 4,
         "trusted_sections": 3,
-        "trusted_subsections": 5
+        "trusted_subsections": 3
       },
       "limits": {
         "max_bv_decide_theorems": 0,
@@ -951,7 +951,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "a72203edd758c1b3517cb8819bbc9fbfb079af5e8d5ba86eb60db1321eaf173d",
+  "continuity_tree_sha256": "99296811310f97c6aa3cc6bc41a2df4f23442291fd34ae1f7f91e5b1975d3cae",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1919,7 +1919,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "af79950bcb40f3d800828c313b30b1c519d449752bf449b9f2c94ee465786d78",
+  "evidence_tree_sha256": "46ce29767412551d76cc570f72e7e9be9a01aa4f8e312feeff66df1e1497e3e8",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2118,7 +2118,7 @@
       }
     ]
   },
-  "git_revision": "6c7d40452c505501caf485bb72287cec7d2fe894",
+  "git_revision": "454ddc530ef650503153e6fa36185233a0e1d1ba",
   "hardware_targets": {
     "auto_bumped_cells": [],
     "discovered_target_dirs": {
@@ -3095,9 +3095,9 @@
       "current": {
         "bv_decide_theorems": 0,
         "open_gaps": 4,
-        "trusted_file_entries": 6,
+        "trusted_file_entries": 4,
         "trusted_sections": 3,
-        "trusted_subsections": 5
+        "trusted_subsections": 3
       },
       "limits": {
         "max_bv_decide_theorems": 0,
@@ -3123,14 +3123,6 @@
       {
         "lines": 1128,
         "path": "LeanNative/Driver/BuildExe.lean"
-      },
-      {
-        "lines": 194,
-        "path": "LeanNative/Tests/Wave1CoverageTests.lean"
-      },
-      {
-        "lines": 265,
-        "path": "LeanNative/Tests/AxiomConeTests.lean"
       }
     ],
     "trusted_sections": [
@@ -3141,9 +3133,7 @@
     "trusted_subsections": [
       "`lean.h` ABI forwarding shim and Stage C1 scalar pool",
       "Initializer execution for frontend elaboration",
-      "Nullary constant reads and project FFI calls",
-      "Fail-closed extern ingestion regression",
-      "Cone-audit rejection fixture"
+      "Nullary constant reads and project FFI calls"
     ]
   }
 }
