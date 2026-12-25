@@ -88,6 +88,12 @@
       "Dataflow.wireCheckedDataflowModule_unsupported": 1,
       "Dataflow.wireCheckedDataflowModule_untargeted": 1,
       "Dataflow.xorLaw": 1,
+      "Fold.chunks_law": 1,
+      "Fold.join_eval": 1,
+      "Fold.join_law": 1,
+      "Fold.result_eval": 1,
+      "Fold.source_den": 1,
+      "Fold.step_eval": 1,
       "GPU.DSL": 2,
       "GPU.Tile": 46,
       "GPU.aliasedOutLaunch_not_wellFormed": 1,
@@ -137,6 +143,7 @@
       "LL.seq_ok": 1,
       "LL.threads_ok": 1,
       "LL.threads_ok_checked": 1,
+      "LL.threads_ok_fold": 1,
       "LL.threads_ok_orc": 1,
       "Proofs.Continuity": 254,
       "Proofs.Equivalence": 6,
@@ -896,14 +903,24 @@
       "Semantics.Wave2Specs": 43,
       "Tests.RV32Anf": 13,
       "Transform.optimizeModuleCore_eq": 1,
+      "adler_eq": 1,
+      "adler_law": 1,
+      "adler_module": 1,
+      "adler_parallel": 1,
       "chunks_ok": 1,
       "cuts_ok": 1,
+      "fold_module_source": 1,
+      "fold_value": 1,
       "installPar_observes": 1,
       "installPar_ok": 1,
       "installPar_refines": 1,
+      "join_turns": 1,
+      "markFold_sound": 1,
       "markPar_sound": 1,
       "namesOk_iff": 1,
+      "par_call": 1,
       "parallel_ok": 1,
+      "seqDecl_call": 1,
       "seq_computes": 1,
       "sitesOk_iff": 1,
       "sumSquares_eq": 1,
@@ -911,8 +928,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2449,
-    "pure_kernel_theorem_unique": 2449,
+    "pure_kernel_theorem_entries": 2466,
+    "pure_kernel_theorem_unique": 2466,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -932,7 +949,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "a09f0d8971994c3820dc973dc3d62e4c6e56ed1cc4dc95fcadd469d556867426",
+  "continuity_tree_sha256": "91899bac67825f63417fd11e4e01166488d05291b6abf8ef6274ea8aa5dcbb32",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1900,7 +1917,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "53b467637feb58b0740a733e779439f4e158c1db00bed94983e1b2faa6665bdc",
+  "evidence_tree_sha256": "f3ec1f1590cc1194d7261a53aa55740cf30044b1d9a3c03d2cc5cb45f32ae3b1",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2070,6 +2087,11 @@
       {
         "curated": false,
         "kind": "discovered_package",
+        "path": "verification/par-bytes/"
+      },
+      {
+        "curated": false,
+        "kind": "discovered_package",
         "path": "verification/par-threads/"
       },
       {
@@ -2089,7 +2111,7 @@
       }
     ]
   },
-  "git_revision": "00fe4be7573f52f22dbf32f51744b6fa4fcbe77e",
+  "git_revision": "98b5703d00984fd22a5176e4d05413438566af1e",
   "hardware_targets": {
     "auto_bumped_cells": [],
     "discovered_target_dirs": {
