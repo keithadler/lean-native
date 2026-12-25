@@ -1,3 +1,4 @@
+import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.ObjEmit
 import LeanNative.Proofs.Lowering.ObjShim
 
@@ -60,7 +61,7 @@ theorem projObj_prim_sim {oracle : Oracle} (hP : ShimProj oracle) (mod_ : LLVMMo
   refine ⟨lv', ?_, hrel⟩
   have hc : evalTypedOperand st (.int .i32) (.constInt .i32 (BitVec.ofNat 32 idx)) =
       .bits .i32 (BitVec.ofNat 32 idx) := rfl
-  simp only [stepInstrBy, List.map, hop, hc]
+  simp only [stepInstrBy_callPtr, List.map, hop, hc]
   simp [runCallWith, intrinsicResult, hnf, horc]
 
 /-- **`box .i32` against `evalPrimOp`.** The lowered call is
@@ -83,7 +84,7 @@ theorem box32_prim_sim {oracle : Oracle} (hB : ShimBox32 oracle) (mod_ : LLVMMod
     · have key : oracle "lean_native_rt_box_uint32" [LLVMVal.bits IntWidth.i32 (BitVec.setWidth IntWidth.i32.bits bv)]
           st.mem = some { dst := some lv', mem := st.mem } := by
         have := horc; simp only [BitVec.ofNat_toNat] at this; exact this
-      simp only [stepInstrBy, List.map, hop]
+      simp only [stepInstrBy_callPtr, List.map, hop]
       simp [runCallWith, intrinsicResult, hnf, intWidthOfScalar]
       rw [key]
     · rw [← box32_bridge]; exact hrel
@@ -105,7 +106,7 @@ theorem unbox32_prim_sim {oracle : Oracle} (hB : ShimBox32 oracle) (mod_ : LLVMM
     obtain ⟨-, rfl⟩ := hev
     have horc := hB.2 φ st.mem n lv hv
     refine ⟨.bits .i32 (BitVec.ofNat 32 n), ?_, rfl, by rw [unbox32_bridge n]; rfl⟩
-    simp only [stepInstrBy, List.map, hop]
+    simp only [stepInstrBy_callInt, List.map, hop]
     simp [runCallWith, intrinsicResult, hnf, horc]
   | ptr c => obtain ⟨p, hp, rfl⟩ := hv; simp [evalPrimOp] at hev
   | word s bv => obtain ⟨p, hp, -⟩ := hv; exact absurd hp id

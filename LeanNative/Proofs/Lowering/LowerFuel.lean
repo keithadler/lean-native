@@ -28,7 +28,17 @@ def CallExt (R R' : RunCall) : Prop :=
 theorem stepInstrBy_ext {R R' : RunCall} (hR : CallExt R R') (st : ExecState) (i : LLVMInstr)
     (h : stepInstrBy R st i ≠ .inl .outOfFuel) : stepInstrBy R' st i = stepInstrBy R st i := by
   cases i with
-  | call dst retTy callee args cc _ _ => exact hR _ _ _ _ _ _ h
+  | call dst retTy callee args cc _ _ =>
+    simp only [stepInstrBy] at h ⊢
+    split
+    · rfl
+    · rename_i hc
+      rw [ite_eq_right hc] at h
+      split
+      · rfl
+      · rename_i hu
+        rw [ite_eq_right hu] at h
+        exact hR _ _ _ _ _ _ h
   | _ => rfl
 
 theorem execInstrsBy_ext {R R' : RunCall} (hR : CallExt R R') :

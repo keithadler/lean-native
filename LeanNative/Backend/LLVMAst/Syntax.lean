@@ -209,6 +209,8 @@ inductive LLVMInstr where
   | insertvalue : RegName → LLVMType → Operand → LLVMType → Operand → List Nat → LLVMInstr
   | extractvalue : RegName → LLVMType → Operand → List Nat → LLVMInstr
   | vbin : RegName → VBinOp → Nat → IntWidth → Operand → Operand → LLVMInstr
+  /-- `llvm.prefetch` of the data cache: address, for a write?, locality. -/
+  | prefetch : Operand → Bool → Fin 4 → LLVMInstr
   deriving Repr, DecidableEq, Inhabited
 
 inductive Terminator where

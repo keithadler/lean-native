@@ -1,3 +1,4 @@
+import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.ObjInvAlloc
 import LeanNative.Proofs.Lowering.ObjScalarOps
 import LeanNative.Proofs.Lowering.ObjUnbox8
@@ -26,12 +27,19 @@ open LeanNative.Proofs.Lowering.RcSplit LeanNative.Proofs.Passes.HeapRename
 theorem call_mem {R : RunCall} {ok : String → Bool} {σ σ' : ExecState} {r : RegName} {t : LLVMType}
     {f : String} {argPairs : List (LLVMType × Operand)} (hMF : MemFrame R ok) (hok : ok f = true)
     (hx : execInstrsBy R σ [.call (some r) t f argPairs] = .inr σ') : σ'.mem = σ.mem := by
-  simp only [execInstrsBy, stepInstrBy] at hx
+  have step : ∀ s, stepInstrBy R σ (.call (some r) t f argPairs) = .inr s → s.mem = σ.mem := fun s h => by
+    simp only [stepInstrBy] at h
+    split at h
+    · split at h <;> simp at h <;> subst h <;> rfl
+    · split at h
+      · split at h <;> simp at h <;> subst h <;> rfl
+      · exact hMF _ _ _ _ _ _ hok h
+  simp only [execInstrsBy] at hx
   split at hx
   · simp at hx
   · rename_i s hR
     simp at hx
-    subst hx; exact hMF _ _ _ _ _ _ hok hR
+    subst hx; exact step _ hR
 
 theorem dec_nextAlloc {oracle : Oracle} (hD : ShimDecNA oracle) {mod_ : LLVMModule} (hM : NoShimFns mod_)
     (k : Nat) (op : Operand) (cc : CallingConv) :
@@ -44,7 +52,7 @@ theorem dec_nextAlloc {oracle : Oracle} (hD : ShimDecNA oracle) {mod_ : LLVMModu
     intro σ σ' hx
     rw [List.replicate_succ, execInstrsBy] at hx
     have hnf := hM "lean_native_rt_dec" (by simp)
-    simp only [decCall, stepInstrBy, List.map] at hx
+    simp only [decCall, stepInstrBy_callVoid, List.map] at hx
     simp [runCallWith, intrinsicResult, hnf] at hx
     cases ho : oracle "lean_native_rt_dec" [evalTypedOperand σ (LLVMType.ptr 0) op] σ.mem with
     | none => simp [ho] at hx
