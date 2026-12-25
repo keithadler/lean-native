@@ -110,6 +110,16 @@ theorem grid_scan (n : Nat) (g : ByteArray) : ∃ x : BitVec 64,
     rintro ⟨_, a2, _, a4, _⟩
     exact absurd (a4 ▸ small a2) h
 
+/-- What a call of `inner` does with an array of bytes 0 and 1: it makes the next grid, or it calls `old`. -/
+def GridCall {A : Allocator} (R : Runtime A) (M : LLVMModule) (st : ExecState) (inner old : String) (owned : Bool)
+    (p : Ptr) (g : ByteArray) (n : Nat) (rest : List Ptr) : Prop :=
+  (Accepts n g → ∃ q m', New st.mem m' q 1 248 1 (Grid.life n g).size (Grid.life n g) ∧
+    Kept st.mem m' (if owned then [p] else []) rest ∧ R.refs.Refs m' rest ∧ WF m' ∧
+    ∃ F, ∀ k, F ≤ k → ∀ dst, runCallWith M k st (some dst) .ccc ptrTy inner
+      [.bits .i64 (BitVec.ofNat 64 n), .ptr p] A.oracle = .inr (bindReg { st with mem := m' } dst (.ptr q))) ∧
+  (¬ Accepts n g → Leads M A.oracle st inner [.bits .i64 (BitVec.ofNat 64 n), .ptr p]
+    old [.bits .i64 (BitVec.ofNat 64 n), .ptr p])
+
 /-- A call of the wrapper around the main kernel, for an array of bytes 0 and 1 (`ha`). -/
 theorem grid_inner {A : Allocator} (R : Runtime A) {inner : String} {owned : Bool} {M : LLVMModule}
     (hi : (gridDesc inner (inner ++ "_old") owned).placed bands M = true) (st : ExecState) (hm : WF st.mem)
@@ -117,12 +127,7 @@ theorem grid_inner {A : Allocator} (R : Runtime A) {inner : String} {owned : Boo
     (ha : Accepts n g ↔ (0 < n ∧ n < 2 ^ 31 ∧ 64 ∣ n ∧ g.size = n * n)) {rest : List Ptr}
     (href : R.refs.Refs st.mem ((if owned then [p] else []) ++ rest))
     (hr : Accepts n g → A.Room (scratch n + allocCost (24 + n * n)) st.mem) :
-    (Accepts n g → ∃ q m', New st.mem m' q 1 248 1 (Grid.life n g).size (Grid.life n g) ∧
-      Kept st.mem m' (if owned then [p] else []) rest ∧ R.refs.Refs m' rest ∧ WF m' ∧
-      ∃ F, ∀ k, F ≤ k → ∀ dst, runCallWith M k st (some dst) .ccc ptrTy inner
-        [.bits .i64 (BitVec.ofNat 64 n), .ptr p] A.oracle = .inr (bindReg { st with mem := m' } dst (.ptr q))) ∧
-    (¬ Accepts n g → Leads M A.oracle st inner [.bits .i64 (BitVec.ofNat 64 n), .ptr p]
-      (inner ++ "_old") [.bits .i64 (BitVec.ofNat 64 n), .ptr p]) := by
+    GridCall R M st inner (inner ++ "_old") owned p g n rest := by
   have hs : g.size < 2 ^ 64 := by omega
   have hrep : ObjRep st.mem (gridDesc inner (inner ++ "_old") owned).params
       [.word .i64 (BitVec.ofNat 64 n), .bytes g] [.bits .i64 (BitVec.ofNat 64 n), .ptr p] := by
@@ -163,24 +168,38 @@ theorem grid_inner {A : Allocator} (R : Runtime A) {inner : String} {owned : Boo
     obtain ⟨j, rfl⟩ : ∃ j, k = j + 1 := ⟨k - 1, by omega⟩
     exact h2 j dst
 
-/-- **From the function in the user's file to the called function.** -/
-theorem user_grid {f : Nat → ByteArray → ByteArray} (h : f = Grid.life) (name : String) : ComputesGrid f name := by
-  subst h
-  intro A R old inner owned M hf st hm p g ho
-  obtain ⟨hi, hL, hv, hC⟩ := Checked.placed_links hf
-  refine ⟨fun n hn rest href hr => ?_, fun t ht => Checked.front_big hL st ht p⟩
+/-- **From the called function to `inner`**, for every `inner` that keeps its contract. -/
+theorem front_grid {A : Allocator} (R : Runtime A) {v : Checked} {owned : Bool} {M : LLVMModule} (hL : v.Linked M)
+    (hv : v.check = binary.name) (hC : fnOf M binary.name = some (lower binary)) (st : ExecState) (hm : WF st.mem)
+    {p : Ptr} {g : ByteArray} (ho : Object st.mem p 1 g.size g) {n : Nat} (hn : n < 2 ^ 63) {rest : List Ptr}
+    (inner : g.size < 2 ^ 63 → (Accepts n g ↔ (0 < n ∧ n < 2 ^ 31 ∧ 64 ∣ n ∧ g.size = n * n)) →
+      GridCall R M st v.inner.name v.inner.old owned p g n rest) :
+    (Accepts n g → ∃ q m', New st.mem m' q 1 248 1 (Grid.life n g).size (Grid.life n g) ∧
+      Kept st.mem m' (if owned then [p] else []) rest ∧ R.refs.Refs m' rest ∧ WF m' ∧
+      ∃ F, ∀ k, F ≤ k → ∀ dst, runCallWith M k st (some dst) .ccc ptrTy v.name [.ptr (tagged n), .ptr p] A.oracle =
+        .inr (bindReg { st with mem := m' } dst (.ptr q))) ∧
+    (¬ Accepts n g → Leads M A.oracle st v.name [.ptr (tagged n), .ptr p] v.old [.ptr (tagged n), .ptr p]) := by
   obtain ⟨x, hx, ha⟩ := grid_scan n g
   obtain ⟨b1, b2, b3, b4, b5, b6, b7⟩ := binary_reads
   obtain ⟨to1, to2⟩ := Checked.front_small (O := A.oracle) hL hv hC b1 b2 b3 b4 b5 b6 b7 st hm (tagged_bit n) ho hx
   rw [tagged_shr hn] at to1
   by_cases go : g.size < 2 ^ 63 ∧ x.toNat ≤ 1
   case neg => exact ⟨fun h' => absurd (ha.mp h').2 go, fun _ => to2 go⟩
-  obtain ⟨h1, h2⟩ := grid_inner R hi st hm ho hn go.1 (ha.trans ⟨And.left, fun h => ⟨h, go⟩⟩) href hr
+  obtain ⟨h1, h2⟩ := inner go.1 (ha.trans ⟨And.left, fun h => ⟨h, go⟩⟩)
   refine ⟨fun h' => ?_, fun h' => ?_⟩
   · obtain ⟨q, m', k1, k2, k3, k4, k5⟩ := h1 h'
     exact ⟨q, m', k1, k2, k3, k4, (to1 go).returns k5⟩
   · have back := Checked.out_leads (O := A.oracle) hL st (BitVec.ofNat 64 n) p
     rw [tagged_shl hn] at back
     exact ((to1 go).trans (h2 h')).trans back
+
+/-- **From the function in the user's file to the called function.** -/
+theorem user_grid {f : Nat → ByteArray → ByteArray} (h : f = Grid.life) (name : String) : ComputesGrid f name := by
+  subst h
+  intro A R old inner owned M hf st hm p g ho
+  obtain ⟨hi, hL, hv, hC⟩ := Checked.placed_links hf
+  exact ⟨fun n hn rest href hr => front_grid R hL hv hC st hm ho hn
+      (fun hs ha => grid_inner R hi st hm ho hn hs ha href hr),
+    fun t ht => Checked.front_big hL st ht p⟩
 
 end LeanNative.Loop

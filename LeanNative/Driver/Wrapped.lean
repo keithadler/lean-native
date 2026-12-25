@@ -12,6 +12,7 @@ import LeanNative.Roadmap.Loop.SSA
 import LeanNative.Roadmap.Loop.WrapUserPar
 import LeanNative.Roadmap.Loop.MatmulParDesc
 import LeanNative.Roadmap.Loop.WalshPar
+import LeanNative.Roadmap.Loop.LifeParDesc
 
 /-!
 # Kernels whose wrapper is proved
@@ -48,6 +49,10 @@ inductive Shape where
   | staged (d : Desc) (s : Threaded) (W : Nat)
   /-- As `product`, with the stage `matmulS` on `W` threads in the place of the kernel -/
   | productPar (name word back old : String) (W : Nat)
+  /-- As `checked`, with the stage `s` on `W` threads in the place of the kernel -/
+  | checkedPar (v : Checked) (c : K) (s : Threaded) (W : Nat)
+  /-- As `consuming`; the kernel `k` works in place only where the stage does not use threads -/
+  | consumingPar (v : Loop.CheckedOwn) (k c : K) (s : Threaded) (W : Nat)
 
 /-- The new functions. The last one has the name that Lean code calls. -/
 def Shape.fns : Shape → List LLVMFn
@@ -59,11 +64,14 @@ def Shape.fns : Shape → List LLVMFn
   | .product name word back old => Loop.E3.matmulFns name word back old
   | .staged d s W => (s.fns W).filter (·.name != s.whole.name) ++ [Loop.wrap (d.staged s)]
   | .productPar name word back old W => Loop.E3.matmulFnsPar name word back old W
+  | .checkedPar v _ s W => (s.fns W).filter (·.name != s.whole.name) ++ (v.staged s).fns
+  | .consumingPar v _ _ s W => (s.fns W).filter (·.name != s.whole.name) ++ (v.staged s W).fns
 
 /-- The stage and the number of threads. -/
 def Shape.threads? : Shape → Option (Threaded × Nat)
   | .staged _ s W => some (s, W)
   | .productPar _ _ _ _ W => some (Loop.E3.matmulS, W)
+  | .checkedPar _ _ s W | .consumingPar _ _ _ s W => some (s, W)
   | _ => none
 
 /-- The names of the wrapper are not those of a stage, and the module has none of the stage's functions. -/
@@ -85,6 +93,9 @@ def Shape.fresh : Shape → LLVMModule → Bool
   | .staged d s W => fun M => (d.staged s).fresh M && stageFresh s W [d.name, d.old] M
   | .productPar name word back old W => fun M => productFresh name word back old M &&
       stageFresh Loop.E3.matmulS W [name, word, back, old] M
+  | .checkedPar v _ s W => fun M => (v.staged s).fresh M && stageFresh s W [v.name, v.inner.name, v.inner.old, v.old] M
+  | .consumingPar v _ _ s W => fun M => (v.staged s W).fresh M &&
+      stageFresh s W [v.base.name, v.mid, v.base.inner.name, v.base.inner.old, v.base.old] M
 
 /-- The check of the finished module, which is a premise of the theorems. -/
 def Shape.placed : Shape → K → LLVMModule → Bool
@@ -97,6 +108,8 @@ def Shape.placed : Shape → K → LLVMModule → Bool
   | .staged d s W => fun k M => Loop.lower k == Loop.lower s.whole && d.stagePlaced s W M
   | .productPar name word back old W => fun k M => Loop.lower k == Loop.lower Loop.E3.matmulK &&
       Loop.E3.matmulPlacedPar name word back old W M
+  | .checkedPar v c s W => fun k M => Loop.lower k == Loop.lower s.whole && v.stagePlaced s W c M
+  | .consumingPar v k' c s W => fun k M => Loop.lower k == Loop.lower s.whole && v.stagePlaced s W k' c M
 
 /-- `wrap v.inner` names this function in a branch that is never taken. -/
 def externs : List LLVMExtern := [⟨"abort", .ptr 0, [.ptr 0, .ptr 0], none, []⟩]
@@ -196,7 +209,12 @@ def table : List Proved := [
     statement := `LeanNative.Loop.ComputesGridBoth
     -- `Grid.life_reads`
     silent := [``ByteArray.get!]
-    text := `LeanNative.Loop.Grid.life },
+    text := `LeanNative.Loop.Grid.life
+    parallel := some {
+      stage := Life.slabStage
+      pays := fun W => if Life.slabSides W == [] then "never" else s!"n in {Life.slabSides W}"
+      library := `LeanNative.Roadmap.Loop.WrapUserLifePar
+      lib := `LeanNative.Loop.user_grid_both_par, statement := `LeanNative.Loop.ComputesGridBothPar } },
   { kernel := Loop.E3.matmulK
     shape := fun name old _ new _ => .ok (.product name (new (name ++ "__word")) (new (name ++ "__back")) old)
     -- the kernel path does not release the arrays
@@ -249,6 +267,8 @@ def wrapper? (q : Proved) (fn : LLVMFn) (old : String) (owned : Bool) (bs : List
   let d := match d, q.parallel with
     | .plain d, some p => if workers > 1 then .staged d p.stage workers else .plain d
     | .product name word back old, some _ => if workers > 1 then .productPar name word back old workers else d
+    | .checked v c, some p => if workers > 1 then .checkedPar v c p.stage workers else d
+    | .consuming v k c, some p => if workers > 1 then .consumingPar v k c p.stage workers else d
     | _, _ => d
   let w := d.fns.getLast!
   unless w.params.map (·.ty) == fn.params.map (·.ty) && w.retTy == fn.retTy && w.cc == fn.cc &&

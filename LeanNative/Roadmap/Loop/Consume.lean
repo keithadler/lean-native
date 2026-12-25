@@ -14,7 +14,7 @@ buffer 0 (`Stmt.early`), and if `k` does not depend on what is in buffer 0 at th
 `CheckedOwn` is `Checked` with one more function between `front` and `wrap inner`:
 
 * `front` calls `mid` in place of `inner`;
-* `mid` makes the test of `inner`. If it holds, `mid` asks the runtime whether the reference to the array is the
+* `mid` makes the test of `inner` (on threads: one that is stronger, see `LifeParDesc.lean`). If it holds, `mid` asks the runtime whether the reference to the array is the
   only one. If it is, the consuming kernel works on the bytes of the array, with clear extent 0, and the array
   itself is returned. In all other cases `mid` calls `inner`, which is the same as before.
 -/
@@ -78,41 +78,43 @@ structure CheckedOwn where
   kernel : String
   /-- How the target returns 8 bits from a C function: `zeroext` or nothing. -/
   ext : Option ParamAttr
+  /-- When the consuming kernel may run. -/
+  test : Exp .i1
   deriving Repr
 
 /-- The number is in register 0, the size of the array in register 3. -/
 def midVars : VMap := (VMap.set (fun v => v.1.zeroOp) (.i64, 0) (reg 0)).set (.i64, 1) (reg 3)
 
-def midCode : ECode := lowerE midVars gridE 4
-
 namespace CheckedOwn
 variable (v : CheckedOwn)
+
+def midCode : ECode := lowerE midVars v.test 4
 
 /-- The function in front, with a call of `mid`. -/
 def front : Checked := { v.base with inner := { v.base.inner with name := v.mid } }
 
 def entry : LLVMBlock :=
-  ⟨"entry", [], [gep 2 (reg 1) (c64 8), .load (rn 3) false (.int .i64) (reg 2) 1] ++ midCode.is,
-    .condBr midCode.op "ask" "new"⟩
+  ⟨"entry", [], [gep 2 (reg 1) (c64 8), .load (rn 3) false (.int .i64) (reg 2) 1] ++ v.midCode.is,
+    .condBr v.midCode.op "ask" "new"⟩
 
 def ask : LLVMBlock :=
-  ⟨"ask", [], [.call (some (rn midCode.n)) (.int .i8) isExclusive [(ptrTy, reg 1)] .ccc v.ext,
-    .icmp (rn (midCode.n + 1)) .eq (.int .i8) (reg midCode.n) (.constInt .i8 1)],
-    .condBr (reg (midCode.n + 1)) "own" "new"⟩
+  ⟨"ask", [], [.call (some (rn v.midCode.n)) (.int .i8) isExclusive [(ptrTy, reg 1)] .ccc v.ext,
+    .icmp (rn (v.midCode.n + 1)) .eq (.int .i8) (reg v.midCode.n) (.constInt .i8 1)],
+    .condBr (reg (v.midCode.n + 1)) "own" "new"⟩
 
 def own : LLVMBlock :=
-  ⟨"own", [], [gep (midCode.n + 2) (reg 1) (c64 24),
-    .call (some (rn (midCode.n + 3))) ptrTy v.kernel
-      [(.int .i64, reg 0), (.int .i64, reg 3), (ptrTy, reg (midCode.n + 2)), (.int .i64, c64 0)]],
+  ⟨"own", [], [gep (v.midCode.n + 2) (reg 1) (c64 24),
+    .call (some (rn (v.midCode.n + 3))) ptrTy v.kernel
+      [(.int .i64, reg 0), (.int .i64, reg 3), (ptrTy, reg (v.midCode.n + 2)), (.int .i64, c64 0)]],
     .ret (some (ptrTy, reg 1))⟩
 
 def new : LLVMBlock :=
-  ⟨"new", [], [] ++ [.call (some (rn (midCode.n + 4))) ptrTy v.base.inner.name [(.int .i64, reg 0), (ptrTy, reg 1)]],
-    .ret (some (ptrTy, reg (midCode.n + 4)))⟩
+  ⟨"new", [], [] ++ [.call (some (rn (v.midCode.n + 4))) ptrTy v.base.inner.name [(.int .i64, reg 0), (ptrTy, reg 1)]],
+    .ret (some (ptrTy, reg (v.midCode.n + 4)))⟩
 
 def midFn : LLVMFn :=
   { name := v.mid, retTy := ptrTy, params := [⟨rn 0, .int .i64, []⟩, ⟨rn 1, ptrTy, []⟩]
-    blocks := [entry, v.ask, v.own, v.new] }
+    blocks := [v.entry, v.ask, v.own, v.new] }
 
 /-- The new functions, the one that Lean code calls last. -/
 def fns : List LLVMFn :=
@@ -139,6 +141,6 @@ end CheckedOwn
 def gridOwn : K := Life.bands.consume "k2_grid_own" 1
 
 def gridCheckedOwn (name old inner mid : String) (ext : Option ParamAttr) : CheckedOwn :=
-  ⟨gridChecked name old inner true, mid, gridOwn.name, ext⟩
+  ⟨gridChecked name old inner true, mid, gridOwn.name, ext, gridE⟩
 
 end LeanNative.Loop

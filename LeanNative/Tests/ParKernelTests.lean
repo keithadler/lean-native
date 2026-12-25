@@ -25,8 +25,9 @@ def good (d : Desc) (s : Threaded) (W : Nat) (M : LLVMModule) : Bool :=
 
 def stages : List (Desc × Threaded) :=
   [(d1, Divisor.divisorS), (d2, MaxSub.maxsubS), (d3, Hist.histS), (d4, WalshP.walshS)]
--- every stage of the table is here, or it is the one with wrappers of its own (below)
-#guard (table.filterMap (·.parallel)).all fun p => stages.any (·.2.name == p.stage.name) || p.stage.name == E3.matmulS.name
+-- every stage of the table is here, or it is one of the two with wrappers of their own (below)
+#guard (table.filterMap (·.parallel)).all fun p => stages.any (·.2.name == p.stage.name) ||
+  [E3.matmulS.name, Life.slabStage.name].contains p.stage.name
 
 /-- Two stages in one module: accepted together, refused if one of them is not named as a stage. -/
 def both : LLVMModule :=
@@ -111,6 +112,40 @@ def before : LLVMModule := { wholeProduct 4 with fns := [lower E3.matmulK] }
 #guard (product 4).fresh before
 #guard (E3.matmulS.name :: "f1" :: "f2" :: E3.matmulS.pars.map (·.chunk.name)).all fun n =>
   !(product 4).fresh { before with fns := { old d1 with name := n } :: before.fns }
+
+/-! The grid: the threads are one phase of a checked function, with and without the array of the caller. -/
+
+def grids : List (Shape × List K) :=
+  [(.checkedPar (gridChecked "f" "f0" "f1" false) KRules.binary Life.slabStage 4, [Life.bands, KRules.binary]),
+   (.consumingPar (gridCheckedOwn "f" "f0" "f1" "f2" (some .zeroext)) gridOwn KRules.binary Life.slabStage 4,
+    [Life.bands, KRules.binary, gridOwn])]
+def beforeGrid (ks : List K) : LLVMModule :=
+  let M := Life.slabStage.module 4
+  { M with
+    triple := LeanNative.IR.TargetArch.x86_64.triple
+    externs := (ThreadRules.threadExterns ++ M.externs ++ LoopABI.deps ++ Wrapped.externs).eraseDupsBy (·.name == ·.name)
+    fns := ks.map lower }
+def wholeGrid (g : Shape × List K) : LLVMModule :=
+  let M := beforeGrid g.2
+  { M with fns := M.fns ++ g.1.fns ++ [old d1] }
+def goodGrid (g : Shape × List K) (M : LLVMModule) : Bool :=
+  g.1.placed Life.bands M && soleThreads M [(Life.slabStage, 4)]
+
+#guard grids.all fun g => goodGrid g (wholeGrid g) && goodGrid g (withFn [] (wholeGrid g))
+#guard grids.all fun g => (g.1.fns.map (·.name) ++ g.2.map (·.name)).all fun n => !goodGrid g (spoil n (wholeGrid g)) &&
+  !goodGrid g { wholeGrid g with fns := (wholeGrid g).fns.filter (·.name != n) }
+#guard grids.all fun g => (["pthread_create", "pthread_join"] ++ ((Life.slabStage.fns 4).map (·.name)).filter fun n =>
+    n != Life.slabStage.name && n != Life.bands.name).all fun n =>
+  !goodGrid g (withFn [.call none .void n []] (wholeGrid g)) &&
+  !goodGrid g (withFn [.ptrtoint "q" 0 (.global n) .i64] (wholeGrid g))
+#guard grids.all fun g => g.1.fresh (beforeGrid g.2) &&
+  (Life.slabStage.name :: "f1" :: Life.slabStage.pars.map (·.chunk.name)).all fun n =>
+    !g.1.fresh { beforeGrid g.2 with fns := { old d1 with name := n } :: (beforeGrid g.2).fns }
+-- the kernel that works in place is not called where the threads are used
+#guard [2, 4, 8].all fun W => [2048, 4096, 8192, 12288].all fun n =>
+  let e := (Env.set [] (.i64, 0) (BitVec.ofNat 64 n)).set (.i64, 1) (BitVec.ofNat 64 (n * n))
+  truth (((gridCheckedOwn "f" "f0" "f1" "f2" none).staged Life.slabStage W).test.eval e) ==
+    !(Life.slabSides W).contains n
 
 /-! Objects: every function of the stage once, in our object only. -/
 

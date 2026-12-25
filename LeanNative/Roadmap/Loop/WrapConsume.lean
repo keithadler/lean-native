@@ -54,24 +54,21 @@ theorem placed_links {v : CheckedOwn} {k k' c : K} {M : LLVMModule} (h : v.place
 /-- The environment of the test. -/
 def env (x : BitVec 64) (z : Nat) : Env := (Env.set [] (.i64, 0) x).set (.i64, 1) (BitVec.ofNat 64 z)
 
-theorem midCode_le : 4 ≤ midCode.n := by decide +kernel
-
 /-- **The function in the middle.** `out` is what the kernel `k'` makes of the array where the test holds. -/
 theorem mid_call {A : Allocator} (R : Runtime A) (Q : Asks A R.refs) {v : CheckedOwn} {k' : K} {M : LLVMModule}
     (hL : v.Linked M) (hk : v.kernel = k'.name) (hM : Hosts M k') (hc : k'.check = true)
     (hp : k'.params = [.word .i64, .word .i64]) (ho : k'.out.isInto = true) (st : ExecState) (hm : WF st.mem)
     {p : Ptr} {a out : ByteArray} (op : Object st.mem p 1 a.size a) (small : a.size < 2 ^ 63) (x : BitVec 64)
     {rest : List Ptr} (href : R.refs.Refs st.mem (p :: rest))
-    (hrun : truth (gridE.eval (env x a.size)) = true →
+    (hrun : truth (v.test.eval (env x a.size)) = true →
       let u := k'.runOn [.word .i64 x, .word .i64 (BitVec.ofNat 64 a.size)] a
       u.ok = true ∧ A.Room u.used st.mem ∧ u.bufs.get 0 = out) :
     Leads M A.oracle st v.mid [.bits .i64 x, .ptr p] v.base.inner.name [.bits .i64 x, .ptr p] ∨
-    truth (gridE.eval (env x a.size)) = true ∧ ∃ m',
+    truth (v.test.eval (env x a.size)) = true ∧ ∃ m',
       p ∉ rest ∧ Object m' p 1 out.size out ∧ R.refs.Refs m' (p :: rest) ∧ m'.allocs = st.mem.allocs ∧
       Kept st.mem m' [p] rest ∧ WF m' ∧ ∃ F, ∀ f, F ≤ f → ∀ dst,
         runCallWith M f st (some dst) .ccc ptrTy v.mid [.bits .i64 x, .ptr p] A.oracle =
           .inr (bindReg { st with mem := m' } dst (.ptr p)) := by
-  have le := midCode_le
   let s0 : ExecState := bindReg { mem := st.mem, globals := st.globals } (rn 0) (.bits .i64 x)
   let s : ExecState := bindReg s0 (rn 1) (.ptr p)
   have r0 : evalOperand s (reg 0) = .bits .i64 x := past (eval_reg_bind _ _ _) (by decide)
@@ -81,7 +78,8 @@ theorem mid_call {A : Allocator} (R : Runtime A) (Q : Asks A R.refs) {v : Checke
   have vb : VBound 4 midVars := ((zero_bound 4).set (.i64, 0) (.reg _ _ (by decide))).set (.i64, 1) (.reg _ _ (by decide))
   have vr : VRel midVars (env x a.size) s3 :=
     ((zero_rel s3).set (.i64, 0) (b := x) g0).set (.i64, 1) (b := BitVec.ofNat 64 a.size) e3
-  obtain ⟨s4, f4, e4⟩ := (lowerE_ok gridE vb vr).fresh
+  have le : 4 ≤ v.midCode.n := (lowerE_ok v.test vb vr).le
+  obtain ⟨s4, f4, e4⟩ := (lowerE_ok v.test vb vr).fresh
   have g := f3.append f4 (by decide)
   have low : ∀ {j w}, j < 2 → evalOperand s (reg j) = w → evalOperand s4 (reg j) = w := fun hj h =>
     ((Op.reg (n := 2) _ hj).eval g.frame).trans h
@@ -91,18 +89,18 @@ theorem mid_call {A : Allocator} (R : Runtime A) (Q : Asks A R.refs) {v : Checke
   have m5 : s5.mem = st.mem := g.mem
   have gl5 : s5.globals = st.globals := g.globals
   have bit : ∀ y : BitVec 1, y = BitVec.ofBool (truth y) := by decide
-  have a1 : Arrives M A.oracle v.midFn 1 s entry s5 (if truth (gridE.eval (env x a.size)) then v.ask else v.new) := by
-    refine Arrives.cond (t := truth (gridE.eval (env x a.size))) (.of_all g.run) (e4.trans ?_) ?_
+  have a1 : Arrives M A.oracle v.midFn 1 s v.entry s5 (if truth (v.test.eval (env x a.size)) then v.ask else v.new) := by
+    refine Arrives.cond (t := truth (v.test.eval (env x a.size))) (.of_all g.run) (e4.trans ?_) ?_
     · exact congrArg _ (bit _)
-    · cases truth (gridE.eval (env x a.size)) <;> rfl
+    · cases truth (v.test.eval (env x a.size)) <;> rfl
   -- the block `new` is the call of `inner`
-  have leave : ∀ {n : Nat} {t : ExecState}, Arrives M A.oracle v.midFn n s entry t v.new → t.mem = st.mem →
+  have leave : ∀ {n : Nat} {t : ExecState}, Arrives M A.oracle v.midFn n s v.entry t v.new → t.mem = st.mem →
       t.globals = st.globals → evalOperand t (reg 0) = .bits .i64 x → evalOperand t (reg 1) = .ptr p →
       Leads M A.oracle st v.mid [.bits .i64 x, .ptr p] v.base.inner.name [.bits .i64 x, .ptr p] :=
     fun {n t} h hm hg h0 h1 => Arrives.leads hL.name hL.self rfl rfl (s := s) rfl h (fun _ => rfl) hm hg (by
       show [evalOperand t (reg 0), evalOperand t (reg 1)] = _
       rw [h0, h1])
-  cases hh : truth (gridE.eval (env x a.size)) with
+  cases hh : truth (v.test.eval (env x a.size)) with
   | false =>
     rw [hh] at a1
     exact .inl (leave a1 m5 gl5 (low (by decide) r0) (low (by decide) r1))
@@ -110,8 +108,8 @@ theorem mid_call {A : Allocator} (R : Runtime A) (Q : Asks A R.refs) {v : Checke
   rw [hh] at a1
   -- the question
   obtain ⟨y, ask, one⟩ := Q.ask hm href
-  let t1 : ExecState := bindReg s5 (rn midCode.n) (.bits .i8 y)
-  let t2 : ExecState := bindReg t1 (rn (midCode.n + 1)) (.bits .i1 (BitVec.ofBool (y == 1#8)))
+  let t1 : ExecState := bindReg s5 (rn v.midCode.n) (.bits .i8 y)
+  let t2 : ExecState := bindReg t1 (rn (v.midCode.n + 1)) (.bits .i1 (BitVec.ofBool (y == 1#8)))
   let t : ExecState := { t2 with prevBlock := some "ask" }
   have tm : t.mem = st.mem := m5
   have keep : ∀ {j w}, j < 4 → evalOperand s4 (reg j) = w → evalOperand t (reg j) = w :=
@@ -121,9 +119,9 @@ theorem mid_call {A : Allocator} (R : Runtime A) (Q : Asks A R.refs) {v : Checke
     refine (Steps.callExt (args := [(ptrTy, reg 1)]) (vs := [.ptr p]) (st' := t1) (by
         show [evalOperand s4 (reg 1)] = _; rw [low (by decide) r1]) ?_).append
       (.one fun rc => step_icmp rc t1 _ .eq .i8 (x := y) (y := 1#8) (eval_reg_bind _ _ _) rfl)
-    have := Calls.ext (M := M) (O := A.oracle) (st := s5) (dst := some (rn midCode.n)) (ty := .int .i8)
+    have := Calls.ext (M := M) (O := A.oracle) (st := s5) (dst := some (rn v.midCode.n)) (ty := .int .i8)
       i1 i2 hL.ext (v := .bits .i8 y) (m := st.mem) (by rw [m5]; exact ask)
-    have e : back s5 (some (rn midCode.n)) (.int .i8) (some (.bits .i8 y)) st.mem = t1 := by
+    have e : back s5 (some (rn v.midCode.n)) (.int .i8) (some (.bits .i8 y)) st.mem = t1 := by
       show bindReg { s5 with mem := st.mem } _ _ = _
       rw [← m5]
     rw [← e]; exact this
@@ -141,11 +139,11 @@ theorem mid_call {A : Allocator} (R : Runtime A) (Q : Asks A R.refs) {v : Checke
   have last := (hm.sane kb k1).2.2
   have bp := op.borrow hm (by omega)
   obtain ⟨q1, q2, q3⟩ := hrun hh
-  let u : ExecState := bindReg t (rn (midCode.n + 2)) (.ptr (offset p 24))
+  let u : ExecState := bindReg t (rn (v.midCode.n + 2)) (.ptr (offset p 24))
   have um : u.mem = st.mem := tm
   have up : ∀ {j w}, j < 4 → evalOperand s4 (reg j) = w → evalOperand u (reg j) = w :=
     fun hj h => past (t := t) (keep hj h) (by omega)
-  have g1 : ∀ rc, stepInstrBy rc t (gep (midCode.n + 2) (reg 1) (c64 24)) = .inr u :=
+  have g1 : ∀ rc, stepInstrBy rc t (gep (v.midCode.n + 2) (reg 1) (c64 24)) = .inr u :=
     fun rc => gep_const rc t _ (by decide) (keep (by decide) (low (by decide) r1))
   have args : ArgsRep u.mem k'.params [.word .i64 x, .word .i64 (BitVec.ofNat 64 a.size)]
       [.bits .i64 x, .bits .i64 (BitVec.ofNat 64 a.size)] := by
@@ -161,13 +159,13 @@ theorem mid_call {A : Allocator} (R : Runtime A) (Q : Asks A R.refs) {v : Checke
   rw [um, show k'.denoteOn _ a = out from q3] at f1
   obtain ⟨o1, o2, o3, o4⟩ := own_mem Q hm op small href hn f1
   refine .inr ⟨rfl, m', hn, o1, o2, f1.1, o3, o4, ?_⟩
-  have c2 : Steps M A.oracle t v.own.body (bindReg { u with mem := m' } (rn (midCode.n + 3)) (.ptr (offset p 24))) := by
+  have c2 : Steps M A.oracle t v.own.body (bindReg { u with mem := m' } (rn (v.midCode.n + 3)) (.ptr (offset p 24))) := by
     refine .cons g1 (Steps.call (vs := [.bits .i64 x, .bits .i64 (BitVec.ofNat 64 a.size)] ++
       [.ptr (offset p 24), .bits .i64 0]) ?_ ?_)
-    · show [evalOperand u (reg 0), evalOperand u (reg 3), evalOperand u (reg (midCode.n + 2)), _] = _
-      rw [up (by decide) (low (by decide) r0), up (by decide) sz, show evalOperand u (reg (midCode.n + 2)) = _ from eval_reg_bind _ _ _]; rfl
+    · show [evalOperand u (reg 0), evalOperand u (reg 3), evalOperand u (reg (v.midCode.n + 2)), _] = _
+      rw [up (by decide) (low (by decide) r0), up (by decide) sz, show evalOperand u (reg (v.midCode.n + 2)) = _ from eval_reg_bind _ _ _]; rfl
     · refine ⟨F, fun f hf => ?_⟩
-      have := f2 f hf (rn (midCode.n + 3))
+      have := f2 f hf (rn (v.midCode.n + 3))
       rw [← hk] at this
       have ty : k'.out.ty = ptrTy := by
         cases h : k'.out with
@@ -175,7 +173,7 @@ theorem mid_call {A : Allocator} (R : Runtime A) (Q : Asks A R.refs) {v : Checke
         | _ => rw [h] at ho; cases ho
       rw [ty] at this; exact this
   refine Arrives.ends hL.name hL.self rfl rfl (s := s) rfl (a1.trans a2) (res := .returned (some (.ptr p)) m')
-    (Ends.ret (st' := bindReg { u with mem := m' } (rn (midCode.n + 3)) (.ptr (offset p 24)))
+    (Ends.ret (st' := bindReg { u with mem := m' } (rn (v.midCode.n + 3)) (.ptr (offset p 24)))
       (rv := some (.ptr p)) rfl c2 fun rc f => ?_)
   show CalleeRes.returned (some (evalOperand _ (reg 1))) _ = _
   rw [past (t := { u with mem := m' }) (w := .ptr p) (up (j := 1) (by decide) (low (by decide) r1)) (by omega)]
@@ -200,11 +198,18 @@ def ReusesGrid (f : Nat → ByteArray → ByteArray) (name : String) : Prop :=
       (¬ Accepts n g → Leads M A.oracle st name [.ptr (tagged n), .ptr p] old [.ptr (tagged n), .ptr p])) ∧
     (∀ t : Ptr, t &&& 1#64 ≠ 1#64 → Leads M A.oracle st name [.ptr t, .ptr p] old [.ptr t, .ptr p])
 
-theorem reuses_grid {f : Nat → ByteArray → ByteArray} (h : f = Grid.life) (name : String) : ReusesGrid f name := by
-  subst h
-  intro A R Q old inner mid ext M hf st hm p g op
-  obtain ⟨hi, hL, hv, hC, hN, hk, hM⟩ := CheckedOwn.placed_links hf
-  refine ⟨fun n hn rest href hr => ?_, fun t ht => Checked.front_big hL st ht p⟩
+/-- **From the called function to `inner` and to the consuming kernel**, for every `inner` that keeps its contract. The
+test in the middle may be stronger than that of `inner`. -/
+theorem front_reuses {A : Allocator} (R : Runtime A) (Q : Asks A R.refs) {v : CheckedOwn} {M : LLVMModule}
+    (hL : v.front.Linked M) (hv : v.base.check = binary.name) (hC : fnOf M binary.name = some (lower binary))
+    (hN : v.Linked M) (hk : v.kernel = gridOwn.name) (hM : Hosts M gridOwn)
+    (test : ∀ e, truth (v.test.eval e) = true → truth (gridE.eval e) = true) (st : ExecState) (hm : WF st.mem)
+    {p : Ptr} {g : ByteArray} (op : Object st.mem p 1 g.size g) {n : Nat} (hn : n < 2 ^ 63) {rest : List Ptr}
+    (href : R.refs.Refs st.mem (p :: rest)) (room : Accepts n g → A.Room (scratch n) st.mem)
+    (inner : g.size < 2 ^ 63 → (Accepts n g ↔ (0 < n ∧ n < 2 ^ 31 ∧ 64 ∣ n ∧ g.size = n * n)) →
+      GridCall R M st v.base.inner.name v.base.inner.old true p g n rest) :
+    (Accepts n g → Hands A R M st v.base.name [.ptr (tagged n), .ptr p] p rest (Grid.life n g)) ∧
+    (¬ Accepts n g → Leads M A.oracle st v.base.name [.ptr (tagged n), .ptr p] v.base.old [.ptr (tagged n), .ptr p]) := by
   obtain ⟨x, hx, ha⟩ := grid_scan n g
   obtain ⟨b1, b2, b3, b4, b5, b6, b7⟩ := binary_reads
   obtain ⟨to1, to2⟩ := Checked.front_small (O := A.oracle) hL hv hC b1 b2 b3 b4 b5 b6 b7 st hm (tagged_bit n) op hx
@@ -213,7 +218,7 @@ theorem reuses_grid {f : Nat → ByteArray → ByteArray} (h : f = Grid.life) (n
   case neg => exact ⟨fun h' => absurd (ha.mp h').2 go, fun _ => to2 go⟩
   have ha := ha.trans ⟨And.left, fun h => ⟨h, go⟩⟩
   have to1 := to1 go
-  obtain ⟨h1, h2⟩ := grid_inner R (owned := true) hi st hm op hn go.1 ha href hr
+  obtain ⟨h1, h2⟩ := inner go.1 ha
   have hit : truth (gridE.eval (CheckedOwn.env (BitVec.ofNat 64 n) g.size)) = true ↔ Accepts n g := by
     refine Iff.trans ?_ ((grid_hit "" "" true (n := n) (g := g) (by omega) (by omega)).trans ha.symm)
     have e : (gridDesc "" "" true).hit [.word .i64 (BitVec.ofNat 64 n), .bytes g] =
@@ -224,10 +229,10 @@ theorem reuses_grid {f : Nat → ByteArray → ByteArray} (h : f = Grid.life) (n
   obtain ⟨c1, c2, c3⟩ := gridOwn_ok
   have key := CheckedOwn.mid_call R Q (out := Grid.life n g) hN hk hM c1 c3 c2 st hm op go.1 (BitVec.ofNat 64 n) href
     (fun hh => by
-      have h' := hit.mp hh
+      have h' := hit.mp (test _ hh)
       obtain ⟨r1, r2, r3⟩ := gridOwn_run h'
       refine ⟨r1, ?_, r2.trans (congrFun (congrFun Grid.life_eq n) g).symm⟩
-      exact A.room_mono (hr h') (Nat.le_trans (Nat.le_of_eq r3) (Nat.le_add_right _ _)))
+      exact A.room_mono (room h') (Nat.le_of_eq r3))
   refine ⟨fun h' => ?_, fun h' => ?_⟩
   · rcases key with go' | ⟨_, m', k1, k2, k3, k4, k5, k6, k7⟩
     · obtain ⟨q, m', k1, k2, k3, k4, k5⟩ := h1 h'
@@ -237,7 +242,16 @@ theorem reuses_grid {f : Nat → ByteArray → ByteArray} (h : f = Grid.life) (n
     · have back := Checked.out_leads (O := A.oracle) hL st (BitVec.ofNat 64 n) p
       rw [tagged_shl hn] at back
       exact ((to1.trans go').trans (h2 h')).trans back
-    · exact absurd (hit.mp hh) h'
+    · exact absurd (hit.mp (test _ hh)) h'
+
+theorem reuses_grid {f : Nat → ByteArray → ByteArray} (h : f = Grid.life) (name : String) : ReusesGrid f name := by
+  subst h
+  intro A R Q old inner mid ext M hf st hm p g op
+  obtain ⟨hi, hL, hv, hC, hN, hk, hM⟩ := CheckedOwn.placed_links hf
+  exact ⟨fun n hn rest href hr => front_reuses R Q hL hv hC hN hk hM (fun _ h => h) st hm op hn href
+      (fun h => A.room_mono (hr h) (Nat.le_add_right _ _))
+      (fun hs ha => grid_inner R (owned := true) hi st hm op hn hs ha href hr),
+    fun t ht => Checked.front_big hL st ht p⟩
 
 /-- What the driver proves for the user's function: with a borrowed array a new object is made, and an owned array is
 reused if the caller's reference is the only one. -/
