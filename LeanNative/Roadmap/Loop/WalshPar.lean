@@ -1,5 +1,6 @@
 import LeanNative.Roadmap.Loop.MatmulK
 import LeanNative.Roadmap.Loop.PipeCode
+import LeanNative.Roadmap.Loop.WalshLanes
 import LeanNative.Driver.WalshGuard
 
 /-!
@@ -26,9 +27,6 @@ open LeanNative.Backend.TargetIR LeanNative.Loop LeanNative.Loop.E3
 def at_ (x t : Nat) (i : Q) : Q := q x * c t + (i &&& c 4095) * c 64
 def ldv (x t v : Nat) (i : Q) : Stmt := .vload 16 .i32 v (.priv 0) (at_ x t i)
 def stv (x t : Nat) (i : Q) (e : W16) : Stmt := .vstore 16 .i32 0 (at_ x t i) e
-def addv (a b : Nat) : W16 := .bin .add (w a) (w b)
-def subv (a b : Nat) : W16 := .bin .sub (w a) (w b)
-
 /-- Radix-4 butterfly on the vectors `a, b, c, d`. -/
 def but4 (x t : Nat) (a b c d : Q) : List Stmt :=
   [ldv x t 0 a, ldv x t 1 b, ldv x t 2 c, ldv x t 3 d,
@@ -64,11 +62,6 @@ def passA : Par where
   count := q 0 >>> c 19
   elem := passAS
   kind := .slices 262144
-
-/-- One step of the transform of the lanes: sums where bit `d` of the lane is 0, differences where it is 1. -/
-def laneStep (d : Nat) : List Stmt :=
-  [.vset 16 .i32 1 (.shuffle ((List.range 16).map (· ^^^ d)) (w 0) (w 0)),
-   .vset 16 .i32 0 (.shuffle ((List.range 16).map fun i => if i &&& d = 0 then i else 16 + i) (addv 0 1) (subv 1 0))]
 
 def finish (x t : Nat) : Stmt := .for_ 19 (c 0) (c 4096) (c 1) (block ([ldv x t 0 (c 4095 - q 19)] ++
   ([1, 2, 4, 8].flatMap laneStep ++

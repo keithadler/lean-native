@@ -137,7 +137,11 @@ def ETwoRoot (a : Array UInt32) : Array UInt32 :=
   a.size.fold (fun i _ out => out.push (a.size.fold (fun j _ acc =>
     if ETwoParity (i.toUInt64 &&& j.toUInt64) then acc - {term} else acc + {term}) {bias}))
     (Array.emptyWithCapacity a.size)\n"
-  let make := if lanes then KRules.WideWalsh.kernel else Loop.Walsh.callerK
+  -- The kernel in the order for large sizes is only for the map `a[j]` and the start value 0.
+  let one := fun elt start =>
+    let old := Loop.Walsh.callerK elt start
+    if Loop.lower old == Loop.lower (Loop.Walsh.callerK (.var 0) (.lit 0)) then Loop.walshKernel else old
+  let make := if lanes then KRules.WideWalsh.kernel else one
   let word ← reify sign.appArg!.appArg!
   return ⟨"parity-fold", pat, [(`ETwoRoot,n), (`ETwoParity,parity)],
     { abi := .slots, kernel := make (word (.var 0)) (KRules.lit bias) }, []⟩

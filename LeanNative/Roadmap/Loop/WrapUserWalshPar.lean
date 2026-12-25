@@ -60,8 +60,7 @@ theorem user_walsh_par {f : Array UInt32 → Array UInt32} (h : f = _root_.Walsh
   obtain ⟨v, m', g, h3⟩ := hd.fast (hit.mpr hc)
   obtain ⟨q, b, e, rfl, g⟩ : ∃ q b, plain.denote [.bytes (slots a)] = .buf b ∧ v = .ptr q ∧
     New st.mem m' q 8 246 0 (b.size / 8) b := g
-  have hk := (Walsh.callerK_correct (elt := .var 0) (bias := .lit 0) (e := id) (c := 0)
-    (fun _ => rfl) (fun _ => rfl) a hc.2 hc.1).2.1
+  have hk := (WalshO.orderK_correct a hc.2 hc.1).2.1
   obtain rfl : slots (_root_.Walsh.walshHadamard a) = b := Res.buf.inj (hk.symm.trans e)
   rw [size_slots, Nat.mul_div_cancel _ (by decide)] at g
   rw [hown] at h3

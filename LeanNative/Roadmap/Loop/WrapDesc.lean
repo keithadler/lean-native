@@ -1,5 +1,6 @@
 import LeanNative.Roadmap.Loop.Wrap
 import LeanNative.Driver.KRules
+import LeanNative.Roadmap.Loop.WalshOrderK
 import LeanNative.Roadmap.Loop.DivisorK
 import LeanNative.Roadmap.Loop.MaxSubLanes
 import LeanNative.Roadmap.Loop.HistogramK
@@ -55,8 +56,8 @@ def powerE (n : Exp .i64) : Exp .i1 :=
   .bin .and_ (.cmp .eq (.bin .and_ n (.bin .sub n (.lit 1))) (.lit 0))
     (.bin .and_ (.cmp .ult n (.lit (BitVec.ofNat 64 (2 ^ 32)))) (.cmp .ne n (.lit 0)))
 
-/-- The kernel of the Walsh transform. -/
-abbrev walshKernel : K := Walsh.callerK (.var 0) (.lit 0)
+/-- The kernel of the Walsh transform: two passes for large sizes. -/
+abbrev walshKernel : K := WalshO.orderK
 
 /-- The wrapper for a function on `Array UInt32`. -/
 def walshDesc (name old : String) (owned : Bool) : Desc where

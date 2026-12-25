@@ -35,9 +35,6 @@ theorem Out.rfl {b : Nat} {s : St} : Out b s s := fun _ _ => by rfl
 theorem Out.trans {b : Nat} {s t u : St} (h : Out b s t) (h' : Out b t u) : Out b s u :=
   fun y hy => (h' y hy).trans (h y hy)
 
-/-- The value of an index expression, for all states with these 64-bit variables. -/
-def Ix (s : St) (e : Q) (p : Nat) : Prop := ∀ u : St, (∀ i, rg u i = rg s i) → EvN u.vars e p
-
 theorem and_ok {env : Env} {e : Q} {x : Nat} (h : EvN env e x) : EvN env (e &&& c 4095) (x % 4096) := by
   have : ∀ y : BitVec 64, y.toNat = x → (y &&& BitVec.ofNat 64 4095).toNat = x % 4096 := fun y h => by
     rw [BitVec.toNat_and, h, BitVec.toNat_ofNat]
@@ -123,17 +120,6 @@ theorem put4 (S : Sl x t K β Z) {inp : Nat → ByteArray} {s : St} (C : Cx x K 
 
 theorem Cx.vec {s : St} (C : Cx x K Z s) (v : Nat) (a : Vector W32 16) : Cx x K Z (s.setVar (.vec 16 .i32, v) a) :=
   ⟨C.ok, ((Same.vec s v a).rg x).trans C.k, C.z⟩
-
-theorem vget (s : St) {v v' : Nat} (a : Vector W32 16) (h : v' ≠ v) :
-    (s.setVar (.vec 16 .i32, v) a).vars.get (.vec 16 .i32, v') = s.vars.get (.vec 16 .i32, v') := vg_ne s a h
-
-theorem add_ev {env : Env} {a b : Nat} {f g : Nat → W32} (x : (w a).eval env = L16 f) (y : (w b).eval env = L16 g) :
-    (addv a b).eval env = L16 fun l => f l + g l := eval_vbin x y
-theorem sub_ev {env : Env} {a b : Nat} {f g : Nat → W32} (x : (w a).eval env = L16 f) (y : (w b).eval env = L16 g) :
-    (subv a b).eval env = L16 fun l => f l - g l := eval_vbin x y
-theorem vset_ev {inp : Nat → ByteArray} {s : St} {v : Nat} {e : W16} {a : Vector W32 16} (h : e.eval s.vars = a) :
-    (Stmt.vset 16 .i32 v e).exec inp s = s.setVar (.vec 16 .i32, v) a := by
-  subst h; rfl
 
 theorem but4_ok (S : Sl x t K β Z) {inp : Nat → ByteArray} {s : St} (C : Cx x K Z s) {a b d g : Q} {p0 p1 p2 p3 : Nat}
     (ha : Ix s a p0) (hb : Ix s b p1) (hd : Ix s d p2) (hg : Ix s g p3)
@@ -235,12 +221,6 @@ theorem but2_ok (S : Sl x t K β Z) {inp : Nat → ByteArray} {s : St} (C : Cx x
 theorem Sl.nx (S : Sl x t K β Z) {L : List Var} (h3 : (Ty.i64, 3) ∉ L) (h4 : (Ty.i64, 4) ∉ L) : (Ty.i64, x) ∉ L := by
   rcases S.x with rfl | rfl <;> assumption
 
-theorem rg_exec {inp : Nat → ByteArray} {c : Stmt} {s : St} {n : Nat} (h : (Ty.i64, n) ∉ c.assigned) :
-    rg (c.exec inp s) n = rg s n := congrArg BitVec.toNat (exec_vars inp c h s)
-
-theorem rg_around {c : Stmt} {s u : St} {y n : Nat} (A : Around c y s u) (h : n ≠ y) (h' : (Ty.i64, n) ∉ c.assigned) :
-    rg u n = rg s n := congrArg BitVec.toNat (A.vars _ (fun e => h (Prod.mk.inj e).2) h')
-
 theorem Cx.exec {inp : Nat → ByteArray} {c : Stmt} {s : St} (C : Cx x K Z s) (h : (c.exec inp s).ok = true)
     (h' : (Ty.i64, x) ∉ c.assigned) : Cx x K Z (c.exec inp s) :=
   ⟨h, (rg_exec h').trans C.k, (exec_size ..).trans C.z⟩
@@ -298,10 +278,6 @@ theorem pass_ok {inp : Nat → ByteArray} {bd : Stmt} {stepE : Q} {s : St} {Q R 
         ((rg_around B (by decide) a12).trans h12) h13 hq hj
       refine ⟨r1, O.trans r2, fun l hl => (T l hl).step hj (fun c hc => ?_) (r3 l hl).2⟩
       rw [(r3 l hl).1 c hc, hG (ln (K * β) u l) (ln (K * β) s l) q j fun c hc => (T l hl).todo hq hj hc]
-
-theorem Ix.regs {u : St} {h a j : Nat} (h11 : rg u 11 = h) (h12 : rg u 12 = a) (h13 : rg u 13 = j) (v : St)
-    (hv : ∀ i, rg v i = rg u i) : EvN v.vars (q 11) h ∧ EvN v.vars (q 12) a ∧ EvN v.vars (q 13) j :=
-  ⟨(hv 11).trans h11, (hv 12).trans h12, (hv 13).trans h13⟩
 
 theorem pass2_ok {inp : Nat → ByteArray} {s : St} {Q h : Nat} (S : Sl x t K β Z) (C : Cx x K Z s)
     (hh : rg s 11 = h) (h0 : 0 < h) (hQ : 4096 = Q * (2 * h)) :

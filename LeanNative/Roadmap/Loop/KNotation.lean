@@ -1,4 +1,4 @@
-import LeanNative.Roadmap.Loop.WrapDesc
+import LeanNative.Roadmap.Loop.WalshK
 
 /-! # Notation for writing kernels of `K`: `q i` a word variable, `c n` a constant, `v`/`vc` in 8 lanes -/
 

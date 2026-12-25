@@ -1,4 +1,5 @@
 import LeanNative.Roadmap.Loop.MatmulK
+import LeanNative.Roadmap.Loop.WrapDesc
 
 /-!
 # The functions around `matmulK`: definitions

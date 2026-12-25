@@ -1,4 +1,5 @@
 import LeanNative.Driver.BorrowedView
+import LeanNative.Roadmap.Loop.WalshOrderProof
 
 namespace LeanNative.LoopABI
 open Backend.TargetIR Backend.LLVMAst Loop
@@ -75,7 +76,7 @@ theorem test_exec (rc : RunCall) (s : ExecState) (p : Ptr) (n : Nat) :
   rw [execInstrsBy,hf]; change execInstrsBy rc r _ = _
   rw [execInstrsBy,ho]; rfl
 
-def plain := Walsh.callerK (.var 0) (.lit 0)
+def plain := WalshO.orderK
 def ready (s : ExecState) (p : Ptr) (n : Nat) :=
   tested (shifted (viewed s p n) (BitVec.ofNat 64 n)) (BitVec.ofNat 64 n)
 
@@ -110,7 +111,7 @@ theorem walsh_guard (rc : RunCall) (s : ExecState) (arg : String) (p : Ptr) (a :
     (evalOperand t (.reg "ok") = .bits .i1 1#1 ↔ a.size < 2^32 ∧ ∃ k, a.size = 2^k) ∧
     (evalOperand t (.reg "ok") = .bits .i1 1#1 → ArgsRep t.mem plain.params xs (arguments t) ∧
       plain.inBounds xs = true ∧ plain.denote xs = .buf (Walsh.slots (_root_.Walsh.walshHadamard a)) ∧
-      plain.used xs = 4*a.size+32) := by
+      plain.used xs ≤ 4*a.size+32) := by
   intro t xs
   have hit : evalOperand t (.reg "ok") = .bits .i1 1#1 ↔ a.size < 2^32 ∧ ∃ k, a.size = 2^k := by
     change LLVMVal.bits .i1 (BitVec.ofBool (accepts (BitVec.ofNat 64 a.size))) = _ ↔ _
@@ -121,7 +122,7 @@ theorem walsh_guard (rc : RunCall) (s : ExecState) (arg : String) (p : Ptr) (a :
   · rw [exec_append rc _ (slot_exec rc s arg p _ _ hs hn h o wf)]; exact test_exec ..
   · obtain ⟨small,power⟩ := hit.mp accept
     unfold t; rw [ready_args _ _ _ (o.count_lt wf)]
-    exact ⟨o.cons wf (by omega) .nil,Walsh.callerK_correct (e := id) (c := 0) (fun _ => rfl) (fun _ => rfl) a power small⟩
+    exact ⟨o.cons wf (by omega) .nil,WalshO.orderK_correct a power small⟩
 
 /-- Contract for a successful fresh Lean allocation between guard and call.
 Only payload preservation is needed; unrelated heap bytes may change. -/
@@ -180,11 +181,10 @@ theorem walsh_call (A : Allocator) (M : LLVMModule) (host : Hosts M plain)
   have spec := (accepts_iff _).mp accepted
   rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (o.count_lt wf)] at spec
   obtain ⟨small,power⟩ := spec
-  obtain ⟨ok,den,used⟩ := Walsh.callerK_correct (elt := .var 0) (bias := .lit 0) (e := id) (c := 0)
-    (fun _ => rfl) (fun _ => rfl) a power small
+  obtain ⟨ok,den,used⟩ := WalshO.orderK_correct a power small
   obtain ⟨wf',args,lent⟩ := fresh_args wf (o.borrow wf (by omega)) fresh
   rw [ready_args _ _ _ (o.count_lt wf)]
-  have result := lower_into_correct A plain M (by decide) host t wf' args ok (used ▸ room) rfl lent
+  have result := lower_into_correct A plain M (by decide) host t wf' args ok (A.room_mono room used) rfl lent
   change plain.denote _ = _ at den
   rw [den] at result
   exact result
