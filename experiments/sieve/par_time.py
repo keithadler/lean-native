@@ -25,5 +25,5 @@ for n,it in cells:
     m={k:st.median(x) for k,x in r.items()}; aa=m[ref+"'"]/m[ref]-1
     print(f"n={n} calls={it-1} rounds=21 cpus={cpu} digests_equal={len(dig)==1} A/A={100*aa:+.1f}%")
     for k,x in r.items():
-        q=st.quantiles(x,n=4); print(f"   {k:8} median {m[k]:9.2f} us  ratio {m[k]/m[ref]:.3f}  quartiles {q[0]:.2f}..{q[2]:.2f}",flush=True)
-    for k,x in r.items(): print("   raw",k," ".join(f"{y:.2f}" for y in x),flush=True)
+        q=st.quantiles(x,n=4); print(f"   {k:8} median {m[k]:9.4f} us  ratio {m[k]/m[ref]:.3f}  quartiles {q[0]:.4f}..{q[2]:.4f}",flush=True)
+    for k,x in r.items(): print("   raw",k," ".join(f"{y:.4f}" for y in x),flush=True)

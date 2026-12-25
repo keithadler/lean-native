@@ -204,16 +204,16 @@ theorem sieveP_ok {inp : Nat → ByteArray} {s : St} {M a : Nat} (ok : s.ok = tr
       (t.vars.get (.int .i32, 25) = 0#32 → ∀ j, j < 64 → ¬ 2 * (a + j) + 1 ∣ M) := by
   obtain ⟨ok1, -, l24, -, l26⟩ := limitP_exec inp s h1 h13 ha
   have l23 := (exec_vars inp limitP (v := (.int .i32, 23)) (by decide) s).trans h23
-  have hc : truth ((Exp.cmp .ult (lshr (v64 20) sieveShift) first).eval s.vars) =
-      decide (M / 2 ^ sieveShift < 2 * a + 1) :=
-    EvN.ult ((EvN.var h1).lshr (by decide)) (first_eval (.var h13) ha)
+  have hc : truth ((Exp.cmp .ult (lshr (v64 20) sieveShift) (v64 13 + v64 13)).eval s.vars) =
+      decide (M / 2 ^ sieveShift < a + a) :=
+    EvN.ult ((EvN.var h1).lshr (by decide)) ((EvN.var h13).add (.var h13) (by omega))
   dsimp only
   unfold sieveP
   rw [exec_ite hc]
-  by_cases h : M / 2 ^ sieveShift < 2 * a + 1
+  by_cases h : M / 2 ^ sieveShift < a + a
   · rw [ite_eq_left h]
     show (sieveLoop.exec inp (limitP.exec inp s)).ok = true ∧ _
-    rw [Nat.mod_eq_of_lt (below (by decide) h)] at l24
+    rw [Nat.mod_eq_of_lt (below (by decide) (show M / 2 ^ sieveShift < 2 * a + 1 by omega))] at l24
     obtain ⟨r1, r2⟩ := sieveLoop_ok (inp := inp) (s := limitP.exec inp s) (M := M) (a := a)
       (ok1.trans ok) l23 l26 l24
     exact ⟨r1, fun h0 j hj hd => r2 h0 j hj (passes_block (by omega) (by omega) (by omega) hd)⟩
@@ -424,8 +424,8 @@ theorem rootK_ok (n : BitVec 64) : rootK.inBounds [.word .i64 n] = true ∧
       (n / (n &&& (0#64 - n))).toNat < (w.toNat + 1) * (w.toNat + 1) := by
   let s := rootK.start [.word .i64 n]
   let inp := inputBuf [.word .i64 n]
-  obtain ⟨ok1, f1, f2, f3, f4, f5⟩ := head_ok inp s (n := n) rfl rfl
-  obtain ⟨ok2, r, r1, r2, r3, r4⟩ := root_ok (inp := inp) (s := head.exec inp s) (ok1.trans rfl) rfl f3 f4
+  obtain ⟨ok1, f1, f2, f3, f4, f5⟩ := headS_ok inp s (n := n) rfl rfl
+  obtain ⟨ok2, r, r1, r2, r3, r4⟩ := rootS_ok (inp := inp) (s := headS.exec inp s) (ok1.trans rfl) rfl f3 f4
   subst r1
   rw [f1] at r3 r4
   exact ⟨ok2, _, rfl, r2, r3, r4⟩

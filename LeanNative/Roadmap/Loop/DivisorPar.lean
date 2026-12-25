@@ -25,7 +25,7 @@ open LeanNative.Backend.TargetIR LeanNative.Loop.Demo
 def rootK : K where
   name := "k1_divisor_root"
   params := [.word .i64]
-  body := .seq head L1
+  body := .seq headS rootS
   out := .word .i64 (v64 3)
 
 def inverseP : List Stmt :=
@@ -52,7 +52,7 @@ def limitP : Stmt :=
     set32 24 (trunc (v64 15)), set32 25 (c32 0), set32 26 (trunc first)]
 
 def sieveP : Stmt :=
-  .ite (.cmp .ult (lshr (v64 20) sieveShift) first) (block [limitP, sieveLoop]) (set32 25 (c32 1))
+  .ite (.cmp .ult (lshr (v64 20) sieveShift) (v64 13 + v64 13)) (block [limitP, sieveLoop]) (set32 25 (c32 1))
 
 def stripes : Nat := 16
 

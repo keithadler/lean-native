@@ -13,7 +13,7 @@ because the left side is `m / d ≤ m / d₀`. So a block without such a candida
 blocks take the exact 64-bit steps of `divisorK`.
 
 Other candidates pass with a probability of about `l / 2 ^ 32`. If `l` is large most blocks have one, and the sieve
-would only add to the exact steps. So a block is sieved only if `m / 2 ^ sieveShift < d₀`, which gives
+would only add to the exact steps. So a block is sieved only if `m / 2 ^ sieveShift < d₀ - 1`, which gives
 `l < 2 ^ sieveShift`. For `m ≥ 2 ^ 52` this is no block at all, and a little below it are too few to pay for the blocks.
 So from `2 ^ blockLimit` on the loop runs without blocks, as in `divisorK`. The proof needs `sieveShift ≤ 32` and
 `blockLimit < 64`; the values are a matter of speed (`experiments/sieve`).
@@ -58,9 +58,9 @@ def limit : Stmt :=
 
 def sieveLoop : Stmt := .for_ 14 (c64 0) (c64 64) (c64 1) sieveStep
 
-/-- Without the sieve the block needs the exact steps. -/
+/-- Without the sieve the block needs the exact steps. The first block, with `d = 1`, always does: its bound is 0. -/
 def sieve : Stmt :=
-  .ite (.cmp .ult (lshr (v64 1) sieveShift) first) (block [limit, sieveLoop]) (set32 25 (c32 1))
+  .ite (.cmp .ult (lshr (v64 1) sieveShift) (v64 13 + v64 13)) (block [limit, sieveLoop]) (set32 25 (c32 1))
 
 /-- The end of the block. -/
 def blockEnd : Exp .i64 := .sel (.cmp .ult (v64 13 + c64 64) (v64 12)) (v64 13 + c64 64) (v64 12)
@@ -75,16 +75,24 @@ def blocks : Stmt := .for_ 13 (c64 0) (v64 12) (c64 64) blockStep
 def candidates : Stmt :=
   .ite (.cmp .ult (v64 1) (c64 (2 ^ blockLimit))) blocks (.for_ 11 (c64 0) (v64 12) (c64 1) pairStep)
 
+/-- `a`, `b` or `c` for a root below `2 ^ 8`, `2 ^ 16` or `2 ^ 32`. -/
+def bySize (a b c : Nat) : Exp .i64 :=
+  .sel (.cmp .ult (v64 1) (c64 (2 ^ 16))) (c64 a) (.sel (.cmp .ult (v64 1) (c64 (2 ^ 32))) (c64 b) (c64 c))
+
+/-- The start of the root search, without the high bits that are 0 for a small `m`. -/
+def headS : Stmt :=
+  block [set 2 (.bin .and_ (v64 0) (c64 0 - v64 0)), set 1 (.bin .udiv (v64 0) (v64 2)),
+    set 3 (c64 0), set 4 (bySize (2 ^ 7) (2 ^ 15) (2 ^ 31))]
+
+def rootS : Stmt := .for_ 9 (bySize 24 16 0) (c64 32) (c64 1) rootStep
+
+/-- Between the root and the candidates. -/
+def middle : Stmt := block [set 12 (lshr (v64 3 + c64 1) 1), set32 23 (trunc (v64 1))]
+
 def sieveK : K where
   name := "k1_divisor_sum"
   params := [.word .i64]
-  body := block [
-    set 2 (.bin .and_ (v64 0) (c64 0 - v64 0)),
-    set 1 (.bin .udiv (v64 0) (v64 2)),
-    set 3 (c64 0), set 4 (c64 (2 ^ 31)),
-    .for_ 9 (c64 0) (c64 32) (c64 1) rootStep,
-    set 12 (lshr (v64 3 + c64 1) 1), set32 23 (trunc (v64 1)),
-    candidates]
+  body := .seq headS (.seq rootS (.seq middle candidates))
   out := .word .i64 (v64 5 * (v64 2 + v64 2 - c64 1))
 
 end LeanNative.Loop.Divisor
