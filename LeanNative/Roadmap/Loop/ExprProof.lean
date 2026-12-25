@@ -40,8 +40,6 @@ theorem Op.mono {n m : Nat} {o : Operand} (h : Op n o) (hle : n ≤ m) : Op m o 
 def Frame (n : Nat) (st st' : ExecState) : Prop :=
   ∀ i, i < n → lookupReg st' (rn i) = lookupReg st (rn i)
 
-theorem Frame.refl (n : Nat) (st : ExecState) : Frame n st st := fun _ _ => rfl
-
 theorem Frame.trans {n m : Nat} {a b c : ExecState} (h : Frame n a b) (h' : Frame m b c)
     (hle : n ≤ m) : Frame n a c :=
   fun i hi => (h' i (by omega)).trans (h i hi)
@@ -333,7 +331,7 @@ theorem lowerConv_ok (signed : Bool) (w w' : IntWidth) {a : Operand} {n : Nat} {
   unfold lowerConv
   split
   · rename_i h; subst h
-    exact ⟨⟨st, fun _ => rfl, by simp [ha], .refl _ _, rfl⟩, Nat.le_refl _, oa⟩
+    exact ⟨⟨st, fun _ => rfl, by simp [ha], fun _ _ => rfl, rfl⟩, Nat.le_refl _, oa⟩
   · split
     · rename_i h
       refine ⟨⟨bindReg st (rn n) (.bits w' (x.setWidth w'.bits)), fun rc => ?_, ?_,
@@ -388,7 +386,7 @@ theorem lowerPop_ok {a : Operand} {n : Nat} {st : ExecState} {x : BitVec 64} (oa
   let s8 := bn' s7 8 x8; let s9 := bn' s8 9 x9; let s10 := bn' s9 10 x10; let s11 := bn' s10 11 x11
   have fr : ∀ {s t : ExecState} (i : Nat) (v : BitVec 64), Frame n s t → Frame n s (bn' t i v) :=
     fun i v h => h.trans (.bind _ _ (Nat.le_add_right n i)) (Nat.le_refl _)
-  have f0 : Frame n st s0 := fr 0 _ (.refl _ _)
+  have f0 : Frame n st s0 := fr 0 _ (fun _ _ => rfl)
   have f1 : Frame n st s1 := fr 1 _ f0
   have same : ∀ (s : ExecState) (i : Nat) (v : BitVec 64),
       evalOperand (bn' s i v) (reg (n + i)) = .bits .i64 v := fun s i v => eval_reg_bind _ _ _
@@ -468,8 +466,8 @@ theorem lowerE_ok {w : IntWidth} (e : Exp w) {vm : VMap} {env : Env} {n : Nat} {
     (hb : VBound n vm) (hv : VRel vm env st) :
     ERuns n st (lowerExp vm e n) (.bits w (e.eval env)) := by
   induction e generalizing n st with
-  | lit v => exact ⟨⟨st, fun _ => rfl, rfl, .refl _ _, rfl⟩, Nat.le_refl _, .const _ _⟩
-  | var i => exact ⟨⟨st, fun _ => rfl, hv _, .refl _ _, rfl⟩, Nat.le_refl _, (hb _).op⟩
+  | lit v => exact ⟨⟨st, fun _ => rfl, rfl, fun _ _ => rfl, rfl⟩, Nat.le_refl _, .const _ _⟩
+  | var i => exact ⟨⟨st, fun _ => rfl, hv _, fun _ _ => rfl, rfl⟩, Nat.le_refl _, (hb _).op⟩
   | bin op a b iha ihb =>
     have ha := iha hb hv
     refine ha.append (d := ⟨_, _, _⟩) (fun s1 f1 e1 => ?_) rfl rfl rfl

@@ -188,7 +188,7 @@ theorem commit_mem (st : ExecState) (bs : List (RegName × LLVMVal)) :
 theorem commit_frame (g : Var → LLVMVal) (vs : List Var) (n : Nat) (st : ExecState) :
     Frame n st (commitPhis st (binds g n vs)) := by
   induction vs generalizing n st with
-  | nil => exact .refl _ _
+  | nil => exact fun _ _ => rfl
   | cons v vs ih =>
     exact (Frame.bind st (g v) (Nat.le_refl n)).trans (ih (n + 1) _) (Nat.le_succ n)
 

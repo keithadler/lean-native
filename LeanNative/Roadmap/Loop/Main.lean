@@ -85,7 +85,7 @@ theorem bind_ok {m : ByteMem} {ps : List PTy} {xs : List Arg} {vs : List LLVMVal
   induction h with
   | nil =>
     intro j vm env st hb hv
-    exact ⟨st, rfl, rfl, .refl _ _, hb, hv, rfl, fun i b h => by simp at h⟩
+    exact ⟨st, rfl, rfl, fun _ _ => rfl, hb, hv, rfl, fun i b h => by simp at h⟩
   | @word w v ps xs vs _ ih =>
     intro j vm env st hb hv
     have f : Frame (2 * j) st (bindReg st (rn (2 * j)) (.bits w v)) := .bind _ _ (Nat.le_refl _)

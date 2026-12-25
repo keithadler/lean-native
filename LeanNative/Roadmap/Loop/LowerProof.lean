@@ -10,7 +10,7 @@ open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 
 theorem correct_skip : Correct .skip := by
   intro G pm vm n l cur st s fn T r _ _ hs _ _ _ _
-  exact ⟨st, hs, .refl _ _, fun _ h => h⟩
+  exact ⟨st, hs, fun _ _ => rfl, fun _ h => h⟩
 
 theorem correct_seq {a b : Stmt} (iha : Correct a) (ihb : Correct b) : Correct (.seq a b) := by
   intro G pm vm n l cur st s fn T r hG hq hs hl hok hus here
@@ -196,7 +196,7 @@ theorem correct_ite (c : Exp .i1) {a b : Stmt} (iha : Correct a) (ihb : Correct 
     have hex : (Stmt.ite c a b).exec G.inp s = b.exec G.inp s := by
       simp only [Stmt.exec, ht, Bool.false_eq_true, ite_false]
     rw [hex] at hok hus ⊢
-    obtain ⟨st3, hs3, f3, run3⟩ := ihb hG (hq.imp_right fun h => (Bool.and_eq_true_iff.mp h).2) (hs2.regs (st' := st2) (.refl _ _) rfl sa.hn)
+    obtain ⟨st3, hs3, f3, run3⟩ := ihb hG (hq.imp_right fun h => (Bool.and_eq_true_iff.mp h).2) (hs2.regs (st' := st2) (fun _ _ => rfl) rfl sa.hn)
       (by omega : l + 1 < ca.l) hok hus here1.tail.right.tail
     have hj := jump_mk st3 (cur := cb.cur) (l := ca.cur) (l' := cb.cur) vs cb.n sa.vb sb.vb (.inr ⟨rfl, hne⟩)
     simp only [Ne.symm hne, ite_false] at hj
@@ -308,7 +308,7 @@ theorem correct_for (x : Nat) (lo hi step : Exp .i64) {body : Stmt} (ih : Correc
     (hs5.sameVar (.i64, x)) hiv f5 hok hus
   have fn3 : Frame n st st3 := (f1.trans f2 le1).trans f3 (Nat.le_trans le1 le2)
   have lei : n ≤ iv := Nat.le_trans le1 (Nat.le_trans le2 le3)
-  refine ⟨st6, hs6.regs (.refl _ _) rfl ?_, fn3.trans f6 lei, fun res hr => ?_⟩
+  refine ⟨st6, hs6.regs (fun _ _ => rfl) rfl ?_, fn3.trans f6 lei, fun res hr => ?_⟩
   · have h1 : t + 1 ≤ cb.n := sb.hn
     show t ≤ cb.n + 1
     omega

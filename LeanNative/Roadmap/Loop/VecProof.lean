@@ -141,7 +141,7 @@ theorem lowerSel_ok (op : CmpOp) (w' w : IntWidth) (hn : nl < 2 ^ 32) {a b t e :
     intro i r n st l hi _ _ _ _ _ or hr hl hp
     have hlz : l = z.toList := by
       rwa [List.take_of_length_le (by omega), List.take_of_length_le (by simp; omega)] at hp
-    exact ⟨⟨st, fun _ => rfl, hlz ▸ hr, .refl _ _, rfl⟩, Nat.le_refl _, or.op⟩
+    exact ⟨⟨st, fun _ => rfl, hlz ▸ hr, fun _ _ => rfl, rfl⟩, Nat.le_refl _, or.op⟩
   | succ k ih =>
     intro i r n st l hi hle ha hb ht he or hr hl hp
     have hin : i < nl := by omega
@@ -412,7 +412,7 @@ theorem lowerV_ok {w : IntWidth} (e : VExp nl w) (hc : e.check = true) {vm : VMa
       .reg _ (Nat.lt_succ_self _)⟩
     simp only [execInstrsBy, c] at h0 h1 ⊢
     simp only [h0, h1]
-  | var i => exact ⟨⟨st, fun _ => rfl, hv _, .refl _ _, rfl⟩, Nat.le_refl _, (hb _).op⟩
+  | var i => exact ⟨⟨st, fun _ => rfl, hv _, fun _ _ => rfl, rfl⟩, Nat.le_refl _, (hb _).op⟩
   | clmul high a b iha ihb =>
     obtain ⟨c1,c2⟩ := Bool.and_eq_true_iff.mp hc
     have ha := iha c1 hb hv
