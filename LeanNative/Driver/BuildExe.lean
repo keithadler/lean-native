@@ -546,6 +546,7 @@ private partial def mapCallees {m : Type → Type} [Monad m] (f : Lean.Name → 
   | .return x => return .return x
   | .unreach ty => return .unreach ty
 
+deriving instance BEq for Lean.Compiler.LCNF.SimpleGroundArg, Lean.Compiler.LCNF.SimpleGroundExpr
 /-- What `EmitC` reads from the environment besides the code when it prints a definition or a call. -/
 private structure Printed where
   extern? : Option Lean.ExternAttrData
@@ -555,22 +556,21 @@ private structure Printed where
   signature? : Option (Lean.Expr × Array (Lean.Expr × Bool))
   inits : List (Option Lean.Name)
   marks : List Bool
+  /-- The value of a simple ground constant, which `EmitC` prints in place of its code. -/
+  ground? : Option Lean.Compiler.LCNF.SimpleGroundExpr
   deriving BEq
 
 private def printedOf (root name : Lean.Name) (isLocal : Bool) : Lean.CoreM Printed := do
   let env ← Lean.getEnv
-  -- The value of a simple ground constant is not compared.
-  if Lean.Compiler.LCNF.isSimpleGroundDecl env name then throwError "{name} is a ground value"
-  let sig? ← Lean.Compiler.LCNF.getImpureSignature? name
   return {
     extern? := Lean.getExternAttrData? env name
     -- The candidate may be exported: that names its symbol and leaves its code alone.
     exported? := if name == root then none else Lean.getExportNameFor? env name
     symbol? := if isLocal then none else some (Lean.getSymbolStem env name)
-    signature? := sig?.map fun s => (s.type, s.params.map fun p => (p.type, p.borrow))
+    signature? := (← Lean.Compiler.LCNF.getImpureSignature? name).map fun s => (s.type, s.params.map fun p => (p.type, p.borrow))
     inits := [Lean.getInitFnNameFor? env name, Lean.getBuiltinInitFnNameFor? env name]
     marks := [Lean.hasInitAttr env name, Lean.isIOUnitInitFn env name, Lean.isIOUnitBuiltinInitFn env name,
-      Lean.isClosedTermName env name, Lean.isMarkedMeta env name] }
+      Lean.isClosedTermName env name, Lean.isMarkedMeta env name], ground? := Lean.Compiler.LCNF.getSimpleGroundExpr env name }
 
 /-- What `EmitC` prints `root` and every declaration compiled with it that `root` reaches from: their
     code, and the attributes of each of them and of each toolchain function they call.
