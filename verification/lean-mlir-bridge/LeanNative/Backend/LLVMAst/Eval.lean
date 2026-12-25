@@ -1,4 +1,4 @@
-import LeanNative.Backend.LLVMAst.Syntax
+import LeanNative.Backend.LLVMAst.Carryless
 
 namespace LeanNative.Backend.LLVMAst
 
@@ -849,7 +849,17 @@ def stepInstrBy
     | _ => .inl (.ub "select condition is not i1")
   | .call dst? retTy callee args cc _ _ =>
     let argVals := args.map fun pair => evalTypedOperand st pair.fst pair.snd
-    runCall st dst? cc retTy callee argVals
+    if callee == pclName && retTy == pclTy && cc == .ccc then
+      match evalPcl argVals, dst? with
+      | some v, some dst => .inr (bindReg st dst v)
+      | some _, none => .inr st
+      | none, _ => .inl (.ub "unsupported pclmulqdq.512 operands")
+    else if callee == cmpName && retTy == cmpTy && cc == .ccc then
+      match evalCmp argVals, dst? with
+      | some v, some dst => .inr (bindReg st dst v)
+      | some _, none => .inr st
+      | none, _ => .inl (.ub "unsupported vector.compress operands")
+    else runCall st dst? cc retTy callee argVals
   | .atomicrmw dst op ptrOp ty valOp _ord align _ =>
     match ty with
     | .int w =>
@@ -935,6 +945,16 @@ def stepInstrBy
     match vbinValue n op w st aOp bOp with
     | some v => .inr (bindReg st dst v)
     | none => .inl (.ub "vbin non-vector operand")
+  | .prefetch ptrOp _write _locality =>
+    -- LLVM: "does not modify the behavior of the program". The reference does not say what a poison, null or
+    -- unallocated address does, so the address must be that of a readable byte.
+    match evalOperand st ptrOp with
+    | .poison => .inl (.ub "prefetch of poison pointer")
+    | .ptr addr =>
+      match accessCheck st.mem addr 1 1 false with
+      | some _ => .inl (.ub "prefetch out of bounds")
+      | none => .inr st
+    | _ => .inl (.ub "prefetch of non-pointer")
 where
   getAt : LLVMVal → List Nat → Option LLVMVal
     | v, [] => some v
