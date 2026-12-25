@@ -78,7 +78,7 @@ noncomputable def runtime : Runtime (orc M gl g e refuse mix) where
   own_keep _ _ _ _ := trivial
   alloc := by
     intro m r sz hm hr hz
-    have hsz : sz.toNat = 16 ∨ sz.toNat = 24 := by rcases hz with rfl | rfl <;> simp
+    have hsz : sz.toNat = 16 ∨ sz.toNat = 24 ∨ sz.toNat = 32 := by rcases hz with rfl | rfl | rfl <;> simp
     let k : AllocBlock := { base := newBase m, size := 8 + sz.toNat, align := 8, writable := true }
     have hb : top m.allocs ≤ newBase m ∧ 0 < newBase m ∧ newBase m ≤ top m.allocs + 8 := by unfold newBase; omega
     have hs : k.size = 8 + sz.toNat := rfl
@@ -116,12 +116,13 @@ end
 open LeanNative.IR.LNIR0 LeanNative.Replace in
 /-- `threads_ok` with its assumptions discharged by the oracle above: whichever threads are refused
 and however the others interleave, from every memory with `96 * W` bytes left above its last block. -/
-theorem threads_ok_orc {m : Module} {ll : LLVMModule} {f : String} {e : Exp} {W minN : Nat}
-    (h : threadsOk m ll f e W minN = true) (hn : Names ll f) (refuse : BitVec 64 → ByteMem → Bool)
+theorem threads_ok_orc {m : Module} {ll : LLVMModule} {f : String} {p : Plan} {W minN : Nat}
+    (h : threadsOk m ll f p W minN = true) (hn : Names ll f) (refuse : BitVec 64 → ByteMem → Bool)
     (mix : BitVec 64 → ByteMem → Nat → MemByte → MemByte) {gl : List (GlobalSym × BitVec 64)} {a : BitVec 64} (ha : gl.lookup (startName f) = some a)
-    (n : BitVec 64) {μ : ByteMem} (hm : Heap μ) (hr : top μ.allocs + 48 * (2 * W) ≤ 2 ^ 64) :
+    {μ : ByteMem} {v : LLVMVal} {n : BitVec 64} {ex : List LVal} {xs : List (BitVec 64)} {q l : Nat} (G : Given μ p v n ex xs q l)
+    (hm : Heap μ) (hr : top μ.allocs + 48 * (2 * W) ≤ 2 ^ 64) :
     ∃ μ', μ'.allocs = μ.allocs ∧ Keeps (fun _ => True) μ μ' ∧
-      Gives ll (orc ll gl (startName f) a refuse mix) gl w64 f [.bits .i64 n] μ (.bits .i64 (value e n)) μ' :=
-  threads_ok h hn (runtime ll gl (startName f) a refuse mix) ha (threads ll gl (startName f) a refuse mix) n hm hr
+      Gives ll (orc ll gl (startName f) a refuse mix) gl (retT p) f [v] μ (outV p (UInt64.ofBitVec (seqVal p n ex))) μ' :=
+  threads_ok h hn (runtime ll gl (startName f) a refuse mix) ha (threads ll gl (startName f) a refuse mix) G hm hr
 
 end ThreadRules.LL

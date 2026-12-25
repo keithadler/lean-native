@@ -61,6 +61,13 @@ def helperAttr (entry : String) := "import Lean\nopen Lean\n" ++ fn ++
 def helperExtern (data : String) :=
   helperAttr s!"externAttr.ext.addEntry env (`List.foldl._at_.sumSquares.spec_0, \{ entries := [{data}] })"
 
+/-- A fold over bytes with a joining law, whose step also prints. -/
+def foldTrace := "
+@[noinline] def total (d : ByteArray) : UInt32 :=
+  d.foldl (fun s x => s + (dbgTrace \"step\" fun _ => x.toUInt32)) 17
+def main : IO Unit := IO.println (total \"abc\".toUTF8)
+"
+
 def refused (reason : String) := s!"\"dataflow_parallel_refused\":\"{reason}\""
 
 /-- `(name, source, rewritten, stdout and stderr of the executable run with 5,
@@ -78,7 +85,12 @@ def programs : List (String × String × Nat × String × String) :=
   , ("HelperExport", helperAttr "exportAttr.ext.addEntry env (`List.foldl._at_.sumSquares.spec_0, `renamed)" ++
       main', 0, "30\n", refused "recognition")
   , ("RootExport", fn ++ "attribute [export my_sum] sumSquares\n" ++ main', 1, "30\n", "\"dataflow_parallel\":[{")
-  , ("Startup", "import Lean\ninitialize started : IO.Ref Nat ← IO.mkRef 0\n" ++ fn ++ main', 1, "30\n", refused "startup") ]
+  , ("Startup", "import Lean\ninitialize started : IO.Ref Nat ← IO.mkRef 0\n" ++ fn ++ main', 1, "30\n", refused "startup")
+  -- Stock's code is that of the definition, but the check without workers does not know `unused`.
+  , ("StartupUses", "import Lean\ninitialize started : IO.Ref Nat ← IO.mkRef 0\ndef unused : UInt64 := 17\n" ++
+      fn.replace "(List.range" "let _y := unused\n  (List.range" ++ main', 0, "30\n", refused "startup")
+  -- Definitional equality does not see the trace, so the fold is refused by what its code calls.
+  , ("FoldTrace", foldTrace, 0, "step\nstep\nstep\n311\n", refused "recognition") ]
 
 /-- Programs over an imported module of the user's: `(name, imported module, rest, rewritten)`.
     `build-exe` cannot link such a module, so only the rewrite counter is read. -/

@@ -28,7 +28,7 @@ run_cmd withHarness fun h => do
       h.printsAs s!"{name} with workers" name expected
       -- Above the threshold of 65536 the threads run.
       if name == "Plain" then h.printsAs "Plain on threads" name "333328333350000\n" "100000"
-      if name == "Startup" then
+      if name.startsWith "Startup" then
         -- After a refusal the LLVM text and the receipt are those of a build without the flag; the receipt
         -- only gains fields at its end.
         let plain ← h.build [h.path s!"{name}.lean"] s!"{name}Plain"

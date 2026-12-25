@@ -61,9 +61,16 @@ where
 /-- Contract rule 13. -/
 def minItems (W : Nat) : Nat := if W ≤ 4 then 65536 else 1048576
 
+/-- The smallest number of bytes that a fold gives to threads: the least power of two at which every threaded round of
+    Adler-32 was faster than every sequential one (`verification/par-bytes/bench.py --small`). -/
+def minBytes (W : Nat) : Nat := if W ≤ 4 then 65536 else if W ≤ 8 then 131072 else 262144
+
+def minOf (p : ThreadRules.Plan) (W : Nat) : Nat :=
+  match p with | .sum _ => minItems W | .fold _ => minBytes W
+
 /-- What a parallel build adds to its cache keys: declaration entries and the stage-4 receipt. -/
 def cacheTag (W : Nat) : String :=
-  s!"\npar={ThreadRules.interfaceVersion}\nworkers={W}\nmin_n={minItems W}"
+  s!"\npar={ThreadRules.interfaceVersion}\nworkers={W}\nmin_n={minItems W}\nmin_bytes={minBytes W}"
 
 /-- `--zero` keeps coreutils from marking a path that contains a backslash or a newline. -/
 def sha256Of (path : String) : IO String := do
@@ -83,11 +90,12 @@ def withFields (json outBin : String) (spec : Option (String × Nat × Nat)) (re
     (match refused with | some r => s!",\"dataflow_parallel_refused\":\"{escJson r}\"" | none => "")
   return (json.dropEnd 1).toString ++ fields ++ "}"
 
-/-- The function, its loop term and the declaration that rule 2 writes in place of the ingested one. -/
-abbrev Marked := String × LeanNative.Replace.Exp × LNIR0.Decl
+/-- The function, its plan and the declaration that rule 2 writes in place of the ingested one. -/
+abbrev Marked := String × ThreadRules.Plan × LNIR0.Decl
 
-/-- How rule 2 picks a function among the candidates whose compiled code follows their definition. -/
-abbrev Pick := List (String × Lean.Expr) → Lean.Environment → LNIR0.Module → Option Marked
+/-- How a function is picked: the module, and a condition on candidates, the test that their compiled code follows
+    their definition. An error is the reason for the receipt. -/
+abbrev Pick := LNIR0.Module → Lean.CoreM (Except String Marked × List (String × Lean.Expr))
 
 /-- Line and column of a declaration. -/
 def sourcePos (env : Lean.Environment) (n : Lean.Name) : Nat × Nat :=
@@ -95,17 +103,37 @@ def sourcePos (env : Lean.Environment) (n : Lean.Name) : Nat × Nat :=
   | some r => (r.range.pos.line, r.range.pos.column)
   | none => (1000000000, 0)
 
-/-- The first recognised function in source order; the compiler's declaration list is not in that order. -/
-def pickRecognised : Pick := fun cands env m =>
+/-- The plan of one definition and the declaration in place of its ingested one. -/
+def planOf (d : LNIR0.Decl) (src : Lean.Expr) : Lean.CoreM (Except String (ThreadRules.Plan × LNIR0.Decl)) := do
+  if let some (e, d') := ThreadRules.markPar d src then return .ok (.sum e, d')
+  match ← try (ThreadRules.foldTerm? src).run' catch _ => pure (.error .shape) with
+  | .ok F => return match ThreadRules.markFold d F with | some r => .ok r | none => .error "recognition"
+  | .error .join => return .error "join"
+  | .error .shape => return .error "recognition"
+
+/-- The first recognised function in source order; the compiler's declaration list is not in that order.
+    Also gives the candidates for which stock's code follows the definition. `join`: there is a fold over a byte
+    array, but no joining law was derived for any. -/
+def pickRecognised : Pick := fun m => do
+  let env ← Lean.getEnv
   let impure := (Lean.Compiler.LCNF.impureExt.getState env).toList.map (·.2.name)
   let ordered := (impure.map fun n => (sourcePos env n, n)).toArray.qsort fun a b => Prod.lexLt a.1 b.1
-  ordered.toList.findSome? fun (_, n) => do
-    let some (.defnInfo ci) := env.find? n | none
+  let mut found : List Marked := []
+  let mut why := "recognition"
+  for (_, n) in ordered do
+    let some (.defnInfo ci) := env.find? n | continue
     let f := LCNFIngest.mangleDeclName "" n
-    let d ← m.decls.find? (·.name == f)
-    guard (cands.any (·.1 == f))
-    let (e, marked) ← ThreadRules.markPar d ci.value
-    some (f, e, marked)
+    let some d := m.decls.find? (·.name == f) | continue
+    match ← planOf d ci.value with
+    | .ok (p, marked) =>
+      if p matches .fold _ then
+        unless (← try reachedCalls n catch _ => pure #[.anonymous]).all ThreadRules.quiet do continue
+      found := (f, p, marked) :: found
+    | .error e => if e == "join" then why := e
+  let cands ← stockCandidates "" (fun f _ => found.any (·.1 == f)) (ThreadRules.addFresh env)
+  match found.reverse.find? fun c => cands.any (·.1 == c.1) with
+  | some c => return (.ok c, cands)
+  | none => return (.error why, cands)
 
 /-- The module has `[init]`, `[builtin_init]` or `initialize` actions. -/
 def hasStartup (env : Lean.Environment) : Bool :=
@@ -114,13 +142,13 @@ def hasStartup (env : Lean.Environment) : Bool :=
       (Lean.getInitFnNameFor? env n).isSome || (Lean.getBuiltinInitFnNameFor? env n).isSome
 
 /-- Why `installPar` answered `none`: `parOk` is asked about the module it checks, built here without it. -/
-def installRefusal (m : LNIR0.Module) (f : String) (e : LeanNative.Replace.Exp) (W minN : Nat) : String :=
+def installRefusal (m : LNIR0.Module) (f : String) (p : ThreadRules.Plan) (W minN : Nat) : String :=
   match LeanNative.Replace.splitAtName f m.decls with
   | none => "install"
   | some (pre, _, post) =>
-    let c := { m with decls := pre ++ ThreadRules.parallelParts f e W minN ++ post
+    let c := { m with decls := pre ++ ThreadRules.parallelParts f p W minN ++ post
                       externSigs := ThreadRules.without f m.externSigs }
-    if ThreadRules.parOk c f e W minN then "install" else "parOk"
+    if ThreadRules.parOk c f p W minN then "install" else "parOk"
 
 /-- `(type, name)` of every symbol `nm` lists; `none` if `nm` cannot be run or refuses the file. -/
 def nmSymbols (args : Array String) : IO (Option (List (String × String))) := do
@@ -169,11 +197,12 @@ def parLinkOk (exe : String) (inputs : Array Input) (f : String) : IO Bool := do
     dynamic.any fun (t, s) => t == "U" && s.startsWith (n ++ "@GLIBC_")
   return objectsOk inputs f && (f :: ThreadRules.madeNames f).all definedOnce && libcNames.all fromGlibc
 
-/-- Clears the mark of rule 2 after the optimizer has run. -/
-def unmarked (name? : Option String) (m : LNIR0.Module) : LNIR0.Module :=
-  let clear (d : LNIR0.Decl) : LNIR0.Decl :=
-    bif name? == some d.name then { d with «recursive» := false } else d
-  { m with decls := m.decls.map clear }
+/-- Clears the mark of rule 2 after the optimizer has run, and puts back the declaration that rule 2 wrote:
+    `installPar` compares it exactly, and the optimizer may have written a division as a shift. -/
+def unmarked (picked : Option Marked) (m : LNIR0.Module) : LNIR0.Module :=
+  match picked with
+  | some (f, _, d') => { m with decls := m.decls.map fun d => bif d.name == f then { d' with «recursive» := false } else d }
+  | none => m
 
 abbrev Built := BackendReceipt × ArtifactCache.DeclCacheStats × String
 
@@ -185,45 +214,47 @@ abbrev Sequential := IO (LNIR0.Module × BackendReceipt × String)
     would load every import twice more, about 5 GB for `import Lean`: imported modules are never freed. -/
 abbrev Refused := String × Sequential
 
-/-- The candidates `stockCandidates pkgPfx` keeps, out of `kept`, those it keeps when `also` is given: a
-    candidate only `also` recognizes is not compared with stock there. -/
-def sequentialCandidates (every kept : List (String × Lean.Expr)) : List (String × Lean.Expr) :=
-  every.filter fun c =>
-    (LeanNative.Dataflow.extractNormalized c.2 0).isNone || kept.any (·.1 == c.1)
+/-- The candidates `stockCandidates pkgPfx` keeps, out of `kept`, those it keeps with `also` and `addFresh`: a
+    candidate only `also` recognizes is not compared with stock there, and one that uses other definitions of the
+    program is not kept, because there it is added to the fresh environment without them. -/
+def sequentialCandidates (env : Lean.Environment) (kept : List (String × Lean.Expr)) : IO (List (String × Lean.Expr)) := do
+  let toolchain ← env.header.moduleNames.mapM (IR.isToolchainModule ·)
+  let known (n : Lean.Name) := (env.getModuleIdxFor? n).any fun i => toolchain[i.toNat]?.getD false
+  return (dataflowCandidates env "").filter fun c =>
+    (LeanNative.Dataflow.extractNormalized c.2 0).isNone ||
+      (kept.any (·.1 == c.1) && ThreadRules.addedAlone env known c.2)
 
 def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (ltoMode optFlag outBin : String)
     (W : Nat) (mutate : LNIR0.Module → LNIR0.Module) (pick : Pick := pickRecognised) :
     IO (Except Refused Built) := do
-  let minN := minItems W
-  let (closed, recp, stockC, marked?, startup, sequential) ← withElaboratedFile srcPath `Main do
+  let (closed, recp, stockC, picked, startup, sequential) ← withElaboratedFile srcPath `Main do
     let cOut ← Lean.Compiler.LCNF.emitC `Main
     let (rawMod, fallbacks) ← ingestValidatedForMode srcPath mode true mutate
     let env ← Lean.getEnv
-    let loops := fun f e => (rawMod.decls.find? (·.name == f)).any fun d => (ThreadRules.markPar d e).isSome
-    let all ← stockCandidates "" loops
-    let marked? := pick all env rawMod
-    let name? := marked?.map (·.1)
-    let markedMod := { rawMod with decls := rawMod.decls.map fun d =>
-      match marked? with
-      | some (f, _, d') => if d.name == f then d' else d
-      | none => d }
+    let (picked, all) ← pick rawMod
+    let name? := picked.toOption.map (·.1)
+    let markedMod := match picked with
+      | .ok (f, p, d') => ThreadRules.withReadOps p
+          { rawMod with decls := rawMod.decls.map fun d => if d.name == f then d' else d }
+      | .error _ => rawMod
     -- the marked function is not offered to the sequential rewrite, which would replace the loop
     let cands := all.filter fun c => some c.1 != name?
-    let (closed, recp) ← classifyFromIngested srcPath markedMod fallbacks mode arch ltoMode true cands (unmarked name?)
+    let (closed, recp) ← classifyFromIngested srcPath markedMod fallbacks mode arch ltoMode true cands (unmarked picked.toOption)
     let sequential : Sequential := do
       let (closed, recp) ← classifyFromIngested srcPath rawMod fallbacks mode arch ltoMode true
-        (sequentialCandidates (dataflowCandidates env "") all)
+        (← sequentialCandidates env all)
       return (closed, recp, cOut)
-    return (closed, recp, cOut, marked?, hasStartup env, sequential)
+    return (closed, recp, cOut, picked, hasStartup env, sequential)
   let refuse (reason : String) : Except Refused Built := .error (reason, sequential)
-  let some (f, e, _) := marked? | return refuse "recognition"
+  let (f, e, _) ← match picked with | .ok c => pure c | .error why => return refuse why
+  let minN := minOf e W
   if startup then return refuse "startup"
   -- `stockC` is the text `buildExecutableFromClassified` strips below
   if !ThreadRules.madeNamesFree stockC f then return refuse "install"
   let some m := ThreadRules.installPar closed f e W minN | return refuse (installRefusal closed f e W minN)
   -- Cached and fresh assembly must be the same module; entries are written only after the link check.
   -- A caller of a thread operation has no entry: its LLVM text does not parse before the calls are redirected.
-  let withOps := ThreadRules.withThreadOps m f
+  let withOps := ThreadRules.withThreadOps m f e
   let pending ← IO.mkRef (#[] : Array (System.FilePath × String))
   let some (base, stats) ← ArtifactCache.assembleCachedModule? withOps arch ltoMode none (cacheTag W)
     (fun p t => pending.modify (·.push (p, t))) (·.body.callees.any ThreadRules.reserved) | return refuse "lowerPar"

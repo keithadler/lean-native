@@ -4,7 +4,8 @@ import LeanNative.Proofs.Passes.HeapRenameObs
 /-! # P1: the module with threads refines the module without
 
 From every run of the module before `installPar`, with ordinary external functions `E`, follows a run
-of the installed module with `E` and the two thread operations, up to a renaming of addresses. -/
+of the installed module with `E` and the thread operations, up to a renaming of addresses. This is for sums;
+for folds `par_call` and `seqDecl_call` give the same value of the parent and of the sequential form. -/
 namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Semantics
 open LeanNative.Replace (lower lower_ok K Exp word)
@@ -104,8 +105,8 @@ theorem reuse_next {h : Heap} {s t os ss v h'} (e : heapReuse h s t os ss = some
       exact Nat.le_trans (Nat.le_of_eq ((dec_next _).1 _ _ _ _ e1).symm) (alloc_next e)
   · cases e
 
-theorem omni_next {m : Module} {env jps h c Q} (hE : OmniEval (progOf m) env jps h c Q) :
-    OmniEval (progOf m) env jps h c (fun v h' => Q v h' ∧ h.nextAddr ≤ h'.nextAddr) := by
+theorem omni_next {A : Arrays} {m : Module} {env jps h c Q} (hE : OmniEval (progOf A m) env jps h c Q) :
+    OmniEval (progOf A m) env jps h c (fun v h' => Q v h' ∧ h.nextAddr ≤ h'.nextAddr) := by
   induction hE with
   | ret a b q => exact .ret a b ⟨q, Nat.le_refl _⟩
   | letLit _ ih => exact .letLit ih
@@ -119,10 +120,14 @@ theorem omni_next {m : Module} {env jps h c Q} (hE : OmniEval (progOf m) env jps
   | @callExtern env jps h dst ty fn args argVals k Q Qmid a b hx _ ihk =>
     refine .callExtern a b (Qmid := fun v h' => Qmid v h' ∧ h.nextAddr ≤ h'.nextAddr) ?_
       fun v h' q => (ihk v h' q.1).mono fun _ _ r => ⟨r.1, Nat.le_trans q.2 r.2⟩
-    rcases hx with ⟨e, c, p, a, sc, r, e1, e2, e3, hq⟩ | ⟨e, d, hd, e1, e2, c, a, t0, r0, sc, r, f1, f2, f3, f4, f5, f6, f7, f8⟩
+    rcases hx with ⟨e, c, p, a, sc, r, e1, e2, e3, hq⟩ | ⟨e, d, hd, e1, e2, c, a, t0, r0, sc, r, f1, f2, f3, f4, f5, f6, f7, f8⟩ |
+      ⟨e, a, d, e1, e2, e3, q⟩ | ⟨e, a, d, e1, e2, e3, q⟩ | ⟨e, a, i, x, e1, e2, q⟩
     · exact .inl ⟨e, c, p, a, sc, r, e1, e2, e3, fun t => ⟨hq t, Nat.le_refl _⟩⟩
-    · exact .inr ⟨e, d, hd, e1, e2, c, a, t0, r0, sc, r, f1, f2, f3, f4, f5, f6,
+    · exact .inr <| .inl ⟨e, d, hd, e1, e2, c, a, t0, r0, sc, r, f1, f2, f3, f4, f5, f6,
         fun e t h1 h2 => ⟨f7 e t h1 h2, Nat.le_refl _⟩, f8, Nat.le_succ _⟩
+    · exact .inr <| .inr <| .inl ⟨e, a, d, e1, e2, e3, q, Nat.le_refl _⟩
+    · exact .inr <| .inr <| .inr <| .inl ⟨e, a, d, e1, e2, e3, q, Nat.le_refl _⟩
+    · exact .inr <| .inr <| .inr <| .inr ⟨e, a, i, x, e1, e2, q, Nat.le_refl _⟩
   | cases a b _ ih => exact .cases a b ih
   | jp _ ih => exact .jp ih
   | jmp a b c _ ih => exact .jmp a b c ih
@@ -254,14 +259,14 @@ theorem step2 {n₀} {ds ds0 : List Decl} {E : Oracle} {f F} (hX : ExtRename n�
       exact .inr ⟨rfl, n, rfl, calm_of_rel H, fun h' c p l => ⟨ρ, aext_refl ρ, _, hR, q, rfl, rel_perm H c p l⟩⟩
 
 /-- The external functions of the installed program. -/
-def withThreads (E : Oracle) (ds : List Decl) : Oracle := fun fn args h Q => E fn args h Q ∨ ext ds fn args h Q
+def withThreads (E : Oracle) (ds : List Decl) : Oracle := fun fn args h Q => E fn args h Q ∨ ext Arrays.none ds fn args h Q
 
-theorem step3 {m' : Module} {ds : List Decl} {E : Oracle} {f d' k}
-    (hp : ParCallOK (progOf m') f k) (hf : m'.decls.find? (·.name == f) = some d')
+theorem step3 {m' : Module} {ds : List Decl} {E : Oracle} {f d'} {e : Exp}
+    (hp : ParCallOK Arrays.none (progOf Arrays.none m') f (.sum e)) (hf : m'.decls.find? (·.name == f) = some d')
     (hi : ∀ fn d, fn ≠ f → ds.find? (·.name == fn) = some d → m'.decls.find? (·.name == fn) = some d)
     (hx : ∀ fn args h Q, fn ≠ f → ds.find? (·.name == fn) = none → E fn args h Q → m'.decls.find? (·.name == fn) = none)
     {env jps h c Q}
-    (hE : OmniEval { decls := ds.filter (·.name != f), extCall := calmCall E f (fun n => k.value [n]) } env jps h c Q) :
+    (hE : OmniEval { decls := ds.filter (·.name != f), extCall := calmCall E f (fun n => (seqK (.sum e)).value [n]) } env jps h c Q) :
     OmniEval { decls := m'.decls, extCall := withThreads E m'.decls } env jps h c Q := by
   induction hE with
   | ret a b q => exact .ret a b q
@@ -278,9 +283,9 @@ theorem step3 {m' : Module} {ds : List Decl} {E : Oracle} {f d' k}
     rcases x with ⟨hn, x⟩ | ⟨rfl, n, rfl, hc, q⟩
     · exact .callExtern a (hx fn _ _ _ hn ((find_drop hn).symm.trans b) x) (.inl x) ihk
     · -- run `f` once with an empty continuation, and take the run of its body
-      have r := hp [(0, word n)] [] h 0 n 1 (.ret 1)
-        (fun v h' => v = word (k.value [n]) ∧ Calm h' ∧ h'.cells.Perm h.cells) hc (by simp [VarEnv.lookup?])
-        fun h' c p => .ret (by simp [VarEnv.lookup?, VarEnv.bind]) rfl ⟨rfl, c, p⟩
+      have r := hp [(0, word n)] [] h 0 (word n) n [] [] 1 (.ret 1)
+        (fun v h' => v = word ((seqK (.sum e)).value [n]) ∧ Calm h' ∧ h'.cells.Perm h.cells) hc (.sum e h n) (by simp [VarEnv.lookup?])
+        fun h' c p => .ret (look_same _ _ _) rfl ⟨rfl, c, p⟩
       cases r with
       | callExtern _ b' _ _ => cases hf.symm.trans b'
       | @callInternal _ _ _ _ _ _ _ vs d2 env2 _ _ Qm a' b' c' hb hk =>
@@ -307,23 +312,23 @@ theorem step3 {m' : Module} {ds : List Decl} {E : Oracle} {f d' k}
 def Ordinary (E : Oracle) (f : String) : Prop :=
   ∀ fn args h Q, E fn args h Q → ¬ Reserved fn ∧ fn ≠ seqName f ∧ fn ≠ workerName f
 
-theorem installPar_refines {m m' : Module} {f e W minN} (hi : installPar m f e W minN = some m')
+theorem installPar_refines {m m' : Module} {f} {e : Exp} {W minN} (hi : installPar m f (.sum e) W minN = some m')
     {E : Oracle} (hE : Ordinary E f) (hdet : ExternDet { decls := m.decls, extCall := E })
     (hser : ExternSerial { decls := m.decls, extCall := E })
     {n₀} (hren : ExtRename n₀ { decls := m.decls, extCall := E })
-    {d} (hd : m.decls.find? (·.name == f) = some d) (hc : Computes d (fun n => (seqK e).value [n]))
+    {d} (hd : m.decls.find? (·.name == f) = some d) (hc : Computes d (fun n => (seqK (.sum e)).value [n]))
     {envR envO jpsR jpsO hR hO c Q ρ D}
     (hrun : OmniEval { decls := m.decls, extCall := E } envR jpsR hR c Q)
     (H : HeapRel n₀ ρ hR hO) (hEnv : EnvRel ρ D envR envO) (hD : ∀ x ∈ D, c.usesVar x = false)
     (hJ : RJpsRel ρ jpsR jpsO) :
     OmniEval { decls := m'.decls, extCall := withThreads E m'.decls } envO jpsO hO c (Lift n₀ ρ Q) := by
   obtain ⟨hp, pre, post, hm, hpar, _, hm'⟩ := installPar_ok hi
-  have hn0 : (lower f (seqK e)).name = f := rfl
+  have hn0 : (seqDecl f (.sum e)).name = f := rfl
   have names : Names m' := by
     simp only [parOk, Bool.and_eq_true] at hpar; exact (namesOk_iff m').mp hpar.1.1.2
-  have hds : m'.decls = pre ++ parallelParts f e W minN ++ post := by rw [hm']
-  have hfm : parDecl f e W minN ∈ m'.decls := by rw [hds]; simp [parallelParts]
-  refine step3 hp (find_decl names.once hfm) ?_ ?_ (omniEval_rename2 (by rfl) (step2 hren) (step1 hdet hser hd hc hrun) H hEnv hD hJ)
+  have hds : m'.decls = pre ++ parallelParts f (.sum e) W minN ++ post := by rw [hm']
+  have hfm : parDecl f (.sum e) W minN ∈ m'.decls := by rw [hds]; simp [parallelParts]
+  refine step3 (hp _) (find_decl names.once hfm) ?_ ?_ (omniEval_rename2 (by rfl) (step2 hren) (step1 hdet hser hd hc hrun) H hEnv hD hJ)
   · intro fn d1 hn h1
     have hmem := List.mem_of_find?_eq_some h1
     have hname : d1.name = fn := by simpa using List.find?_some h1
@@ -350,35 +355,24 @@ theorem installPar_refines {m m' : Module} {f e W minN} (hi : installPar m f e W
 
 /-! ## The known sequential loop -/
 
+theorem sum_ok {e : Exp} (he : ownE e = true) : (Plan.sum e).ok = true := by
+  simp only [Plan.ok, he, Bool.true_and]; rfl
+
 theorem seq_computes {f : String} {e : Exp} (he : ownE e = true) :
-    Computes (lower f (seqK e)) (fun n => (seqK e).value [n]) := by
-  have wfs : (seqK e).wf = true := by
-    have : e.wf [.u64] true true = true := by
-      have := he; unfold ownE at this
-      induction e with
-      | acc => rfl
-      | bin op a b iha ihb => simp only [Exp.wf, Bool.and_eq_true] at this ⊢; exact ⟨iha this.1 this.1, ihb this.2 this.2⟩
-      | ite c a b t e iha ihb iht ihe =>
-        simp only [Exp.wf, Bool.and_eq_true] at this ⊢
-        exact ⟨⟨⟨iha this.1.1.1 this.1.1.1, ihb this.1.1.2 this.1.1.2⟩, iht this.1.2 this.1.2⟩, ihe this.2 this.2⟩
-      | read p j ih => simp only [Exp.wf, Bool.and_eq_true] at this ⊢; exact ⟨this.1, ih this.2 this.2⟩
-      | _ => exact this
-    simp only [K.wf, seqK, Exp.wf, this]; rfl
+    Computes (lower f (seqK (.sum e))) (fun n => (seqK (.sum e)).value [n]) := by
+  have wfs : (seqK (.sum e)).wf = true := seqK_wf (sum_ok he)
   constructor
   · intro P h n env hb
-    have hb' : VarEnv.bind [] 0 (word n) = env := by
-      simpa [lower, seqK, LeanNative.Replace.paramsFrom, LeanNative.Replace.Ty.param, bindParamList] using hb
-    subst hb'
-    refine LeanNative.Replace.body_ok (vs := [.u64 n]) wfs rfl ⟨fun p hp => ?_, nofun, nofun⟩
-    cases p with
-    | zero => exact ⟨Nat.zero_lt_one, look_same _ _ _⟩
-    | succ p => simp [seqK] at hp
+    cases (show some (VarEnv.bind [] 0 (word n)) = some env from hb)
+    have hi := Input.sum (A := Arrays.none) e n
+    refine LeanNative.Replace.body_ok (vs := [.u64 n]) wfs (LeanNative.Replace.reads_scalar (by simp [seqK, Plan.extra]))
+      (seqK_runs (sum_ok he) hi).2 (hi.args.holds (Nat.le_refl _) fun q x hq => ?_)
+    match q, hq with
+    | 0, hq => cases hq; rfl
   · intro P h vs env Q hb hr
     match vs, hb with
     | [v], hb =>
-      have hb' : VarEnv.bind [] 0 v = env := by
-        simpa [lower, seqK, LeanNative.Replace.paramsFrom, LeanNative.Replace.Ty.param, bindParamList] using hb
-      subst hb'
+      cases (show some (VarEnv.bind [] 0 v) = some env from hb)
       -- the first thing the loop does with its argument is a comparison of two `i64` words
       have key : ∀ (E : VarEnv) (i : VarId) b, E.lookup? 0 = some v → evalGuard (.wordUlt .i64 i 0) E h = some b → ∃ n, v = word n := by
         intro E i b h0 hg
@@ -390,7 +384,7 @@ theorem seq_computes {f : String} {e : Exp} (he : ownE e = true) :
           · next hs => simp at hs; obtain ⟨_, rfl⟩ := hs; exact ⟨UInt64.ofBitVec _, rfl⟩
           · cases hg
         · cases hg
-      simp only [lower, K.body, seqK, Exp.code, LeanNative.Replace.loopParams, List.length_cons, List.length_nil] at hr
+      simp only [lower, K.body, seqK, Exp.code, LeanNative.Replace.loopParams, List.length_cons] at hr
       cases hr with | letLit hr =>
       cases hr with | letLit hr =>
       cases hr with | jp hr =>
@@ -412,7 +406,7 @@ theorem seq_computes {f : String} {e : Exp} (he : ownE e = true) :
 
 /-- The same for a whole run from a proper heap: whatever can be observed of the original (result and
     the objects at `roots`, not addresses) also holds of the program with threads. -/
-theorem installPar_observes {m m' : Module} {f e W minN} (hi : installPar m f e W minN = some m')
+theorem installPar_observes {m m' : Module} {f} {e : Exp} {W minN} (hi : installPar m f (.sum e) W minN = some m')
     {E : Oracle} (hE : Ordinary E f) (hdet : ExternDet { decls := m.decls, extCall := E })
     (hser : ExternSerial { decls := m.decls, extCall := E })
     {env h c Q roots} (hren : ExtRename h.nextAddr { decls := m.decls, extCall := E })
@@ -422,15 +416,15 @@ theorem installPar_observes {m m' : Module} {f e W minN} (hi : installPar m f e 
     OmniEval { decls := m'.decls, extCall := withThreads E m'.decls } env [] h c Q := by
   obtain ⟨_, pre, post, hm, hpar, _, hm'⟩ := installPar_ok hi
   simp only [parOk, Bool.and_eq_true] at hpar
-  have hown : ownE e = true := hpar.1.1.1.1.1.1
-  have hd : m.decls.find? (·.name == f) = some (lower f (seqK e)) := by
+  have hown : ownE e = true := by have := hpar.1.1.1.1.1.1.1; simp only [Plan.ok, Bool.and_eq_true] at this; exact this.1
+  have hd : m.decls.find? (·.name == f) = some (lower f (seqK (.sum e))) := by
     have hu := ((namesOk_iff m').mp hpar.1.1.2).once
     rw [hm'] at hu
     simp only [parallelParts, List.map_append, List.nodup_append] at hu
     have hpre : pre.find? (·.name == f) = none := by
       rw [List.find?_eq_none]; intro x hx hf
       exact hu.1.2.2 x.name (List.mem_map_of_mem hx) f (by simp [parDecl]) (by simpa using hf)
-    rw [hm, List.find?_append, hpre]; simp [lower]
+    rw [hm, List.find?_append, hpre]; simp [lower, seqDecl]
   exact (installPar_refines hi hE hdet hser hren hd (seq_computes hown) hrun (heapRel_init hw)
     (envRel_init he) nofun (by simp [RJpsRel])).mono fun _ _ q => lift_obsClosed hQ hr q
 

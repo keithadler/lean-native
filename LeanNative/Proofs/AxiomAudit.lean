@@ -197,6 +197,8 @@ import LeanNative.GPU.Tile.Proofs
 import LeanNative.GPU.LaunchProofs
 import LeanNative.Proofs.Par.Recognise
 import LeanNative.Proofs.Par.LL.Check
+import LeanNative.Proofs.Par.Adler
+import LeanNative.Proofs.Par.MarkFold
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -2687,7 +2689,24 @@ def pureKernelTheorems : List Name :=
   , ``ThreadRules.LL.threads_ok
   , ``ThreadRules.LL.names_of_check
   , ``ThreadRules.LL.threads_ok_checked
+  , ``ThreadRules.LL.threads_ok_fold
   , ``ThreadRules.LL.threads_ok_orc
+  , ``ThreadRules.Fold.join_law
+  , ``ThreadRules.Fold.chunks_law
+  , ``ThreadRules.Fold.step_eval
+  , ``ThreadRules.Fold.join_eval
+  , ``ThreadRules.Fold.result_eval
+  , ``ThreadRules.join_turns
+  , ``ThreadRules.par_call
+  , ``ThreadRules.seqDecl_call
+  , ``ThreadRules.fold_value
+  , ``ThreadRules.Fold.source_den
+  , ``ThreadRules.adler_eq
+  , ``ThreadRules.adler_law
+  , ``ThreadRules.adler_parallel
+  , ``ThreadRules.adler_module
+  , ``ThreadRules.markFold_sound
+  , ``ThreadRules.fold_module_source
   ]
 
 /-- Dynamic write theorems that reach no toolchain definition using `Classical.choice`: they must depend only

@@ -65,6 +65,13 @@ def blocksOf (P : Pieces) (pre : List LLVMInstr) : List LLVMBlock :=
    { label := blkLabel 0, phis := [], body := P.step, term := .br (jpLabel 0) },
    { label := blkLabel 1, phis := [], body := P.fin, term := .ret (some (.int .i64, P.res)) }]
 
+/-- The same pieces with the operations on arrays written as loads. -/
+def Pieces.low (P : Pieces) : Pieces := { P with pre := LL.low P.pre, step := LL.low P.step, fin := LL.low P.fin }
+
+theorem blocks_low (P : Pieces) (pre : List LLVMInstr) :
+    (blocksOf P pre).map (fun b => { b with body := b.body.flatMap readOp }) = blocksOf P.low (LL.low pre) := by
+  simp [blocksOf, Pieces.low, LL.low, readOp]
+
 /-- A state of the code generator before the first block. -/
 structure Fresh (st : LowerState) : Prop where
   jps : st.allJps = []
@@ -138,8 +145,8 @@ theorem Is.later {st st1 : LowerState} {σ σ1 : ExecState} {x : VarId} {v : UIn
   exact (s.eval k.old).trans (h _ k)
 
 theorem Holds.later {np : Nat} {iv av : VarId} {st st1 : LowerState} {σ σ1 : ExecState}
-    {vs : List LeanNative.Replace.Val} {i a : UInt64} {c : Nat} (h : Holds np iv av st σ vs i a)
-    (hv : Vars np iv av st c) (l : Later st st1) (s : Old st σ σ1) : Holds np iv av st1 σ1 vs i a :=
+    {ws : Nat → UInt64} {i a : UInt64} {c : Nat} (h : Holds np iv av st σ ws i a)
+    (hv : Vars np iv av st c) (l : Later st st1) (s : Old st σ σ1) : Holds np iv av st1 σ1 ws i a :=
   ⟨fun p hp => (h.param p hp).later (hv.param p hp) l s, h.idx.later hv.idx l s, h.acc.later hv.acc l s⟩
 
 /-! ## One turn -/
@@ -171,24 +178,24 @@ theorem cfg_jmp {u s : LowerState} {F c0 : Nat} {lbl : BlockLabel} {acc : List L
     simp [ha, hu, hp, hd, loopParams]
 
 /-- What the three blocks of the loop compute, from a state `σ` after the phis. -/
-def TurnRuns (np : Nat) (iv av n : VarId) (t : LowerState) (k : K) (oi on : Operand) (insS insR : List LLVMInstr)
+def TurnRuns (iv av n : VarId) (t : LowerState) (k : K) (oi on : Operand) (insS insR : List LLVMInstr)
     (o1 o2 r : Operand) : Prop :=
-  ∀ rc σ vs i a N, Holds np iv av t σ vs i a → Is t σ n N →
+  ∀ rc σ vs ws i a N, Holds k.params.length iv av t σ ws i a → Is t σ n N → Fits k.params vs ws σ.mem →
     ∃ σ2, execInstrsBy rc σ [.icmp (tmpReg t.nextTmp) .ult (.int .i64) oi on] = .inr σ2 ∧
       evalOperand σ2 (.reg (tmpReg t.nextTmp)) = .bits .i1 (BitVec.ofBool (decide (i < N))) ∧ Old t σ σ2 ∧
-      (∀ p, ∃ σ3, execInstrsBy rc { σ2 with prevBlock := p } insS = .inr σ3 ∧ Old t σ σ3 ∧
+      (k.step.Runs k.params vs i a → ∀ p, ∃ σ3, execInstrsBy rc { σ2 with prevBlock := p } (low insS) = .inr σ3 ∧ Old t σ σ3 ∧
         ∀ q, evalTypedOperand { σ3 with prevBlock := q } (.int .i64) o1 = .bits .i64 (i + 1).toBitVec ∧
           evalTypedOperand { σ3 with prevBlock := q } (.int .i64) o2 = .bits .i64 (k.step.eval vs i a).toBitVec) ∧
-      (∀ p, ∃ σ4, execInstrsBy rc { σ2 with prevBlock := p } insR = .inr σ4 ∧ Old t σ σ4 ∧
+      (k.result.Runs k.params vs i a → ∀ p, ∃ σ4, execInstrsBy rc { σ2 with prevBlock := p } (low insR) = .inr σ4 ∧ Old t σ σ4 ∧
         evalTypedOperand σ4 (.int .i64) r = .bits .i64 (k.result.eval vs i a).toBitVec)
 
-theorem turn_code {t s : LowerState} {k : K} (hps : ∀ x ∈ k.params, x = .u64) (hw : k.wf = true) {iv av n : VarId}
-    {c c0 F : Nat} {J : JPInfo} {oi on : Operand} (hv : Vars k.params.length iv av t c) (hi : Look t i64 iv oi) (hn : Look t i64 n on)
+theorem turn_code {t s : LowerState} {k : K} (hps : ∀ x ∈ k.params, x = .u64 ∨ x = .bytes) (hw : k.wf = true) {iv av n : VarId}
+    {c c0 F : Nat} {J : JPInfo} {oi on : Operand} (hs : .bytes ∈ k.params → Sig t) (hv : Vars k.params.length iv av t c) (hi : Look t i64 iv oi) (hn : Look t i64 n on)
     (hb : t.nextBlk = 0) (ha : t.activeJps = [(0, 0)]) (hj : t.allJps = [J]) (hu : J.uid = 0)
     (hp : J.params = loopParams c0) (hd : t.countdownUid = none)
     (h : lowerCodeCFG (.int .i64) F (jpLabel 0) [] [] t (k.turn n iv av c) = some s) :
-    ∃ insS insR o1 o2 r, TurnRuns k.params.length iv av n t k oi on insS insR o1 o2 r ∧
-      (∀ i ∈ insS, isCall i = false) ∧ (∀ i ∈ insR, isCall i = false) ∧
+    ∃ insS insR o1 o2 r, TurnRuns iv av n t k oi on insS insR o1 o2 r ∧
+      (∀ i ∈ low insS, isCall i = false) ∧ (∀ i ∈ low insR, isCall i = false) ∧
       s.allJps = [{ J with incoming := J.incoming ++ [(blkLabel 0, [o1, o2])] }] ∧
       s.blocks = t.blocks ++ [
         { label := jpLabel 0, phis := [], body := [.icmp (tmpReg t.nextTmp) .ult (.int .i64) oi on],
@@ -212,7 +219,7 @@ theorem turn_code {t s : LowerState} {k : K} (hps : ∀ x ∈ k.params, x = .u64
       hb, intWidthOfScalar, Option.bind_eq_some_iff] at h
     exact h
   obtain ⟨s5, e1, e2⟩ := h'
-  obtain ⟨i1, s1, x, ox, c1, g1, x1, l1, n1, r1⟩ := exp_code hps k.step w3 (hv.later L4)
+  obtain ⟨i1, s1, x, ox, c1, g1, -, x1, l1, n1, r1⟩ := exp_code (st := t4) hps k.step w3 (fun m => ⟨(hs m).loc, (hs m).ext⟩) (hv.later L4)
   rw [c1, cfg_lit] at e1
   have gl := grow_var s1 (c + k.step.fresh) i64 (.constInt .i64 1#64) (Nat.le_refl _)
   have ll := look_lit s1 (c + k.step.fresh) 1#64
@@ -229,12 +236,14 @@ theorem turn_code {t s : LowerState} {k : K} (hps : ∀ x ∈ k.params, x = .u64
   have E1 := cfg_jmp (J := J) (c0 := c0) (by rw [g12.eq]; exact ha) (by rw [g12.eq]; exact hj) hu hp (by rw [g12.eq]; exact hd) l2 lx e1
   have L5 : Later t { s5 with varTys := t.varTys, varOps := t.varOps, activeJps := t.activeJps } :=
     ⟨rfl, rfl, by rw [E1]; exact Nat.le_trans L4.tmp g12.tmp, by rw [E1, g12.eq]; exact Nat.le_refl _⟩
-  obtain ⟨i6, s6, y, oy, c6, g6, y6, l6, n6, r6⟩ := exp_code hps k.result w4
+  have S5 : .bytes ∈ k.params → Sig { s5 with varTys := t.varTys, varOps := t.varOps, activeJps := t.activeJps } := fun m =>
+    ⟨by rw [E1, g12.eq]; exact (hs m).loc, by rw [E1, g12.eq]; exact (hs m).ext⟩
+  obtain ⟨i6, s6, y, oy, c6, g6, -, y6, l6, n6, r6⟩ := exp_code hps k.result w4 S5
     ((hv.later L5).grow (.refl _ _) (Nat.le_trans hlt (Nat.le_add_right _ 2)))
   rw [c6] at e2
   have E2 := cfg_ret l6 e2
   refine ⟨[] ++ i1 ++ i2, [] ++ i6, o1, ox, oy, ?_, ?_, ?_, ?_, ?_⟩
-  · intro rc σ vs i a N H HN
+  · intro rc σ vs ws i a N H HN M
     refine ⟨bindReg σ (tmpReg t.nextTmp) (.bits .i1 (BitVec.ofBool (decide (i < N)))), ?_, eval_bind .., ?_, ?_, ?_⟩
     · simp only [execInstrsBy, stepInstrBy, H.idx oi hi, HN on hn]
       show Sum.inr _ = Sum.inr _
@@ -242,23 +251,23 @@ theorem turn_code {t s : LowerState} {k : K} (hps : ∀ x ∈ k.params, x = .u64
       show (if decide (i < N) = true then 1#1 else 0#1) = _
       cases decide (i < N) <;> rfl
     · exact ((Same.refl t σ).bind _ (fresh_tmp (Nat.le_refl _))).old
-    · intro p
+    · intro runs p
       have O4 : Old t σ { bindReg σ (tmpReg t.nextTmp) (.bits .i1 (BitVec.ofBool (decide (i < N)))) with prevBlock := p } :=
         ((Same.refl t σ).bind _ (fresh_tmp (Nat.le_refl _))).old.prev p
       have H4 := H.later hv L4 O4
-      obtain ⟨σ1, q1, v1, m1⟩ := r1 rc _ vs i a H4
+      obtain ⟨σ1, q1, v1, m1⟩ := r1 rc _ vs ws i a H4 M runs
       have m1l : Same s1 σ1 σ1 := .refl _ _
       obtain ⟨σ2, q2, v2, m2⟩ := r2 rc σ1 i 1 ((m1.eval li4.old).trans (H4.idx _ li4)) rfl
       have m2' : Same t4 _ σ2 := m1.trans (g1.trans gl hlt) m2
-      refine ⟨σ2, exec_append q1 q2, O4.trans m2'.old L4.tmp L4.uid, fun q => ⟨?_, ?_⟩⟩
+      refine ⟨σ2, by simp only [low, List.nil_append, List.flatMap_append, readOp_id n2]; exact exec_append q1 q2, O4.trans m2'.old L4.tmp L4.uid, fun q => ⟨?_, ?_⟩⟩
       · exact (typed_prev l2.old _ _).trans v2
       · exact (typed_prev lx.old _ _).trans ((m2.eval (l1.grow gl x1).old).trans v1)
-    · intro p
+    · intro runs p
       have O4 : Old t σ { bindReg σ (tmpReg t.nextTmp) (.bits .i1 (BitVec.ofBool (decide (i < N)))) with prevBlock := p } :=
         ((Same.refl t σ).bind _ (fresh_tmp (Nat.le_refl _))).old.prev p
-      obtain ⟨σ1, q1, v1, m1⟩ := r6 rc _ vs i a (H.later hv L5 O4)
+      obtain ⟨σ1, q1, v1, m1⟩ := r6 rc _ vs ws i a (H.later hv L5 O4) M runs
       exact ⟨σ1, q1, O4.trans m1.old L5.tmp L5.uid, (evalTypedOperand_of_opOldJ _ _ l6.old).trans v1⟩
-  · exact noCall_append n1 n2
+  · simp only [low, List.nil_append, List.flatMap_append, readOp_id n2]; exact noCall_append n1 n2
   · exact n6
   · rw [E2]
     show s6.allJps = _
@@ -292,11 +301,11 @@ structure Runs (k : K) (vs : List LeanNative.Replace.Val) (P : Pieces) (σ0 : Ex
   enter : ∃ σ', (∀ rc, execInstrsBy rc σ0 P.pre = .inr σ') ∧ ∀ q, Good { σ' with prevBlock := q } ∧
     evalTypedOperand { σ' with prevBlock := q } (.int .i64) P.zero = .bits .i64 (0 : UInt64).toBitVec ∧
     evalTypedOperand { σ' with prevBlock := q } (.int .i64) P.init = .bits .i64 (k.init.eval vs 0 0).toBitVec
-  turn : ∀ σ (i a : UInt64), Good σ → ∃ σ2,
+  turn : ∀ σ (i a : UInt64), Good σ → (k.result.Runs k.params vs i a) → ∃ σ2,
     (∀ rc, execInstrsBy rc (bindReg (bindReg σ P.iv (.bits .i64 i.toBitVec)) P.av (.bits .i64 a.toBitVec))
       [.icmp P.bit .ult (.int .i64) (.reg P.iv) P.count] = .inr σ2) ∧
     evalOperand σ2 (.reg P.bit) = .bits .i1 (BitVec.ofBool (decide (i < k.count.eval vs 0 0))) ∧
-    (∀ p, ∃ σ3, (∀ rc, execInstrsBy rc { σ2 with prevBlock := p } P.step = .inr σ3) ∧ ∀ q,
+    (k.step.Runs k.params vs i a → ∀ p, ∃ σ3, (∀ rc, execInstrsBy rc { σ2 with prevBlock := p } P.step = .inr σ3) ∧ ∀ q,
       Good { σ3 with prevBlock := q } ∧
       evalTypedOperand { σ3 with prevBlock := q } (.int .i64) P.next = .bits .i64 (i + 1).toBitVec ∧
       evalTypedOperand { σ3 with prevBlock := q } (.int .i64) P.acc = .bits .i64 (k.step.eval vs i a).toBitVec) ∧
@@ -315,6 +324,18 @@ theorem eval_free {ps : List LeanNative.Replace.Ty} {ui ua : Bool} (vs : List Le
     simp only [Exp.wf, Bool.and_eq_true] at h
     simp only [Exp.eval, iha h.1.1.1, ihb h.1.1.2, iht h.1.2, ihe h.2]
   | read p j ih => simp only [Exp.wf, Bool.and_eq_true] at h; simp only [Exp.eval, ih h.2]
+
+theorem runs_free {ps : List LeanNative.Replace.Ty} {ui ua : Bool} (vs : List LeanNative.Replace.Val) {i i' a a' : UInt64}
+    (hi : ui = true → i = i') (ha : ua = true → a = a') (e : Exp) (h : e.wf ps ui ua = true) : e.Runs ps vs i a ↔ e.Runs ps vs i' a' := by
+  induction e with
+  | lit | param | size | idx | acc => exact Iff.rfl
+  | bin op a b iha ihb => simp only [Exp.wf, Bool.and_eq_true] at h; simp only [Exp.Runs, iha h.1, ihb h.2]
+  | ite c a b t e iha ihb iht ihe =>
+    simp only [Exp.wf, Bool.and_eq_true] at h
+    simp only [Exp.Runs, iha h.1.1.1, ihb h.1.1.2, iht h.1.2, ihe h.2]
+  | read p j ih =>
+    simp only [Exp.wf, Bool.and_eq_true] at h
+    simp only [Exp.Runs, ih h.2, eval_free vs hi ha j h.2]
 
 /-- The state in which the body of the loop is lowered. -/
 def inLoop (st : LowerState) (c : Nat) (body : Code) (acc : List LLVMInstr) (o0 oz : Operand) : LowerState :=
@@ -336,8 +357,8 @@ theorem drain_enter {st s2 : LowerState} {c B C : Nat} {body : Code} {acc : List
     rw [← h1]
     simp [inLoop, entered, info, loopParams, hf.fast, hf.watch]
 
-theorem drain_done {s s2 : LowerState} {B C : Nat} (hj : ∀ J ∈ s.allJps, J.elaborated = true)
-    (h : drainDeferredJPs (.int .i64) B C s = some s2) : s2 = s := by
+theorem drain_done {ty : LLVMType} {s s2 : LowerState} {B C : Nat} (hj : ∀ J ∈ s.allJps, J.elaborated = true)
+    (h : drainDeferredJPs ty B C s = some s2) : s2 = s := by
   cases B with
   | zero => simp [drainDeferredJPs] at h
   | succ B =>
@@ -348,21 +369,22 @@ theorem drain_done {s s2 : LowerState} {B C : Nat} (hj : ∀ J ∈ s.allJps, J.e
     simp only [drainDeferredJPs, this, Option.some.injEq] at h
     exact h.symm
 
-theorem loop_code {st s1 s2 : LowerState} {k : K} (hps : ∀ x ∈ k.params, x = .u64) (hw : k.wf = true)
-    (h0 : 0 < k.params.length) (hf : Fresh st) (hv : ∀ p, p < k.params.length → ∃ o, Look st i64 p o)
+theorem loop_code {st s1 s2 : LowerState} {k : K} (hps : ∀ x ∈ k.params, x = .u64 ∨ x = .bytes) (hw : k.wf = true)
+    (h0 : 0 < k.params.length) (hf : Fresh st) (hs : .bytes ∈ k.params → Sig st) (hv : ∀ p, p < k.params.length → ∃ o, Look st i64 p o)
     {F B C : Nat} {acc : List LLVMInstr} {bs : List LLVMBlock}
     (h1 : lowerCodeCFG (.int .i64) F "entry" [] acc st k.body = some s1)
     (h2 : drainDeferredJPs (.int .i64) B C s1 = some s2) (h3 : attachJPPhis s2 = some bs) :
-    latchPreds s2.allJps = [] ∧ ∃ P, bs = blocksOf P acc ∧ (∀ i ∈ P.pre, isCall i = false) ∧
-      (∀ i ∈ P.step, isCall i = false) ∧ (∀ i ∈ P.fin, isCall i = false) ∧
-      ∀ vs σ0, (∀ p, p < k.params.length → Is st σ0 p (LeanNative.Replace.arg vs p).word) → ∃ Good, Runs k vs P σ0 Good := by
+    latchPreds s2.allJps = [] ∧ ∃ P, bs = blocksOf P acc ∧ (∀ i ∈ P.low.pre, isCall i = false) ∧
+      (∀ i ∈ P.low.step, isCall i = false) ∧ (∀ i ∈ P.low.fin, isCall i = false) ∧
+      ∀ vs ws σ0, (∀ p, p < k.params.length → Is st σ0 p (ws p)) → Fits k.params vs ws σ0.mem →
+        (∀ i a, k.count.Runs k.params vs i a) → (∀ i a, k.init.Runs k.params vs i a) → ∃ Good, Runs k vs P.low σ0 Good := by
   have hw' := hw
   simp only [K.wf, Bool.and_eq_true] at hw'
   obtain ⟨⟨⟨w1, w2⟩, -⟩, -⟩ := hw'
   have V0 : Vars k.params.length 0 0 st k.params.length := ⟨hv, hv 0 h0, hv 0 h0, Nat.le_refl _, h0, h0⟩
-  obtain ⟨i1, t1, n, on, c1, g1, n1, l1, nc1, r1⟩ := exp_code hps k.count w1 V0
+  obtain ⟨i1, t1, n, on, c1, g1, -, n1, l1, nc1, r1⟩ := exp_code hps k.count w1 hs V0
   have V1 := V0.grow g1 (Nat.le_add_right _ k.count.fresh)
-  obtain ⟨i2, t2, z, oz, c2, g2, z2, l2, nc2, r2⟩ := exp_code hps k.init w2 V1
+  obtain ⟨i2, t2, z, oz, c2, g2, -, z2, l2, nc2, r2⟩ := exp_code hps k.init w2 (fun m => g1.sig (hs m)) V1
   let c : Nat := k.params.length + k.count.fresh + k.init.fresh
   let t3 := t2.bindVar c i64 (.constInt .i64 0#64)
   have g3 : Grow t2 t3 c := grow_var t2 c i64 (.constInt .i64 0#64) (Nat.le_refl _)
@@ -398,24 +420,26 @@ theorem loop_code {st s1 s2 : LowerState} {k : K} (hps : ∀ x ∈ k.params, x =
     ⟨fun p hp => (V3.param p hp).imp fun _ l => keep (by have := V3.np; omega) l, ⟨_, li⟩, ⟨_, la⟩, Nat.le_trans V3.np (Nat.le_add_right _ _),
       Nat.add_lt_add_left (by decide) c, Nat.add_lt_add_left (by decide) c⟩
   obtain ⟨insS, insR, o1, o2, r, T, ns, nr, J3, B3⟩ := turn_code (c0 := c + 1) (J := info t3 c body [("entry", [.constInt .i64 0#64, oz])] true)
-    hps hw VB li (keep (Nat.lt_succ_of_lt hnc) ln3) f3.blk rfl rfl rfl rfl f3.watch e3
+    hps hw (fun m => by
+      have h := g3.sig (g2.sig (g1.sig (hs m)))
+      exact ⟨h.loc, h.ext⟩) VB li (keep (Nat.lt_succ_of_lt hnc) ln3) f3.blk rfl rfl rfl rfl f3.watch e3
   have E2 := drain_done (by rw [J3]; simp [info]) d3
   subst E2
   refine ⟨by rw [J3]; rfl, ⟨i1 ++ i2, .constInt .i64 0#64, oz, tmpReg tB.nextTmp, on, jpPhiReg 0 (c + 1), jpPhiReg 0 (c + 2), insS, o1, o2,
-    insR, r⟩, ?_, noCall_append nc1 nc2, ns, nr, ?_⟩
+    insR, r⟩, ?_, by simp only [Pieces.low, LL.low, List.flatMap_append]; exact noCall_append nc1 nc2, ns, nr, ?_⟩
   · have n2 : ¬ jpLabel 0 = "entry" := (entry_ne_jpLabel 0).symm
     have n3 : ∀ b, ¬ jpLabel 0 = blkLabel b := fun b => (blkLabel_ne_jpLabel b 0).symm
     have hB : tB.blocks = [{ label := "entry", phis := [], body := acc', term := .br (jpLabel 0) }] := rfl
     simp [attachJPPhis, J3, B3, hB, info, loopParams, n2, n3, llvmTypeOfLNIR, intWidthOfScalar] at h3
     rw [← h3]
     simp [blocksOf, acc']
-  · intro vs σ0 H0
+  · intro vs ws σ0 H0 M rc1 rc2
     let rc0 : RunCall := fun _ _ _ _ _ _ => .inl .outOfFuel
-    have H0' : Holds k.params.length 0 0 st σ0 vs (LeanNative.Replace.arg vs 0).word (LeanNative.Replace.arg vs 0).word :=
+    have H0' : Holds k.params.length 0 0 st σ0 ws (ws 0) (ws 0) :=
       ⟨H0, H0 0 h0, H0 0 h0⟩
-    obtain ⟨σ1, q1, v1, m1⟩ := r1 rc0 σ0 vs _ _ H0'
+    obtain ⟨σ1, q1, v1, m1⟩ := r1 rc0 σ0 vs ws _ _ H0' M (rc1 _ _)
     have H1 := H0'.carry V0 g1 m1
-    obtain ⟨σ2, q2, v2, m2⟩ := r2 rc0 σ1 vs _ _ H1
+    obtain ⟨σ2, q2, v2, m2⟩ := r2 rc0 σ1 vs ws _ _ H1 (by rw [m1.mem]; exact M) (rc2 _ _)
     have H2 := (H1.carry V1 g2 m2).carry (V1.grow g2 (Nat.le_add_right _ _)) g3 (.refl _ _)
     have mz : σ2.mem = σ0.mem := m2.mem.trans m1.mem
     have wn : evalOperand σ2 on = .bits .i64 (k.count.eval vs 0 0).toBitVec := by
@@ -423,9 +447,11 @@ theorem loop_code {st s1 s2 : LowerState} {k : K} (hps : ∀ x ∈ k.params, x =
     have wz : evalOperand σ2 oz = .bits .i64 (k.init.eval vs 0 0).toBitVec := by
       rw [v2, eval_free vs (ui := false) (ua := false) (fun h => absurd h (by decide)) (fun h => absurd h (by decide)) k.init w2]
     refine ⟨fun σ => Old t3 σ2 σ, ⟨fun σ h => h.mem.trans mz, ⟨σ2, fun rc => ?_, fun q => ⟨(Same.refl _ _).old.prev q, rfl, ?_⟩⟩, ?_⟩⟩
-    · exact (exec_rc (noCall_append nc1 nc2) rc rc0 σ0).trans (exec_append q1 q2)
+    · show execInstrsBy rc σ0 (LL.low (i1 ++ i2)) = _
+      rw [LL.low, List.flatMap_append]
+      exact (exec_rc (noCall_append nc1 nc2) rc rc0 σ0).trans (exec_append q1 q2)
     · exact (typed_prev l2.old _ _).trans wz
-    · intro σ i a G
+    · intro σ i a G hr
       let τ := bindReg (bindReg σ (jpPhiReg 0 (c + 1)) (.bits .i64 i.toBitVec)) (jpPhiReg 0 (c + 2)) (.bits .i64 a.toBitVec)
       have fr : ∀ p r, RegBelowJ t3.nextTmp t3.nextJpUid r → jpPhiReg 0 p ≠ r := fun p r hr => by
         have := jpPhiReg_freshJ hr p
@@ -438,7 +464,7 @@ theorem loop_code {st s1 s2 : LowerState} {k : K} (hps : ∀ x ∈ k.params, x =
         rw [(keep hx l).look] at e
         cases e
         exact (O.eval l.old).trans (hv o l)
-      have HB : Holds k.params.length (c + 1) (c + 2) tB τ vs i a := by
+      have HB : Holds k.params.length (c + 1) (c + 2) tB τ ws i a := by
         refine ⟨fun p hp => K (Nat.lt_succ_of_lt (Nat.lt_of_lt_of_le hp V3.np)) (V3.param p hp) (H2.param p hp), ?_, ?_⟩
         · intro o l
           have e := l.look
@@ -459,12 +485,12 @@ theorem loop_code {st s1 s2 : LowerState} {k : K} (hps : ∀ x ∈ k.params, x =
         rw [ln3.look] at e
         cases e
         exact wn
-      obtain ⟨σ3, q3, v3, m3, S, R⟩ := T rc0 τ vs i a _ HB HN
+      obtain ⟨σ3, q3, v3, m3, S, R⟩ := T rc0 τ vs ws i a _ HB HN (by rw [O.mem, mz]; exact M)
       have up : ∀ {σ' : ExecState}, Old tB τ σ' → Old t3 σ2 σ' := fun o => O.trans o LA.tmp LA.uid
-      refine ⟨σ3, fun rc => (exec_rc (by simp [isCall]) rc rc0 _).trans q3, v3, fun p => ?_, fun p => ?_⟩
-      · obtain ⟨σ4, q4, m4, v4⟩ := S p
+      refine ⟨σ3, fun rc => (exec_rc (by simp [isCall]) rc rc0 _).trans q3, v3, fun hs p => ?_, fun p => ?_⟩
+      · obtain ⟨σ4, q4, m4, v4⟩ := S hs p
         exact ⟨σ4, fun rc => (exec_rc ns rc rc0 _).trans q4, fun q => ⟨(up m4).prev q, v4 q⟩⟩
-      · obtain ⟨σ4, q4, m4, v4⟩ := R p
+      · obtain ⟨σ4, q4, m4, v4⟩ := R hr p
         exact ⟨σ4, fun rc => (exec_rc nr rc rc0 _).trans q4, (up m4).mem.trans mz, v4⟩
 
 end ThreadRules.LL
