@@ -1,5 +1,7 @@
 """Differential test of the ISA model against qemu-aarch64, for the instructions in the coverage table.
-usage: cases.py QEMU WORKDIR NSEEDS   (writes WORKDIR/cases.txt and qemu.txt; Run.lean writes model.txt)"""
+usage: cases.py QEMU WORKDIR NSEEDS   (writes WORKDIR/cases.txt and qemu.txt; Run.lean writes model.txt)
+QEMU = "native" runs the same programs directly on an ARM64 Linux machine with 128-bit SVE vectors; qemu.txt then holds the hardware's answers.
+Pin the caller (taskset -c CORE) to choose the core."""
 import os, random, struct, subprocess, sys
 QEMU, WD, N = sys.argv[1], sys.argv[2], int(sys.argv[3])
 CODE, DATA, MEM = 0x400000, 0x500000, 0x501000
@@ -135,7 +137,7 @@ def state():
         struct.pack_into('<2Q', d, 512 + 16 * i, *v)
     d[4096:5120] = b''.join(struct.pack('<Q', r64()) for _ in range(128))
     return bytes(d)
-env = dict(os.environ)
+RUN = [] if QEMU == 'native' else [QEMU, '-cpu', 'max,sve-max-vq=1']
 fc, fq = open(f'{WD}/cases.txt', 'w'), open(f'{WD}/qemu.txt', 'w')
 for name, src in C.items():
     body = asm(src)
@@ -144,7 +146,7 @@ for name, src in C.items():
     for k in range(N):
         d = state()
         open(f'{WD}/t.elf', 'wb').write(elf(code, d)); os.chmod(f'{WD}/t.elf', 0o755)
-        r = subprocess.run([QEMU, '-cpu', 'max,sve-max-vq=1', f'{WD}/t.elf'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        out = r.stdout.hex() if r.returncode == 0 and len(r.stdout) == 8192 else f'qemu rc={r.returncode} {r.stderr[:80]}'
+        r = subprocess.run([*RUN, f'{WD}/t.elf'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        out = r.stdout.hex() if r.returncode == 0 and len(r.stdout) == 8192 else f'{"qemu" if RUN else "qemu-native"} rc={r.returncode} {r.stderr[:80]}'
         fc.write(f'{name}#{k}|{a}|{b}|{code.hex()}|{d.hex()}\n'); fq.write(f'{name}#{k}|{out}\n')
 print(len(C), 'snippets', len(C) * N, 'cases')
