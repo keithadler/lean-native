@@ -123,6 +123,6 @@ def objs (other : List (String × String)) : Array Input :=
 
 /-! Receipt. -/
 #guard LeanNative.Driver.Par.kernelEntry "l_f" Divisor.divisorS 8 ==
-  "{\"decl\":\"l_f\",\"kernel\":\"k1s_divisor_sum\",\"worker\":\"k1p_divisor_pairs__chunk\",\"schedule\":\"static\",\"workers\":8,\"threads_if\":\"root of the odd part >= 3000000\"}"
+  "{\"decl\":\"l_f\",\"kernel\":\"k1s_divisor_sum\",\"worker\":\"k1p_divisor_sieve__chunk\",\"schedule\":\"static\",\"workers\":8,\"threads_if\":\"root of the odd part >= 2400000\"}"
 
 end LeanNative.Wrapped.Tests

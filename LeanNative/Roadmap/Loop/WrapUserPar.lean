@@ -84,8 +84,8 @@ every `W` that passes the check. `e` is the address of the function that the thr
 def ComputesWordPar (f : UInt64 → UInt64) (name : String) : Prop :=
   ∀ {A : Allocator} (R : Runtime A) (old : String) (W : Nat) (M : LLVMModule),
     (sumDesc name old).stagePlaced Divisor.divisorS W M = true →
-  ∀ (st : ExecState) (e : BitVec 64) (T : Threads A M st.globals (startName Divisor.pairsP.name) e),
-    st.globals.lookup (startName Divisor.pairsP.name) = some e → (∀ k, A.Heap k → k.base % 8 = 0) →
+  ∀ (st : ExecState) (e : BitVec 64) (T : Threads A M st.globals (startName Divisor.sievesP.name) e),
+    st.globals.lookup (startName Divisor.sievesP.name) = some e → (∀ k, A.Heap k → k.base % 8 = 0) →
     WF st.mem → ∀ (n : UInt64) (rest : List Ptr), R.refs.Refs st.mem rest →
     A.Room (Divisor.divisorS.need W T.cost) st.mem →
     ReturnsWord A R M st name [.bits .i64 n.toBitVec] [] rest (f n).toBitVec
