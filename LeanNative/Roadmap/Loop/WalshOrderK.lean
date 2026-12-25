@@ -33,20 +33,42 @@ def but4 (b : Nat) (x y z t : Q) : List Stmt :=
 def but2 (b : Nat) (x y : Q) : List Stmt :=
   [ldv b 0 x, ldv b 1 y, stv b x (addv 0 1), stv b y (subv 0 1)]
 
+/-- `d := a + b`, or `a - b`: the target, whether it is a difference, and the two registers. -/
+abbrev Op := Nat × Bool × Nat × Nat
+def Op.exp (o : Op) : W16 := if o.2.1 then subv o.2.2.1 o.2.2.2 else addv o.2.2.1 o.2.2.2
+/-- Radix 8 on registers `0, …, 7`: a level of radix 2 and a level of radix 2 to registers `8, …, 23`. -/
+def ops8 : List Op :=
+  [(8, false, 0, 1), (9, true, 0, 1), (10, false, 2, 3), (11, true, 2, 3), (12, false, 4, 5), (13, true, 4, 5),
+   (14, false, 6, 7), (15, true, 6, 7), (16, false, 8, 10), (17, false, 9, 11), (18, true, 8, 10), (19, true, 9, 11),
+   (20, false, 12, 14), (21, false, 13, 15), (22, true, 12, 14), (23, true, 13, 15)]
+/-- The third level: the first number is the vector of the group that is written. -/
+def outs8 : List Op :=
+  [(0, false, 16, 20), (1, false, 17, 21), (2, false, 18, 22), (3, false, 19, 23),
+   (4, true, 16, 20), (5, true, 17, 21), (6, true, 18, 22), (7, true, 19, 23)]
+/-- Radix-8 butterfly on the vectors `p 0, …, p 7`. -/
+def but8 (b : Nat) (p : Nat → Q) : List Stmt :=
+  (List.range 8).map (fun i => ldv b i (p i)) ++ (ops8.map (fun o => .vset 16 .i32 o.1 o.exp) ++
+    outs8.map fun o => stv b (p o.1) o.exp)
+
 /-- One pass at distance `h`. -/
+def pass8 (b : Nat) (h : Q) : Stmt := .for_ 12 (c 0) (q 14) (h * c 8) (.for_ 13 (c 0) h (c 1)
+  (block (but8 b fun i => q 12 + h * c i + q 13)))
 def pass4 (b : Nat) (h : Q) : Stmt := .for_ 12 (c 0) (q 14) (h * c 4) (.for_ 13 (c 0) h (c 1)
   (block (but4 b (q 12 + q 13) (q 12 + h + q 13) (q 12 + h * c 2 + q 13) (q 12 + h * c 3 + q 13))))
 def pass2 (b : Nat) (h : Q) : Stmt := .for_ 12 (c 0) (q 14) (h * c 2) (.for_ 13 (c 0) h (c 1)
   (block (but2 b (q 12 + q 13) (q 12 + h + q 13))))
 
+def round8 (b : Nat) : Stmt :=
+  .ite (.cmp .ule (q 11 * c 8) (q 14)) (.seq (pass8 b (q 11)) (.set .i64 11 (q 11 * c 8))) .skip
 def round4 (b : Nat) : Stmt :=
   .ite (.cmp .ule (q 11 * c 4) (q 14)) (.seq (pass4 b (q 11)) (.set .i64 11 (q 11 * c 4))) .skip
 
 /-- Transform the `g` columns of the `q 14` vectors. The distance of the first pass is a constant. -/
 def groups (b g : Nat) : List Stmt :=
   [.set .i64 11 (c g),
-   .ite (.cmp .ule (c (g * 4)) (q 14)) (.seq (pass4 b (c g)) (.set .i64 11 (c (g * 4)))) .skip,
-   .for_ 10 (c 0) (c 16) (c 1) (round4 b),
+   .ite (.cmp .ule (c (g * 8)) (q 14)) (.seq (pass8 b (c g)) (.set .i64 11 (c (g * 8)))) .skip,
+   .for_ 10 (c 0) (c 11) (c 1) (round8 b),
+   round4 b,
    .ite (.cmp .ult (q 11) (q 14)) (pass2 b (q 11)) .skip]
 
 /-- `body` for each row `q 18` and each of `g` columns `q 19`. -/
@@ -79,13 +101,17 @@ def twoPass (lb lg : Nat) : Stmt :=
     .set .i64 21 (c 0), .set .i64 14 (q 1 * c (2 ^ lg)), passA (2 ^ lb) (2 ^ lg),
     .set .i64 14 (c (2 ^ lb)), passB (2 ^ lb)]))
 
-/-- From this number of bytes on (2^12 elements) the kernel uses the two passes: measured, no theorem depends on it
-but `orderK_correct`, which needs that a whole block of 2^8 vectors fits. -/
+/-- From this number of bytes on (2^12 elements) the kernel uses the two passes: measured. `orderK_correct` needs only
+that a whole block of 2^8 vectors fits. -/
 def switchBytes : Nat := 2 ^ 15
+/-- From this number of bytes on (2^20 elements) a block has 2^10 vectors: measured, and at least 2^17 for the proof. -/
+def bigBytes : Nat := 2 ^ 23
 
-/-- The sequential kernel of the benchmark: blocks of 256 vectors, 16 columns at a time; the old order for small sizes. -/
+/-- The sequential kernel of the benchmark: blocks of 2^8 or 2^10 vectors, 16 columns at a time; the old order for
+small sizes. -/
 def orderK : K :=
   { Walsh.callerK (.var 0) (.lit 0) with
-    body := .ite (.cmp .ule (c switchBytes) (q 0)) (twoPass 8 4) (Walsh.callerK (.var 0) (.lit 0)).body }
+    body := .ite (.cmp .ule (c switchBytes) (q 0))
+      (.ite (.cmp .ule (c bigBytes) (q 0)) (twoPass 10 4) (twoPass 8 4)) (Walsh.callerK (.var 0) (.lit 0)).body }
 
 end LeanNative.Loop.WalshO

@@ -1,4 +1,4 @@
-import LeanNative.Roadmap.Loop.WalshOrderGroups
+import LeanNative.Roadmap.Loop.WalshOrderEight
 
 /-!
 # The two passes compute the Walsh transform
@@ -220,7 +220,7 @@ theorem passA_ok {s : St} (hB : B = C * g) (hr : r = 2 ^ ρ) (hρ : ρ ≤ 33) (
   have as : ∀ n, n ∉ [10, 11, 12, 13, 18, 19] →
       (Ty.i64, n) ∉ (Stmt.seq (gather B g) (.seq (block (groups 1 g)) (scatter B g))).assigned := fun n h => by
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at h
-    simp [gather, scatter, each, Stmt.assigned, slots16, h, groups, block, pass4, pass2, but4, but2, round4, ldv, stv]
+    simp [gather, scatter, each, Stmt.assigned, slots16, h, groups, block, pass8, pass4, pass2, but8, ops8, outs8, List.range_succ, but4, but2, round8, round4, ldv, stv]
   have key := for_rule (inp := inp) (x := 17) (lo := c 0) (hi := c B) (step := c g)
     (body := .seq (gather B g) (.seq (block (groups 1 g)) (scatter B g))) (s := s)
     (fun k t => Mid f B r (k * g) t)
@@ -311,7 +311,7 @@ theorem passB_ok {s : St} {lb : Nat} {R : Nat → UInt32} (hB : B = 2 ^ lb) (hlb
   have as : ∀ n, n ∉ [10, 11, 12, 13, 19, 21] →
       (Ty.i64, n) ∉ (Stmt.seq (.set .i64 21 ((q 1 - c 1 - q 20) * c B)) (.seq (block (groups 0 1)) (finish B))).assigned := fun n h => by
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at h
-    simp [finish_as, Stmt.assigned, h, groups, block, pass4, pass2, but4, but2, round4, ldv, stv]
+    simp [finish_as, Stmt.assigned, h, groups, block, pass8, pass4, pass2, but8, ops8, outs8, List.range_succ, but4, but2, round8, round4, ldv, stv]
   have key := for_rule (inp := inp) (x := 20) (lo := c 0) (hi := q 1) (step := c 1)
     (body := .seq (.set .i64 21 ((q 1 - c 1 - q 20) * c B)) (.seq (block (groups 0 1)) (finish B))) (s := s)
     (fun i t => ∀ y, (y < 16 * ((r - i) * B) → rd .i32 (t.bufs.get 0) y = rd .i32 (s.bufs.get 0) y) ∧
@@ -435,7 +435,7 @@ theorem twoPass_ok {inp : Nat → ByteArray} {s : St} {a : Array UInt32} {ρ lb 
   obtain ⟨m1, m2⟩ := passA_ok (inp := inp) (f := val a) hBg hr (by omega) hg0 (slots_in hin hs) (by omega) o3
     (by rw [f3]; exact z0) (by rw [f3]; exact z1) q3 q1 q4 (Nat.two_pow_pos _)
   have n1 : rg ((passA B g).exec inp s3) 1 = r := (rg_exec (by
-    simp [passA, gather, scatter, each, Stmt.assigned, slots16, groups, block, pass4, pass2, but4, but2, round4, ldv, stv])).trans q3
+    simp [passA, gather, scatter, each, Stmt.assigned, slots16, groups, block, pass8, pass4, pass2, but8, ops8, outs8, List.range_succ, but4, but2, round8, round4, ldv, stv])).trans q3
   have zA : (((passA B g).exec inp s3).bufs.get 0).size = r * B * 128 := (exec_size ..).trans (by rw [f3]; exact z0)
   generalize (passA B g).exec inp s3 = s4 at m1 m2 n1 zA ⊢
   -- the second pass
@@ -482,17 +482,30 @@ theorem orderK_correct (a : Array UInt32) (hp : ∃ m, a.size = 2 ^ m) (hN : a.s
     show (true && decide ((BitVec.ofNat 64 (slots a).size).toNat < 2 ^ 63)) = true
     rw [v0, Bool.true_and, decide_eq_true_eq]; omega
   have run : orderK.run [.bytes (slots a)] = if switchBytes ≤ a.size * 8 then
-      (twoPass 8 4).exec (inputBuf [.bytes (slots a)]) s else (Walsh.callerK (.var 0) (.lit 0)).run [.bytes (slots a)] := by
+      (if bigBytes ≤ a.size * 8 then (twoPass 10 4).exec (inputBuf [.bytes (slots a)]) s
+        else (twoPass 8 4).exec (inputBuf [.bytes (slots a)]) s) else (Walsh.callerK (.var 0) (.lit 0)).run [.bytes (slots a)] := by
     subst hs
-    exact exec_ite ((EvN.lit switchBytes (by decide)).ule (b := q 0) r0)
+    refine (exec_ite ((EvN.lit switchBytes (by decide)).ule (b := q 0) r0)).trans ?_
+    exact congrArg (fun x => if switchBytes ≤ a.size * 8 then x else _)
+      (exec_ite ((EvN.lit bigBytes (by decide)).ule (b := q 0) r0))
   by_cases h : switchBytes ≤ a.size * 8
   · rw [ite_eq_left h] at run
     obtain ⟨m, hm⟩ := hp
-    have h12 : 12 ≤ m := (Nat.pow_le_pow_iff_right (a := 2) (by omega)).1 (by unfold switchBytes at h; omega)
-    obtain ⟨t1, t2, t3⟩ := twoPass_ok (inp := inputBuf [.bytes (slots a)]) (lb := 8) (lg := 4) (ρ := m - 12)
-      (by decide) (by decide) rfl (by rw [hm]; congr 1; omega) hN r0 b0 ok
-    rw [← run] at t1 t2 t3
-    exact ⟨t1, congrArg Res.buf t2, by rw [hu, Nat.zero_add] at t3; exact t3⟩
+    have two : ∀ lb, 4 ≤ lb → lb ≤ 28 → 2 ^ (lb + 4) ≤ a.size →
+        orderK.run [.bytes (slots a)] = (twoPass lb 4).exec (inputBuf [.bytes (slots a)]) s →
+        orderK.inBounds [.bytes (slots a)] = true ∧
+          orderK.denote [.bytes (slots a)] = .buf (slots (Walsh.naiveG id 0 a)) ∧
+          orderK.used [.bytes (slots a)] ≤ 4 * a.size + 32 := fun lb h4 h28 hs run => by
+      have hl : lb + 4 ≤ m := (Nat.pow_le_pow_iff_right (a := 2) (by omega)).1 (hm ▸ hs)
+      obtain ⟨t1, t2, t3⟩ := twoPass_ok (inp := inputBuf [.bytes (slots a)]) (lb := lb) (lg := 4) (ρ := m - (lb + 4))
+        h4 h28 rfl (by rw [hm]; congr 1; omega) hN r0 b0 ok
+      rw [← run] at t1 t2 t3
+      exact ⟨t1, congrArg Res.buf t2, by rw [hu, Nat.zero_add] at t3; exact t3⟩
+    by_cases g : bigBytes ≤ a.size * 8
+    · rw [ite_eq_left g] at run
+      exact two 10 (by decide) (by decide) (by unfold bigBytes at g; omega) run
+    · rw [ite_eq_right g] at run
+      exact two 8 (by decide) (by decide) (by unfold switchBytes at h; omega) run
   · rw [ite_eq_right h] at run
     refine ⟨(congrArg St.ok run).trans o1, (congrArg (fun s : St => Res.buf (s.bufs.get 0)) run).trans o2, ?_⟩
     exact Nat.le_of_eq ((congrArg St.used run).trans o3)
