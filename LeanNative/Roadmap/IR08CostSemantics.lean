@@ -219,7 +219,7 @@ theorem oom_loses_before_ranking (e : EmpiricalParams) :
     outranks e tight cpuMap oomCand = true ∧ outranks e tight oomCand cpuMap = false :=
   invalid_loses_before_ranking e tight oomCand cpuMap cpuMap_legal oomCand_illegal
 
-/-- info: 'IR08.par_span_le_seq_work' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'IR08.par_span_le_seq_work' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms par_span_le_seq_work
 

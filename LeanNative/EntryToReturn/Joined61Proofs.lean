@@ -887,7 +887,7 @@ theorem body_tail (n : Nat) : TailList (bodyPCs n) := by
   have q := rep (n/4) quadPCs (by unfold TailList quadPCs; decide)
   unfold TailList at *
   unfold bodyPCs
-  split <;> split <;> simp only [List.mem_append,List.mem_cons,List.not_mem_nil] <;> grind (splits := 40)
+  split <;> split <;> simp only [List.mem_append,List.mem_cons,List.not_mem_nil] <;> grind (branches := 40)
 
 theorem tag_tail (n : Nat) : TailList (taggedPCs n) := by
   have h := body_tail n

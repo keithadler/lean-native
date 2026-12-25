@@ -203,9 +203,12 @@ run_cmd do
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
-      unless [``propext, ``Quot.sound].contains dep do
+      unless LeanNative.Proofs.allowedPureAxioms.contains dep do
         throwError "unexpected axiom {dep} in {root}"
     logInfo m!"{root}: {deps}"
+  let classical := LeanNative.Proofs.auditClassicalUse (← getEnv) roots
+  unless classical.isEmpty do
+    throwError "RV32 dependency audit rejected {LeanNative.Proofs.renderConeViolations classical}"
   let violations := LeanNative.Proofs.auditExecutableCone (← getEnv) roots
   unless violations.isEmpty do
     throwError "RV32 dependency audit rejected {LeanNative.Proofs.renderConeViolations violations}"

@@ -65,6 +65,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import report  # noqa: E402
 
 ROOT = report.ROOT
+# elan's directory name for the toolchain pinned in `lean-toolchain`.
+TOOLCHAIN_DIR = Path('toolchains') / (
+    (ROOT / 'lean-toolchain').read_text(encoding='utf-8').strip().replace('/', '--').replace(':', '---'))
 MASK64 = (1 << 64) - 1
 
 # Exact x86-64 `.text` bytes certified in `LeanNative/Proofs/Continuity/SipRoundSlice.lean`
@@ -580,9 +583,9 @@ def validate_zero_emitc_lnir_artifact() -> dict:
         env['LEAN_NATIVE_KEEP_WORK_DIR'] = str(keep_dir)
         env['LEAN_NATIVE_TELEMETRY'] = 'off'
         env['SANDBOXED_TELEMETRY_MODE'] = 'off'
-        elan_bin = Path(os.environ.get('ELAN_HOME', Path.home() / '.elan')) / 'toolchains/leanprover--lean4---v4.36.0/bin'
-        if elan_bin.is_dir():
-            env['PATH'] = f"{elan_bin}:{env.get('PATH', '')}"
+        sysroot = pinned_sysroot()
+        env['LEAN_SYSROOT'] = str(sysroot)
+        env['PATH'] = f"{sysroot / 'bin'}:{env.get('PATH', '')}"
 
         proc = subprocess.run(
             [str(lean_native_bin), 'build-exe', '--backend=lnir', str(src_path), '-o', str(out_bin)],
@@ -721,18 +724,24 @@ def validate_zero_emitc_lnir_artifact() -> dict:
     }
 
 
+def pinned_sysroot() -> Path:
+    """Sysroot of the toolchain `lean-toolchain` pins. Builds and fingerprints both use this one."""
+    elan_home = Path(os.environ.get('ELAN_HOME', Path.home() / '.elan'))
+    cand = elan_home / TOOLCHAIN_DIR / 'bin/lean'
+    lean_bin = str(cand) if cand.is_file() else shutil.which('lean')
+    if not lean_bin:
+        raise ValueError('lean binary not found in ELAN_HOME or PATH')
+    version = subprocess.check_output([lean_bin, '--version'], text=True, cwd=ROOT)
+    pinned = TOOLCHAIN_DIR.name.rsplit('---v', 1)[1]
+    if f'version {pinned},' not in version:
+        raise ValueError(f'{lean_bin} is not the pinned Lean {pinned}: {version.strip()}')
+    return Path(subprocess.check_output([lean_bin, '--print-prefix'], text=True, cwd=ROOT).strip())
+
+
 def resolve_toolchain_pins(lean_native_bin: Path) -> dict:
     if platform.system() != 'Linux' or platform.machine() not in ('x86_64', 'amd64'):
         raise ValueError(f'SipRound L4 validator targets Linux x86_64, got {platform.system()} {platform.machine()}')
-    lean_bin = shutil.which('lean')
-    if not lean_bin:
-        elan_home = Path(os.environ.get('ELAN_HOME', Path.home() / '.elan'))
-        cand = elan_home / 'toolchains/leanprover--lean4---v4.36.0/bin/lean'
-        if cand.is_file():
-            lean_bin = str(cand)
-    if not lean_bin:
-        raise ValueError('lean binary not found in PATH or ELAN_HOME')
-    sysroot = Path(subprocess.check_output([lean_bin, '--print-prefix'], text=True).strip())
+    sysroot = pinned_sysroot()
     clang_path = sysroot / 'bin' / 'clang'
     if not clang_path.is_file():
         which_clang = shutil.which('clang')
@@ -800,9 +809,9 @@ def validate_slice_artifact(allow_uncommitted_inventory: bool = False) -> dict:
         env['LEAN_NATIVE_KEEP_WORK_DIR'] = str(keep_dir)
         env['LEAN_NATIVE_TELEMETRY'] = 'off'
         env['SANDBOXED_TELEMETRY_MODE'] = 'off'
-        elan_bin = Path(os.environ.get('ELAN_HOME', Path.home() / '.elan')) / 'toolchains/leanprover--lean4---v4.36.0/bin'
-        if elan_bin.is_dir():
-            env['PATH'] = f"{elan_bin}:{env.get('PATH', '')}"
+        sysroot = pinned_sysroot()
+        env['LEAN_SYSROOT'] = str(sysroot)
+        env['PATH'] = f"{sysroot / 'bin'}:{env.get('PATH', '')}"
 
         proc = subprocess.run(argv, cwd=ROOT, env=env, capture_output=True, text=True, timeout=180, check=False)
         if proc.returncode != 0:
@@ -883,8 +892,8 @@ def validate_slice_artifact(allow_uncommitted_inventory: bool = False) -> dict:
             'rot18_mutant_exit_code': zero_emitc_lnir['rot18_mutant_exit_code'],
         },
         'residual_tcb': [
-            'frontend (Lean 4.36 elaborator + .impure LCNF + EmitC for _lean_main I/O harness)',
-            'kernel (Lean 4.36 kernel + OmniEval/LLVMAst/x86-64 specification adequacy)',
+            'frontend (Lean 4.37 elaborator + .impure LCNF + EmitC for _lean_main I/O harness)',
+            'kernel (Lean 4.37 kernel + OmniEval/LLVMAst/x86-64 specification adequacy)',
             'runtime (libleanshared.so stdin/stdout and Nat/UInt64 boundary conversion in _lean_main)',
             'toolchain (lld relocation patching outside l_sipRoundV1/l_rotl64Sip 0-relocation .text bodies)',
             'host (Linux x86-64 loader, OS, and CPU hardware)',

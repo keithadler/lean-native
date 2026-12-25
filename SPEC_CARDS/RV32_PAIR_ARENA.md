@@ -1,6 +1,6 @@
 # Paired-register checked arena
 
-Run `python3 -B scripts/check_rv32_pair_arena.py` with Lean 4.36 and
+Run `python3 -B scripts/check_rv32_pair_arena.py` with Lean 4.37 and
 Clang/LLD 18. The fixture lowers `Arena.copy` and `Arena.xorBytes` with
 64-bit `USize` and links an RV32IM test adapter with a 64 KiB arena at
 `0x40000`. SHA-256 of the unmodified linked file:

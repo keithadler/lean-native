@@ -19,8 +19,8 @@ concurrency:
 env:
   TURBO_LEAN_REMOTE_CACHE: ""
   LAKE_ARTIFACT_CACHE: "false"
-  # Every Lean v4.36 thread reserves a 1 GiB stack and mimalloc a 1 GiB arena,
-  # so an idle `lake`/`lean` carries 5-10 GB of private VmData (RssAnon ~60 MB).
+  # Every Lean 4 thread reserves a 1 GiB stack and mimalloc a 1 GiB arena,
+  # so an idle `lake`/`lean` (measured on v4.36) carries 5-10 GB of private VmData (RssAnon ~60 MB).
   # fork() is charged that VmData, giving instant ENOMEM on lean-4vcpu
   # microVMs. 64 MiB stacks + 64 MiB arena reserve: lake 5.0 -> 2.2 GB,
   # lean 9.6 -> 1.9 GB; full Tier-0 build verified with no stack overflow.

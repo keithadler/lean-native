@@ -6,11 +6,11 @@ This document specifies the modular architecture of `lean-native`, its intermedi
 
 ## 1. End-to-End Compilation & Verification Architecture
 
-`lean-native` hooks into Lean 4 (`v4.36.0`) after elaboration and type erasure, replacing unverified C emission (`IR -> C -> clang`) with a clean-room intermediate representation (`LNIR0`), pure-kernel verified transformations and certificate gates, and verified target lowerings:
+`lean-native` hooks into Lean 4 (`v4.37.1`) after elaboration and type erasure, replacing unverified C emission (`IR -> C -> clang`) with a clean-room intermediate representation (`LNIR0`), pure-kernel verified transformations and certificate gates, and verified target lowerings:
 
 ```mermaid
 flowchart LR
-    subgraph Frontend["Lean 4 Frontend (v4.36.0)"]
+    subgraph Frontend["Lean 4 Frontend (v4.37.1)"]
         Expr["Kernel Lean.Expr"] --> LCNF["LCNF (.mono / .impure)"]
     end
 

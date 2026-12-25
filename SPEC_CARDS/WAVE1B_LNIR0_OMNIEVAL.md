@@ -58,7 +58,7 @@
 - `validateRuntimeShimCall_rejects_bad_arity_and_ret`: proves wrong-arity `[.ptr 0]` and wrong-return `.int .i64` calls to `lean_native_rt_nat_add` fail closed (`= false`).
 
 ### Unchecked (Caller Obligations & TCB — listed in [`TRUSTED.md`](../TRUSTED.md))
-- Lean 4.36 frontend elaboration (`Lean.Elab.runFrontend`), LCNF generation, `bv_decide` LRAT checker, `runtime/lean_native_rt.c` forwarding to `<lean/lean.h>`, and host `clang` / `objcopy` / linker toolchain.
+- Lean frontend elaboration (`Lean.Elab.runFrontend`), LCNF generation, `bv_decide` LRAT checker, `runtime/lean_native_rt.c` forwarding to `<lean/lean.h>`, and host `clang` / `objcopy` / linker toolchain.
 - Note on `BackendReceipt.provedDecls` (`ast_roundtrip_verified_decls`): in `lean-native build-exe` / `backend-plan`, `proved_decls` accounts for declarations lowered exclusively through the `ppModule_roundtrip`-verified `LLVMAst` pipeline (zero string fallback, zero `@llvm.trap`). Whole-function semantic simulation from `OmniEval` across `LLVMLower` CFGs into `LLVMAst.execModule` for arbitrary heap-allocating functions is unchecked in Wave 1B; per-cone semantic pass equivalence (`OmniEval` `RefinesOn` and `VeIR` leaf bitvector certificates) is verified separately in Wave 2B (`LeanNativeProofs` + `lean-native optimize` `certs/`).
 
 ### Outside Scope (Wave 1B)

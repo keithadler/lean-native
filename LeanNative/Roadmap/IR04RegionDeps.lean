@@ -241,30 +241,30 @@ end IR04RegionDeps
 #guard_msgs in
 #print axioms IR04RegionDeps.depGraphSize_indep_n
 
-/-- info: 'IR04RegionDeps.checkFlowLegal_sound' depends on axioms: [propext] -/
+/-- info: 'IR04RegionDeps.checkFlowLegal_sound' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms IR04RegionDeps.checkFlowLegal_sound
 
-/-- info: 'IR04RegionDeps.positive_mapReduce' depends on axioms: [propext] -/
+/-- info: 'IR04RegionDeps.positive_mapReduce' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms IR04RegionDeps.positive_mapReduce
 
-/-- info: 'IR04RegionDeps.positive_adler' depends on axioms: [propext] -/
+/-- info: 'IR04RegionDeps.positive_adler' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms IR04RegionDeps.positive_adler
 
-/-- info: 'IR04RegionDeps.reject_conflictingWrite' depends on axioms: [propext] -/
+/-- info: 'IR04RegionDeps.reject_conflictingWrite' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms IR04RegionDeps.reject_conflictingWrite
 
-/-- info: 'IR04RegionDeps.reject_aliasConflict' depends on axioms: [propext] -/
+/-- info: 'IR04RegionDeps.reject_aliasConflict' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms IR04RegionDeps.reject_aliasConflict
 
-/-- info: 'IR04RegionDeps.reject_sub_reorder' depends on axioms: [propext] -/
+/-- info: 'IR04RegionDeps.reject_sub_reorder' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms IR04RegionDeps.reject_sub_reorder
 
-/-- info: 'IR04RegionDeps.reject_adler_reorder' depends on axioms: [propext] -/
+/-- info: 'IR04RegionDeps.reject_adler_reorder' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms IR04RegionDeps.reject_adler_reorder

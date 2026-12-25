@@ -22,6 +22,10 @@ exports `ELAN_TOOLCHAIN` from the repository pin before entering the model or te
 and checks the active Lean version. The generated model's own older toolchain is not the replay
 toolchain.
 
+**Toolchain.** These replays were last run on Lean 4.36 and have not been rerun on 4.37.1. They still
+allow only `propext` and `Quot.sound`. Lean 4.37's bitwise operations use `Classical.choice`, so
+expect the axiom check to reject roots that mention them.
+
 * `ports` checks the generated reads and writes for all 32 register indices
   against named Sail register effects. Zero reads as zero and ignores writes.
   `distinct` rules out aliasing between different indices.

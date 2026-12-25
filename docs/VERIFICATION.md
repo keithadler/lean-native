@@ -1,6 +1,6 @@
 # `lean-native` Verification Architecture, Trust Boundaries & Coverage Model
 
-This document defines what `lean-native` proves in the Lean 4 (`v4.36.0`) kernel, how semantic layers compose, what remains in the Trusted Computing Base (TCB), and how verification coverage is measured without inflation.
+This document defines what `lean-native` proves in the Lean 4 (`v4.37.1`) kernel, how semantic layers compose, what remains in the Trusted Computing Base (TCB), and how verification coverage is measured without inflation.
 
 ---
 
@@ -8,8 +8,9 @@ This document defines what `lean-native` proves in the Lean 4 (`v4.36.0`) kernel
 
 Every theorem counted toward `lean-native` verification must satisfy:
 
-1. **Pure Lean 4.36.0 Kernel Axioms Only**:
+1. **Pure Lean 4.37.1 Kernel Axioms Only**:
    - **Main compiler & proof audit**: `#verify_lean_native_axioms` in [`LeanNative/Proofs/AxiomAudit.lean`](../LeanNative/Proofs/AxiomAudit.lean) walks both `Lean.collectAxioms` and a direct `ConstantInfo` DAG audit (`AxiomCone.auditCone`, catching `.opaqueInfo`, `isPartial`, and `isUnsafe`) to enforce that every registered theorem in `pureKernelTheorems` depends **only** on Lean's three standard logical axioms (`propext`, `Classical.choice`, `Quot.sound`).
+   - **RV32 write theorems**: until Lean 4.36 these were held to `propext` and `Quot.sound`. Lean 4.37 defines `&&&`, `|||`, `^^^` and `~~~` on fixed-width integers and `l[n]?` on lists through well-founded recursion that uses `Classical.choice`, so a statement that mentions them depends on it. The theorems that do not reach those definitions (`choiceFreeWriteRoots`) keep the strict rule; the others may use the three axioms above, and `AxiomCone.auditClassicalUse` limits how: it walks their whole cone, including Lean's library, and rejects every constant that names `Classical.choice` except `WellFounded.fixF` and `WellFounded.FixGraph.nonempty`, the two behind well-founded recursion. A theorem that reaches choice through `Classical.em` or `Exists.choose` is rejected. The limit applies to every registered theorem in the RV32 namespaces that `#verify_lean_native_axioms` selects, including ones added later, and the audit fails if a selected theorem free of choice is missing from `choiceFreeWriteRoots`. A theorem may define something by well-founded recursion, which needed no axiom in Lean 4.36, but one that uses `WellFounded.fix_eq` is rejected.
    - **Standalone external bridges**: External pin packages under `verification/{lean-mlir,lnsym,sail-riscv,lachesis}-bridge/` define their own `#verify_*_bridge_axioms` pure-kernel checks (pinned to their upstream Lean toolchains, e.g. `v4.35.0` for `lachesis-bridge`), while Python drift/token/pin gates (`scripts/check_*_bridge_sync.py`) run in `.github/workflows/roadmap-conformance.yml` (blocking on matching paths) and `tier1-bridges` (advisory on unrelated PRs) so upstream research packages never enter the default `LeanNative` build DAG.
    - **Negative test isolation**: Deliberate negative probes (such as `coneProbeAxiom` in `LeanNative/Tests/AxiomConeTests.lean`) live exclusively in `LeanNativeTests`, line-locked in [`TRUSTED.md`](../TRUSTED.md) and isolated from `LeanNative` and `LeanNativeProofs` by `TrustedGate` target layering.
 2. **Zero Compiler-Trust Shortcuts**:

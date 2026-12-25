@@ -26,7 +26,7 @@ false on mapped `rom` bytes), and loaded-image transport.
 
 **Theorems.** `Anf.eval_not`, `Anf.eval_xor`, `Anf.eval_and?`, `Anf.eval_or?`,
 `SymByte.eval_*`, and `SymWord.eval_*` prove constructive bit-level soundness
-without `Classical.choice` or canonical-order assumptions (`toggleNat` and
+without using `Classical.choice` in this repository or canonical-order assumptions (`toggleNat` and
 `togglePair` cancel equal terms modulo 2). `stepSym_sound`, `scanSym_sound`,
 `loaded_scanSym`, and `loaded_ret_step` prove that a successful symbolic scan
 plus loaded code and `.rodata` images imply exact concrete `mappedRun`
@@ -42,7 +42,9 @@ overlapping layouts (`overlapLayout_rejected`), symbolic branches
 word accesses (`unalignedWord_rejected`), and mutated instructions
 (`chiMutant_rejected`). All 45 theorems in `RV32MappedPermissions`,
 `RV32Anf`..`RV32SymEval`, and `RV32AnfTests` are registered in
-`LeanNative/Proofs/AxiomAudit.lean` (`{propext, Quot.sound}` only). In the
+`LeanNative/Proofs/AxiomAudit.lean` (`{propext, Quot.sound}`, plus the `Classical.choice` that
+Lean 4.37's own well-founded recursion uses, except for the three listed in
+`choiceFreeWriteRoots`). In the
 signer checkout, `python3 -B scripts/check_checked_permute.py` uses `scanSym`
 and `loaded_scanSym` to verify all 24 rounds (`494,488` steps) of linked
 `l_LeanKey_Fast_permute` (`0x1003a..0x10ec2` and `.rodata` `0x1a59c..0x1a650`)

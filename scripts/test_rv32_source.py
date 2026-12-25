@@ -40,12 +40,22 @@ def check(project, definitions, body, expected=None):
 
 
 if __name__ == '__main__':
-    probe = 'import LeanNative.Proofs.AxiomCone\ndef choiceProbe : Nat := Classical.choice (inferInstance : Nonempty Nat)\n'
-    rejection = subprocess.run(['lake', 'env', 'lean', '-j2', '--stdin'], input=probe + axiom_guard(['choiceProbe']),
-                               text=True, cwd=ROOT, env=dict(os.environ, ELAN_TOOLCHAIN=TOOLCHAIN),
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
-    if rejection.returncode != 1 or 'unexpected axiom Classical.choice in choiceProbe' not in rejection.stdout:
-        raise RuntimeError(f'axiom guard did not reject choice: {rejection.stdout}')
+    # The last probe reaches choice only through Lean's own bitwise operations, which the guard allows.
+    for definition, expected in (
+            ('noncomputable def choiceProbe : Nat := Classical.choice (inferInstance : Nonempty Nat)',
+             'choiceProbe (uses Classical.choice directly)'),
+            ('noncomputable def choiceProbe (h : ∃ n : Nat, n = n) : Nat := h.choose',
+             '(uses Classical.choice directly)'),
+            ('def choiceProbe (a b : UInt32) : UInt32 := a ||| b', None)):
+        probe = f'import LeanNative.Proofs.AxiomCone\n{definition}\n'
+        result = subprocess.run(['lake', 'env', 'lean', '-j2', '--stdin'], input=probe + axiom_guard(['choiceProbe']),
+                                text=True, cwd=ROOT, env=dict(os.environ, ELAN_TOOLCHAIN=TOOLCHAIN),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        if expected is None:
+            if result.returncode != 0 or 'Classical.choice' not in result.stdout:
+                raise RuntimeError(f'axiom guard rejected {definition}: {result.stdout}')
+        elif result.returncode != 1 or expected not in result.stdout:
+            raise RuntimeError(f'axiom guard did not reject {definition}: {result.stdout}')
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory) / 'linked'
         (Path(directory) / 'actual').mkdir()

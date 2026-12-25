@@ -12,7 +12,7 @@ _Open, Formally Verified Optimizing Compiler & Autonomous Optimization Research 
 
 ## 1. Mission & Fundamental Principle
 
-`lean-native` is evolving from an alternative code generator for Lean 4 (`v4.36.0`) into six reinforcing capabilities:
+`lean-native` is evolving from an alternative code generator for Lean 4 (`v4.37.1`) into six reinforcing capabilities:
 
 1. **Production-quality optimizing compiler** for real Lean 4 programs (`--backend=lnir|hybrid|lake-llvm`).
 2. **Explicit, independently checkable semantic guarantees** progressively composed from kernel `Lean.Expr` / `LCNF` through `LNIR0` and `LLVMAst` down to executed CPU, MCU, and GPU artifacts.

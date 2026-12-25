@@ -18,7 +18,7 @@ Each entry names its files with their exact line counts, which `lean-native lint
 
 ## Trusted by every Lean program and native build
 
-The Lean 4 (`v4.36.0`) kernel, elaborator, LCNF compiler frontend, and runtime (`lean.h`,
+The Lean 4 (`v4.37.1`) kernel, elaborator, LCNF compiler frontend, and runtime (`lean.h`,
 `libleanshared`), `clang` / LLVM (`llc`, `lld`, `objcopy`, `nm`), the operating system, and the
 host CPU hardware.
 
@@ -48,7 +48,7 @@ host CPU hardware.
     spellings are documentation macros for `lean_object *`), and matches the closed signature table
     in `LeanNative/Backend/RuntimeAbi.lean` (checked in CI by `scripts/check_runtime_abi_sync.py`).
     The Wave 1 shims' slot types were read from each `@[extern]` declaration's impure signature in
-    the 4.36 toolchain, the same signature `LCNFIngest` lowers the call site from.
+    the 4.37 toolchain, the same signature `LCNFIngest` lowers the call site from.
   - The 11 `libleanshared` prototypes match the declarations `EmitC` emits for the same functions
     (world tokens erased).
   - `lean_native_rt_is_exclusive_obj` checks `!lean_is_scalar(a0) && lean_is_exclusive(a0)` before
@@ -169,7 +169,7 @@ the runtime.
 ### Nullary constant reads and project FFI calls
 
 `LeanNative/IR/LCNFIngest.lean`, 823 lines\
-`LeanNative/Driver/BuildExe.lean`, 1125 lines
+`LeanNative/Driver/BuildExe.lean`, 1123 lines
 
 - **Does:** A call to a nullary non-extern constant becomes a call to `__lnir_const_<sym>`, and
   `BuildExe.constReadWrappers` appends `LEAN_EXPORT <cType> __lnir_const_<sym>(void) { return <expr>; }`
@@ -214,7 +214,7 @@ the runtime.
 
 ### Cone-audit rejection fixture
 
-`LeanNative/Tests/AxiomConeTests.lean`, 235 lines
+`LeanNative/Tests/AxiomConeTests.lean`, 265 lines
 
 - **Does:** Declares a local `axiom coneProbeAxiom` and asserts at elaboration time that
   `auditCone` rejects a theorem reaching it through an instance and an auxiliary definition, and an

@@ -1370,6 +1370,7 @@ private theorem execBlockBy_mark (R : RunCall) (preds : List BlockLabel) (fn : L
       · rfl
     have hlab : (markOne preds b).label = b.label := markOne_label preds b
     rw [execBlockBy, execBlockBy, hphis, hbody]
+    dsimp only
     cases hex : execInstrsBy R (commitPhis st (evalPhis st st.prevBlock b.phis)) b.body with
     | inl out => cases out <;> rfl
     | inr st' =>

@@ -45,7 +45,7 @@
 
 ## Quick Start
 
-Requires Lean `v4.36.0` (via `elan`), `clang` (>= 16), `binutils`, and Python 3.11+.
+Requires Lean `v4.37.1` (via `elan`), `clang` (>= 16), `binutils`, and Python 3.11+.
 
 ```bash
 turbo-lean cache pull && turbo-lean build                    # fallback without turbo-lean: LEAN_NUM_THREADS=2 lake build
@@ -76,7 +76,7 @@ your .lean code ──lean──▶ compiler IR ──ingest──▶ LNIR ─�
 
 **Assumed without proof** (line-locked in [`TRUSTED.md`](TRUSTED.md); full `10 targets × 8 distinctions` matrix in [`observatory/REPORT.md`](observatory/REPORT.md)):
 
-- **Lean frontend:** Lean `v4.36.0`'s kernel, elaborator, `@[csimp]` replacement dispatch, and general `Expr → LCNF` compiler passes.
+- **Lean frontend:** Lean `v4.37.1`'s kernel, elaborator, `@[csimp]` replacement dispatch, and general `Expr → LCNF` compiler passes.
 - **Toolchain, runtime & OS:** `clang`/LLVM codegen outside the validated binary slices above, the system linker (`lld`, `objcopy`, `nm`), Lean's C runtime (`libleanshared`, `<lean/lean.h>` layout, FFI), POSIX `pthreads`, the C11/CPU weak memory model, and hardware.
 - **Out of scope today:** `Float`/`Float32` (delegated to stock Lean in `hybrid` mode), concurrent reference counting on shared heap objects, non-terminating runs, and physical GPU execution in CI.
 

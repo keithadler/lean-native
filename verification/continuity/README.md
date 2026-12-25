@@ -81,7 +81,7 @@ Running `lean-native build-exe --backend=hybrid --lto=off` once with
 
 ## Remaining discontinuities (`proof_gap_ledger`)
 
-`front` and `lcnf` remain `L0` (Lean 4.36 elaborator and `.impure` LCNF lack a formal
+`front` and `lcnf` remain `L0` (Lean 4.37 elaborator and `.impure` LCNF lack a formal
 operational semantics in Lean; `ingest` is `L1` syntactic uniqueness only). Boxed-wrapper
 `ByteMem` lowering across internal scalar helper calls (`heap`, `L2`), general Clang `-O3`
 x86-64 translation validation beyond the kernel-decoded slice functions, narrow-integer

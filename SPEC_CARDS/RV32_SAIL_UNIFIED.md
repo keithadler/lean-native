@@ -73,6 +73,10 @@ against the generated `LeanRV32D` originals by `Kernel.isDefEq` before proofs ru
   and `randomizerKeccakE2ERun_sail` to lift `CheckedRandomizerKeccak.randomizerKeccakE2ERun`
   end-to-end into `SignerSail.Retires`.
 
+**Toolchain.** These replays were last run on Lean 4.36 and have not been rerun on 4.37.1. They still
+allow only `propext` and `Quot.sound`. Lean 4.37's bitwise operations use `Classical.choice`, so
+expect the axiom check to reject roots that mention them.
+
 ## Epistemic Boundaries
 
 * **Proved (`kernel-checked`)**: Every listed root depends only on `{propext, Quot.sound}` with

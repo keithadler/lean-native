@@ -247,18 +247,18 @@ theorem zero_mul_select_replay :
     (select 2 leftZero).1 = .lit 0 := by
   decide
 
-/-- info: 'IR14EGraphExtract.replayDeriv_sound' depends on axioms: [propext] -/
+/-- info: 'IR14EGraphExtract.replayDeriv_sound' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms replayDeriv_sound
 
-/-- info: 'IR14EGraphExtract.matches_exhaustive_small_optimum' depends on axioms: [propext] -/
+/-- info: 'IR14EGraphExtract.matches_exhaustive_small_optimum' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms matches_exhaustive_small_optimum
 
-/-- info: 'IR14EGraphExtract.heldout_budget_comparison' depends on axioms: [propext] -/
+/-- info: 'IR14EGraphExtract.heldout_budget_comparison' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms heldout_budget_comparison
-/-- info: 'IR14EGraphExtract.zero_mul_select_replay' depends on axioms: [propext] -/
+/-- info: 'IR14EGraphExtract.zero_mul_select_replay' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms zero_mul_select_replay
 end IR14EGraphExtract
