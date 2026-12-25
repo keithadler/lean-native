@@ -1,4 +1,4 @@
-import LeanNative.Proofs.Par.ParCheck
+import LeanNative.Proofs.Par.LL.Check
 import LeanNative.Proofs.Par.Fold.Source
 
 /-! # Adler-32 as an example
@@ -67,5 +67,19 @@ theorem adler_parallel {A : Arrays} {m m' : Module} {f W minN} (hi : installPar 
     refine (BitVec.toNat_and ..).trans ((Nat.and_two_pow_sub_one_eq_mod _ 32).trans ?_)
     exact Nat.mod_eq_of_lt (by have := (adler32 d).toNat_lt; simpa using this)
   rw [this]; exact hr h' c p
+
+open LL LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst in
+/-- The same for the finished LLVM module that `threadsOk` accepted, under the premises `Runtime` and `Threads`. -/
+theorem adler_module {m : Module} {ll : LLVMModule} {f : String} {W minN : Nat}
+    (h : threadsOk m ll f (.fold adlerF) W minN = true) {O : Oracle} (R : Runtime O)
+    {gl : List (GlobalSym × BitVec 64)} {a : BitVec 64} (ha : gl.lookup (startName f) = some a)
+    (T : Threads O R.Room rtNames ll gl (startName f) a)
+    {μ : ByteMem} {a' : Nat} {d : ByteArray} (hd : Arr μ a' d) (hm : LL.Heap μ) (hr : R.Room ((2 + T.cost) * W) μ) :
+    ∃ μ', μ'.allocs = μ.allocs ∧ LL.Keeps (fun _ => True) μ μ' ∧
+      Gives ll O gl (.int .i32) f [.ptr (BitVec.ofNat 64 a')] μ (.bits .i32 (adler32 d).toBitVec) μ' := by
+  have t := threads_ok_fold h R ha T hd hm hr
+  rw [← adler_eq] at t
+  have e : BitVec.ofNat 32 (adler32 d).toNat = (adler32 d).toBitVec := BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (adler32 d).toNat_lt)
+  exact e ▸ t
 
 end ThreadRules

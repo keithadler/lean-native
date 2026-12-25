@@ -2684,6 +2684,7 @@ def pureKernelTheorems : List Name :=
   , ``ThreadRules.LL.threads_ok
   , ``ThreadRules.LL.names_of_check
   , ``ThreadRules.LL.threads_ok_checked
+  , ``ThreadRules.LL.threads_ok_fold
   , ``ThreadRules.LL.threads_ok_orc
   , ``ThreadRules.Fold.join_law
   , ``ThreadRules.Fold.chunks_law
@@ -2698,6 +2699,7 @@ def pureKernelTheorems : List Name :=
   , ``ThreadRules.adler_eq
   , ``ThreadRules.adler_law
   , ``ThreadRules.adler_parallel
+  , ``ThreadRules.adler_module
   ]
 
 elab "#verify_lean_native_axioms" : command => do
