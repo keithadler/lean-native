@@ -1,0 +1,8 @@
+Feas.Exec rc=0 0.19 324404 0.19
+Feas.Sum rc=0 0.87 337048 0.86
+Feas.SumCheck rc=0 0.18 316168 0.18
+Feas.Lanes rc=0 0.34 317228 0.34
+Feas.Words rc=0 0.26 310696 0.26
+Feas.SveOps rc=0 0.89 340968 0.88
+Feas.Compact rc=0 0.49 342056 0.49
+Feas.CompactCheck rc=0 0.20 321268 0.20
