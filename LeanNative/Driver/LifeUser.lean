@@ -22,10 +22,10 @@ theorem accepts_iff (n : Nat) (g : ByteArray) : Accepts n g ↔
 theorem user_life {f : Nat → ByteArray → ByteArray} (eq : f = life) (n : Nat) (g : ByteArray)
     (hit : Accepts n g) :
     let xs := [Arg.word .i64 (BitVec.ofNat 64 n), .bytes g]
-    (grid 8 3 2).inBounds xs = true ∧ (grid 8 3 2).denote xs = .buf (f n g) ∧
-    (grid 8 3 2).used xs = scratch n ∧ (f n g).size = g.size := by
+    (bands).inBounds xs = true ∧ (bands).denote xs = .buf (f n g) ∧
+    (bands).used xs = scratch n ∧ (f n g).size = g.size := by
   subst f; obtain ⟨p,l,m,b⟩ := (accepts_iff n g).mp hit
-  obtain ⟨o,h,c⟩ := grid_correct n g p m l b
+  obtain ⟨o,h,c⟩ := bands_correct n g p m l b
   refine ⟨o,h,c,?_⟩
   obtain ⟨w,rfl⟩ := m; exact (passes_correct b 8).1.1.trans b.1.symm
 

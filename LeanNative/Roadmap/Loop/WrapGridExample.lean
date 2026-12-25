@@ -13,17 +13,17 @@ namespace LeanNative.Loop.Demo.Cells
 
 open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 open LeanNative.LoopABI (Ptr Object)
-open LeanNative.KRules (grid binary)
-open LeanNative.Life (Accepts scratch accepts_iff)
+open LeanNative.KRules (binary)
+open LeanNative.Life (Accepts scratch accepts_iff bands)
 open E3 (tagged)
 
 abbrev gridV : Checked := gridChecked "cells" "cells_original" "cells_inner" true
 
 def gridModule : LLVMModule :=
-  let M := wrapInto gridV.inner (lowerModule (grid 8 3 2))
+  let M := wrapInto gridV.inner (lowerModule bands)
   { M with fns := M.fns ++ [lower binary, Checked.oneOut gridV.inner.old gridV.old, gridV.front] }
 
-theorem gridModule_placed : gridV.placed (grid 8 3 2) binary gridModule = true := by decide +kernel
+theorem gridModule_placed : gridV.placed bands binary gridModule = true := by decide +kernel
 
 /-- Three live cells in a row. -/
 @[irreducible] def cells : ByteArray := ⟨(Array.range 4096).map fun i => if i / 3 = 700 then 1 else 0⟩

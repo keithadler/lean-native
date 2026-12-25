@@ -1,5 +1,5 @@
 import LeanNative.Driver.LifeTorus
-import LeanNative.Driver.KRules
+import LeanNative.Driver.LifeBandK
 
 namespace LeanNative.Life
 open Loop

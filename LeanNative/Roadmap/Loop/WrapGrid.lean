@@ -7,7 +7,7 @@ import LeanNative.Roadmap.Loop.GridSource
 # A step on a square grid, from the Lean function to the called function
 
 The function has a `Nat` and a `ByteArray`. The kernel `KRules.binary` reads the grid first; the kernel
-`KRules.grid 8 3 2` is called if every byte is 0 or 1, the side is a multiple of 64 and the size fits.
+`Life.bands` is called if every byte is 0 or 1, the side is a multiple of 64 and the size fits.
 -/
 
 set_option linter.unusedSimpArgs false
@@ -16,11 +16,11 @@ namespace LeanNative.Loop
 
 open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 open LeanNative.LoopABI (Ptr Object)
-open LeanNative.Life (Accepts scratch)
-open LeanNative.KRules (grid binary)
+open LeanNative.Life (Accepts scratch bands)
+open LeanNative.KRules (binary)
 open E3 (tagged tagged_bit tagged_shr tagged_shl)
 
-theorem grid_wraps (name old : String) (o : Bool) : (gridDesc name old o).Wraps (grid 8 3 2) :=
+theorem grid_wraps (name old : String) (o : Bool) : (gridDesc name old o).Wraps bands :=
   ⟨rfl, rfl, by decide +kernel, rfl⟩
 
 /-- `binary` is a kernel that only reads. -/
@@ -81,7 +81,7 @@ check, for every byte array object `p` with the value `g`:
 * a number that is an object (even pointer): the same. -/
 def ComputesGrid (f : Nat → ByteArray → ByteArray) (name : String) : Prop :=
   ∀ {A : Allocator} (R : Runtime A) (old inner : String) (owned : Bool) (M : LLVMModule),
-    (gridChecked name old inner owned).placed (grid 8 3 2) binary M = true →
+    (gridChecked name old inner owned).placed bands binary M = true →
   ∀ (st : ExecState), WF st.mem → ∀ (p : Ptr) (g : ByteArray), Object st.mem p 1 g.size g →
     (∀ n, n < 2 ^ 63 → ∀ (rest : List Ptr), R.refs.Refs st.mem ((if owned then [p] else []) ++ rest) →
       (Accepts n g → A.Room (scratch n + allocCost (24 + n * n)) st.mem) →
@@ -112,7 +112,7 @@ theorem grid_scan (n : Nat) (g : ByteArray) : ∃ x : BitVec 64,
 
 /-- A call of the wrapper around the main kernel, for an array of bytes 0 and 1 (`ha`). -/
 theorem grid_inner {A : Allocator} (R : Runtime A) {inner : String} {owned : Bool} {M : LLVMModule}
-    (hi : (gridDesc inner (inner ++ "_old") owned).placed (grid 8 3 2) M = true) (st : ExecState) (hm : WF st.mem)
+    (hi : (gridDesc inner (inner ++ "_old") owned).placed bands M = true) (st : ExecState) (hm : WF st.mem)
     {p : Ptr} {g : ByteArray} (ho : Object st.mem p 1 g.size g) {n : Nat} (hn : n < 2 ^ 63) (hg : g.size < 2 ^ 63)
     (ha : Accepts n g ↔ (0 < n ∧ n < 2 ^ 31 ∧ 64 ∣ n ∧ g.size = n * n)) {rest : List Ptr}
     (href : R.refs.Refs st.mem ((if owned then [p] else []) ++ rest))
@@ -152,7 +152,7 @@ theorem grid_inner {A : Allocator} (R : Runtime A) {inner : String} {owned : Boo
   constructor
   · intro h'
     obtain ⟨v, m', e, k1, k2, k3, k4⟩ := h1 (hit.mpr h')
-    obtain ⟨q, b, e, rfl, e'⟩ : ∃ q b, (grid 8 3 2).denote [.word .i64 (BitVec.ofNat 64 n), .bytes g] = .buf b ∧
+    obtain ⟨q, b, e, rfl, e'⟩ : ∃ q b, bands.denote [.word .i64 (BitVec.ofNat 64 n), .bytes g] = .buf b ∧
       v = .ptr q ∧ New st.mem m' q 1 248 1 b.size b := e
     obtain rfl : Grid.life n g = b := Res.buf.inj ((Life.user_life Grid.life_eq n g h').2.1.symm.trans e)
     rw [hown] at k1

@@ -12,8 +12,6 @@ set_option maxHeartbeats 3000000
 theorem cell_eq (src dst a b c x : Q) : cell src dst a b c x 3 2 false = scalarBlock src dst a b c x := by rfl
 def Matches (src dst a b c x : Q) (o : Bool) := vectorCell src dst a b c x 3 2 o =
     vectorBlock src dst a b c x o
-def wQ := q 0 >>> 6
-def pitchQ := wQ+2
 def rowQ := q 5*pitchQ+1
 def upQ := Exp.sel (.cmp .eq (q 5) 0) (q 0-1) (q 5-1) * pitchQ + 1
 def downQ := Exp.sel (.cmp .eq (q 5+1) (q 0)) 0 (q 5+1) * pitchQ + 1

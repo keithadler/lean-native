@@ -187,7 +187,7 @@ def table : List Proved := [
       stage := Loop.Hist.histS
       pays := fun W => s!"bytes >= {Loop.Hist.payFrom W}"
       lib := `LeanNative.Loop.user_histogram_par, statement := `LeanNative.Loop.ComputesBytesPar } },
-  { kernel := KRules.grid 8 3 2
+  { kernel := Life.bands
     more := [KRules.binary, Loop.gridOwn]
     shape := fun name old owned new ext => .ok <|
       if owned then .consuming (Loop.gridCheckedOwn name old (innerName new name) (new ("k2_mid_" ++ name)) ext) Loop.gridOwn KRules.binary

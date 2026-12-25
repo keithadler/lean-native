@@ -1,5 +1,6 @@
 import LeanNative.Roadmap.Loop.OwnDesc
 import LeanNative.Roadmap.Loop.CheckDesc
+import LeanNative.Driver.LifeBandK
 
 /-!
 # A checked function that writes the result into its argument
@@ -135,7 +136,7 @@ def fresh (M : LLVMModule) : Bool :=
 end CheckedOwn
 
 /-- The grid kernel that works in the memory of the grid. -/
-def gridOwn : K := (KRules.grid 8 3 2).consume "k2_grid_own" 1
+def gridOwn : K := Life.bands.consume "k2_grid_own" 1
 
 def gridCheckedOwn (name old inner mid : String) (ext : Option ParamAttr) : CheckedOwn :=
   ⟨gridChecked name old inner true, mid, gridOwn.name, ext⟩

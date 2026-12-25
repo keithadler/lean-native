@@ -213,7 +213,7 @@ def ETwoStep (n : Nat) (g : ByteArray) : ByteArray :=
     (ByteArray.emptyWithCapacity (n * n))
 def ETwoRoot (n : Nat) (g : ByteArray) : ByteArray := Nat.fold {k} (fun _ _ g => ETwoStep n g) g\n"
   return ⟨"bit-stencil", pat, [(`ETwoRoot,n), (`ETwoNear,near), (`ETwoStep,step)],
-    { abi := .grid, kernel := KRules.grid k a b, checkInput := some KRules.binary }, []⟩
+    { abi := .grid, kernel := if k == 8 && a == 3 && b == 2 then Life.bands else KRules.grid k a b, checkInput := some KRules.binary }, []⟩
 
 private def chain : Expr → List Expr
   | .letE _ _ v b _ => v :: chain b

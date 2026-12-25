@@ -1,4 +1,4 @@
-import LeanNative.Driver.LifeGrid
+import LeanNative.Driver.LifeBands
 
 namespace LeanNative.Life
 open Loop KRules

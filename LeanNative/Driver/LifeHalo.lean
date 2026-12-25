@@ -3,10 +3,6 @@ import LeanNative.Driver.LifeAddress
 namespace LeanNative.Life
 open Loop KRules
 
-def copyQ (a b : Q) := block [.load .i64 8 (.priv 1) a,.store .i64 1 b (q 8)]
-def haloQ (p r len : Q) := block [
-  .load .i64 8 (.priv 1) (p+8*(r+len-1)), .store .i64 1 (p+8*(r-1)) (q 8),
-  .load .i64 8 (.priv 1) (p+8*r), .store .i64 1 (p+8*(r+len)) (q 8)]
 def pad (n : Nat) (f : Nat → W) (i : Nat) := if i=0 then f (n-1) else if i=n+1 then f 0 else f (i-1)
 
 theorem copy_exec (s : St) (inp : Nat → ByteArray) (a b : Q) (p q' : Nat)

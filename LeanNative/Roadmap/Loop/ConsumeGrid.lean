@@ -5,19 +5,18 @@ import LeanNative.Driver.LifeUser
 # The grid kernel in the memory of the grid
 
 `gridOwn` reads the whole grid into its private buffer before it writes buffer 0, so `early_exec` applies, and
-`Life.grid_body` holds for every content of buffer 0.
+`Life.bands_body` holds for every content of buffer 0.
 -/
 
 namespace LeanNative.Loop
 
-open LeanNative.Life (Accepts scratch life Good Val cells capacity)
-open LeanNative.KRules (grid)
+open LeanNative.Life (Accepts scratch life Good Val cells bands)
 
 /-- The arguments of the consuming kernel: the grid is given by its size only. -/
 def gridOwnArgs (n : Nat) (g : ByteArray) : List Arg :=
   [.word .i64 (BitVec.ofNat 64 n), .word .i64 (BitVec.ofNat 64 g.size)]
 
-theorem grid_early : (grid 8 3 2).body.early 1 0 = true := by decide +kernel
+theorem grid_early : bands.body.early 1 0 = true := by decide +kernel
 
 theorem gridOwn_ok : gridOwn.check = true ∧ gridOwn.out.isInto = true ∧ gridOwn.params = [.word .i64, .word .i64] := by
   refine ⟨by decide +kernel, rfl, rfl⟩
@@ -39,11 +38,11 @@ theorem gridOwn_run {n : Nat} {g : ByteArray} (h : Accepts n g) :
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     · show ((Bufs.put _ 0 g).get 0).size = _
       rw [Bufs.get_put_same]; exact sz
-  have e : gridOwn.runOn (gridOwnArgs (64*w) g) g = (grid 8 3 2).body.exec inp s :=
+  have e : gridOwn.runOn (gridOwnArgs (64*w) g) g = bands.body.exec inp s :=
     early_exec (j := 1) (b := 0) (inp := inp) (fun i hi => (ite_eq_right hi).symm) _ grid_early s
       (Bufs.get_put_same _ _ _)
-  have r := Life.grid_body (inp := inp) (s := s) a b init
-  unfold scratch; rw [Nat.mul_div_cancel_left _ (by decide), e]
+  have r := Life.bands_body (inp := inp) (s := s) a b init
+  rw [e]
   exact r
 
 end LeanNative.Loop

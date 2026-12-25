@@ -15,8 +15,8 @@ namespace LeanNative.Loop
 
 open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 open LeanNative.LoopABI (Ptr offset Object)
-open LeanNative.Life (Accepts scratch)
-open LeanNative.KRules (grid binary)
+open LeanNative.Life (Accepts scratch bands)
+open LeanNative.KRules (binary)
 open E3 (tagged tagged_bit tagged_shr tagged_shl)
 
 /-- A function that reaches a block which ends with `res`. -/
@@ -192,7 +192,7 @@ that passes the check, for every owned byte array object `p` with the value `g`:
 * a number that is an object (even pointer): the same. -/
 def ReusesGrid (f : Nat → ByteArray → ByteArray) (name : String) : Prop :=
   ∀ {A : Allocator} (R : Runtime A) (_ : Asks A R.refs) (old inner mid : String) (ext : Option ParamAttr) (M : LLVMModule),
-    (gridCheckedOwn name old inner mid ext).placed (grid 8 3 2) gridOwn binary M = true →
+    (gridCheckedOwn name old inner mid ext).placed bands gridOwn binary M = true →
   ∀ (st : ExecState), WF st.mem → ∀ (p : Ptr) (g : ByteArray), Object st.mem p 1 g.size g →
     (∀ n, n < 2 ^ 63 → ∀ (rest : List Ptr), R.refs.Refs st.mem (p :: rest) →
       (Accepts n g → A.Room (scratch n + allocCost (24 + n * n)) st.mem) →

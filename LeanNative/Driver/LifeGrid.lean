@@ -65,21 +65,5 @@ theorem grid_body {w : Nat} {inp : Nat → ByteArray} {s : St} (a : Good w) (b :
   refine ⟨o,h,c.trans ?_⟩
   change s.used + _ = _; rw [show s.used = 0 from used,Nat.zero_add]
 
-theorem grid_run {w : Nat} {g : ByteArray} (a : Good w) (b : Binary (64*w) g) :
-    let t := (grid 8 3 2).run (args (64*w) g)
-    t.ok = true ∧ t.bufs.get 0 = life (64*w) g ∧ t.used = allocCost (capacity w*16) :=
-  grid_body (inp := inputBuf (args (64*w) g)) a b (initial_ok a b)
-
-def scratch (n : Nat) := allocCost (capacity (n/64)*16)
-theorem grid_correct (n : Nat) (g : ByteArray) (pos : 0 < n) (multiple : 64 ∣ n) (lim : n < 2^31)
-    (b : Binary n g) :
-    (grid 8 3 2).inBounds (args n g) = true ∧
-    (grid 8 3 2).denote (args n g) = .buf (life n g) ∧
-    (grid 8 3 2).used (args n g) = scratch n := by
-  obtain ⟨w,rfl⟩ := multiple
-  obtain ⟨o,h,c⟩ := grid_run ⟨by omega,lim⟩ b
-  unfold scratch; rw [Nat.mul_div_cancel_left _ (by decide)]
-  exact ⟨o,congrArg Res.buf h,c⟩
-
-#print axioms grid_correct
+#print axioms grid_body
 end LeanNative.Life
