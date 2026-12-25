@@ -602,9 +602,9 @@ where
     that imports the toolchain modules only, the definition gives the code stock C holds. A compiler pass,
     a constant folder or a `@[csimp]` theorem of the user's that changed that code is seen here, also when
     it is no longer registered, and so is an attribute that changes how `EmitC` prints it. A definition the recognizer refuses is not compiled again: it is kept as
-    it is by `tryCheckedDataflow`, unless `also` holds for it. -/
-def stockCandidates (pkgPfx : String) (also : String → Lean.Expr → Bool := fun _ _ => false) :
-    Lean.CoreM (List (String × Lean.Expr)) := do
+    it is by `tryCheckedDataflow`, unless `also` holds for it. `add` puts it into the fresh environment. -/
+def stockCandidates (pkgPfx : String) (also : String → Lean.Expr → Bool := fun _ _ => false)
+    (add : Lean.DefinitionVal → Lean.CoreM Unit := (Lean.addDecl <| .defnDecl ·)) : Lean.CoreM (List (String × Lean.Expr)) := do
   let env ← Lean.getEnv
   let recognized (c : String × Lean.Expr) :=
     (LeanNative.Dataflow.extractNormalized c.2 0).isSome || also c.1 c.2
@@ -619,7 +619,7 @@ def stockCandidates (pkgPfx : String) (also : String → Lean.Expr → Bool := f
     let symbol := LCNFIngest.mangleDeclName pkgPfx name
     if recognized (symbol, ci.value) then
       let compiled : Lean.CoreM _ := do
-        Lean.addDecl (.defnDecl ci)
+        add ci
         Lean.Compiler.LCNF.main #[name] {}
         reachedCode name
       let same ← try

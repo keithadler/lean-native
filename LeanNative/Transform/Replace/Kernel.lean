@@ -2,7 +2,7 @@
 # `K`: the loop language of the replacement gate (step 1)
 
 Plain data with a meaning in Lean. One counted loop over one `UInt64` accumulator, reading scalar
-and borrowed `Array UInt64` parameters. Nothing here is compiled into a program.
+and borrowed `Array UInt64` or `ByteArray` parameters. Nothing here is compiled into a program.
 -/
 
 namespace LeanNative.Replace
@@ -11,6 +11,7 @@ namespace LeanNative.Replace
 inductive Ty where
   | u64
   | arr64
+  | bytes
   deriving DecidableEq
 
 inductive Op where
@@ -42,22 +43,32 @@ structure K where
 @[reducible] def Ty.Interp : Ty → Type
   | .u64 => UInt64
   | .arr64 => Array UInt64
+  | .bytes => ByteArray
 
 inductive Val where
   | u64 (v : UInt64)
   | arr64 (a : Array UInt64)
+  | bytes (a : ByteArray)
 
 def Ty.toVal : (t : Ty) → t.Interp → Val
   | .u64, v => .u64 v
   | .arr64, a => .arr64 a
+  | .bytes, a => .bytes a
 
 def Val.word : Val → UInt64
   | .u64 v => v
-  | .arr64 _ => 0
+  | .arr64 _ | .bytes _ => 0
 
-def Val.array : Val → Array UInt64
-  | .u64 _ => #[]
-  | .arr64 a => a
+def Val.size : Val → Nat
+  | .u64 _ => 0
+  | .arr64 a => a.size
+  | .bytes a => a.size
+
+/-- Element `i` as a word, or 0 where there is none. -/
+def Val.get : Val → Nat → UInt64
+  | .u64 _, _ => 0
+  | .arr64 a, i => a.getD i 0
+  | .bytes a, i => (a.data.getD i 0).toUInt64
 
 /-- Parameter `i`, or the word 0 where there is none (excluded by `K.wf`). -/
 def arg : List Val → Nat → Val
@@ -89,8 +100,8 @@ def Exp.eval (vs : List Val) (i acc : UInt64) : Exp → UInt64
   | .bin op a b => op.eval (a.eval vs i acc) (b.eval vs i acc)
   | .ite c a b t e =>
       if c.eval (a.eval vs i acc) (b.eval vs i acc) then t.eval vs i acc else e.eval vs i acc
-  | .size p => UInt64.ofNat (arg vs p).array.size
-  | .read p j => (arg vs p).array.getD (j.eval vs i acc).toNat 0
+  | .size p => UInt64.ofNat (arg vs p).size
+  | .read p j => (arg vs p).get (j.eval vs i acc).toNat
 
 /-- The curried function type of a parameter list: the n-th argument is the n-th parameter. -/
 @[reducible] def Fn : List Ty → Type
@@ -119,8 +130,8 @@ def Exp.wf (ps : List Ty) (allowIdx allowAcc : Bool) : Exp → Bool
   | .ite _ a b t e =>
       a.wf ps allowIdx allowAcc && b.wf ps allowIdx allowAcc &&
         t.wf ps allowIdx allowAcc && e.wf ps allowIdx allowAcc
-  | .size p => ps[p]? == some .arr64
-  | .read p j => ps[p]? == some .arr64 && j.wf ps allowIdx allowAcc
+  | .size p => ps[p]? == some .arr64 || ps[p]? == some .bytes
+  | .read p j => (ps[p]? == some .arr64 || ps[p]? == some .bytes) && j.wf ps allowIdx allowAcc
 
 def K.wf (k : K) : Bool :=
   k.count.wf k.params false false && k.init.wf k.params false false &&
