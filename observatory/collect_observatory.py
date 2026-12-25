@@ -208,6 +208,30 @@ BRIDGE_CURATION = {
         ),
         "upstream": "builtin-pb/lachesis",
     },
+    "check_amdgpu_isa_sync.py": {
+        "category": "external_bridge",
+        "purpose": (
+            "Offline synchronization of AMD GPUOpen RDNA2 (gfx1036) and CDNA3 (gfx942) ISA "
+            "opcode encodings and .hsaco ELF64 translation-validation fixtures."
+        ),
+        "upstream": "GPUOpen-Tools/machine_readable_isa",
+    },
+    "check_lean4lean_bridge_sync.py": {
+        "category": "external_bridge",
+        "purpose": (
+            "Pinned first-order kernel Lean.Expr denotation and erasure bridge synchronization "
+            "against digama0/lean4lean."
+        ),
+        "upstream": "digama0/lean4lean",
+    },
+    "check_spirv_grammar_sync.py": {
+        "category": "external_bridge",
+        "purpose": (
+            "Offline synchronization of Khronos SPIR-V 1.5 binary word opcodes and operand "
+            "grammars against KhronosGroup/SPIRV-Headers."
+        ),
+        "upstream": "KhronosGroup/SPIRV-Headers",
+    },
 }
 
 VERIFICATION_PACKAGE_KINDS = {
@@ -973,21 +997,105 @@ def hardware_matrix() -> dict[str, dict[str, dict]]:
         ["SPEC_CARDS/WAVE2_GPU_CUDA.md", "SPEC_CARDS/WAVE2_SIMD_GPU.md"],
     )
 
-    for target in ("amdgpu", "spirv"):
-        dirname = FUTURE_TARGET_DIRS[target]
-        m[target]["implemented_lowering"] = cell(
-            "unsupported",
-            f"No {dirname} target exists at this revision; the collector auto-discovers "
-            f"LeanNative/{dirname}/ when a wave adds it.",
-            [],
-        )
-        for distinction in G3_DISTINCTIONS[1:]:
-            m[target][distinction] = cell(
-                "unsupported",
-                f"No {dirname} implementation exists at this revision, so this distinction is "
-                "not applicable yet.",
-                [],
-            )
+    m["amdgpu"]["implemented_lowering"] = cell(
+        "partial",
+        "amdgpu_kernel LLVM IR fixtures and portable @[gpu_kernel] / Dataflow.GPUBridge "
+        "vector lowering exist for RDNA2 (gfx1036) and CDNA3 (gfx942); general LNIR0 -> "
+        "AMDGCN lowering is open.",
+        ["LeanNative/AMDGPU/HsacoTV.lean", "LeanNative/GPU/DSL.lean"],
+    )
+    m["amdgpu"]["compiles"] = cell(
+        "partial",
+        "Pinned .hsaco ELF64 fixtures compiled for gfx1036 and gfx942 are committed and "
+        "checked offline; live ROCm clang/lld assembly does not run in CI.",
+        ["LeanNative/AMDGPU/HsacoFixtures.lean", "scripts/check_amdgpu_isa_sync.py"],
+    )
+    m["amdgpu"]["simulator_or_interpreter"] = cell(
+        "verified",
+        "In-kernel AMDGCNMachine operational semantics (VALU/SALU, global loads/stores, "
+        "LDS shared memory and s_barrier synchronization) for gfx1036 and gfx942.",
+        ["LeanNative/AMDGPU/AMDGCNMachine.lean"],
+    )
+    m["amdgpu"]["hardware_execution"] = cell(
+        "unsupported",
+        "No AMDGPU kernel executes on physical AMD GPU hardware in CI.",
+        [],
+    )
+    m["amdgpu"]["differential_testing"] = cell(
+        "partial",
+        "Vector-add and LDS-barrier .hsaco fixtures are checked against LLVM IR evaluation "
+        "with bad-e_machine, mutated-opcode, and corrupted-offset negative mutants.",
+        ["LeanNative/AMDGPU/HsacoTV.lean"],
+    )
+    m["amdgpu"]["formal_semantic_evidence"] = cell(
+        "partial",
+        "14 LeanNative.AMDGPU.HsacoTV theorems registered in pureKernelTheorems proving "
+        "decoded gfx1036/gfx942 .hsaco agreement on concrete fixtures; general kernel "
+        "lowering soundness remains open.",
+        ["LeanNative/AMDGPU/HsacoTV.lean", "LeanNative/Proofs/AxiomAudit.lean"],
+    )
+    m["amdgpu"]["binary_or_artifact_validation"] = cell(
+        "partial",
+        "Pure-kernel ELF64 .hsaco parser and machine-word decoder validate fixture binaries "
+        "against GPUOpen ISA tables.",
+        ["LeanNative/AMDGPU/HsacoElf.lean", "scripts/check_amdgpu_isa_sync.py"],
+    )
+    m["amdgpu"]["remaining_external_assumptions"] = cell(
+        "partial",
+        "ROCm compiler/driver stack, host H2D/D2H transfers, hipModuleLaunchKernel dispatch, "
+        "and physical GPU hardware remain external TCB.",
+        ["docs/VERIFICATION.md", "TRUSTED.md"],
+    )
+
+    m["spirv"]["implemented_lowering"] = cell(
+        "partial",
+        "Khronos Binary SPIR-V 1.5 AST/word encoder and portable @[gpu_kernel] / "
+        "Dataflow.GPUBridge vector-kernel lowering exist; general LNIR0 -> SPIR-V lowering "
+        "remains open.",
+        ["LeanNative/SPIRV/Syntax.lean", "LeanNative/SPIRV/Binary.lean", "LeanNative/GPU/DSL.lean"],
+    )
+    m["spirv"]["compiles"] = cell(
+        "partial",
+        "Binary .spv word streams are encoded in-kernel and grammar-checked offline against "
+        "pinned Khronos SPIR-V 1.5 tables; external spirv-val does not run in CI.",
+        ["LeanNative/SPIRV/Binary.lean", "scripts/check_spirv_grammar_sync.py"],
+    )
+    m["spirv"]["simulator_or_interpreter"] = cell(
+        "verified",
+        "Structured-CFG SIMT operational evaluator (LeanNative/SPIRV/Eval.lean) with "
+        "workgroup barrier and storage-buffer semantics.",
+        ["LeanNative/SPIRV/Eval.lean"],
+    )
+    m["spirv"]["hardware_execution"] = cell(
+        "unsupported",
+        "No compute SPIR-V kernel is dispatched on Vulkan hardware in lean-native CI.",
+        [],
+    )
+    m["spirv"]["differential_testing"] = cell(
+        "partial",
+        "Cross-backend @[gpu_kernel] execution witnesses and backend-mutant refutations "
+        "compare lowered SPIR-V evaluation against the reference specification.",
+        ["LeanNative/GPU/LaunchProofs.lean", "LeanNative/SPIRV/Proofs.lean"],
+    )
+    m["spirv"]["formal_semantic_evidence"] = cell(
+        "partial",
+        "Binary .spv codec roundtrip, SIMT execution witnesses, and lowered @[gpu_kernel] "
+        "theorems are registered in pureKernelTheorems; general RefinesOn remains open.",
+        ["LeanNative/SPIRV/Proofs.lean", "LeanNative/GPU/LaunchProofs.lean",
+         "LeanNative/Proofs/AxiomAudit.lean"],
+    )
+    m["spirv"]["binary_or_artifact_validation"] = cell(
+        "partial",
+        "Kernel-proved binary .spv word encode/decode roundtrip and header/bound validation "
+        "gates.",
+        ["LeanNative/SPIRV/Binary.lean", "LeanNative/SPIRV/Proofs.lean"],
+    )
+    m["spirv"]["remaining_external_assumptions"] = cell(
+        "partial",
+        "Vulkan compute driver, host buffer/descriptor binding, vkCmdDispatch, and physical "
+        "GPU execution remain external TCB.",
+        ["docs/VERIFICATION.md", "TRUSTED.md"],
+    )
 
     m["apple_metal"]["implemented_lowering"] = cell(
         "partial",

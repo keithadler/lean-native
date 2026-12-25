@@ -1900,17 +1900,18 @@
       }
     }
   },
-  "evidence_tree_sha256": "f92005f75eb42e01dcddb147f1c7d854dea50a9be389469327fb4ee5dc72678c",
+  "evidence_tree_sha256": "60f81c7417294c554a8349c3e755430d7684a2b2ee491a090fe37dc82ab428f7",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
       {
-        "category": "discovered_not_curated",
-        "curated": false,
+        "category": "external_bridge",
+        "curated": true,
         "pinned_commits": [],
         "pinned_toolchains": [],
-        "purpose": "Reconstruct the AMDGCN decoder tables from pinned GPUOpen XML, offline.",
+        "purpose": "Offline synchronization of AMD GPUOpen RDNA2 (gfx1036) and CDNA3 (gfx942) ISA opcode encodings and .hsaco ELF64 translation-validation fixtures.",
         "script": "scripts/check_amdgpu_isa_sync.py",
+        "upstream": "GPUOpen-Tools/machine_readable_isa",
         "upstream_urls": []
       },
       {
@@ -1930,8 +1931,8 @@
         ]
       },
       {
-        "category": "discovered_not_curated",
-        "curated": false,
+        "category": "external_bridge",
+        "curated": true,
         "pinned_commits": [
           "b4b25a3886a16daacaf6615c2eea7170a6e8f458",
           "d0d21c1f65677ea6b6cbf302e3c5f4b5d55c1436"
@@ -1939,8 +1940,9 @@
         "pinned_toolchains": [
           "leanprover/lean4:v4.36.0"
         ],
-        "purpose": "Wave 4B: Exact Model Synchronization & Upstream Pin Gate for `verification/lean4lean-bridge/`. Verifies: 1. `verification/lean4lean-bridge/Lean4LeanBridge/MirroredModel.lean` contains a byte-identical slice of `LeanNative/Semantics/ExprDenote.lean` (`ExprVal`, `lookup`, `unfoldApps`, `valMatchesTypeExpr`, `isSupportedValueType`). 2. `verification/lean4lean-bridge/lean-toolchain` pins ...",
+        "purpose": "Pinned first-order kernel Lean.Expr denotation and erasure bridge synchronization against digama0/lean4lean.",
         "script": "scripts/check_lean4lean_bridge_sync.py",
+        "upstream": "digama0/lean4lean",
         "upstream_urls": [
           "digama0/lean4lean"
         ]
@@ -2007,14 +2009,15 @@
         ]
       },
       {
-        "category": "discovered_not_curated",
-        "curated": false,
+        "category": "external_bridge",
+        "curated": true,
         "pinned_commits": [
           "ce4f29cd5a7b810166292fcf2bb0f7fb9918c60e"
         ],
         "pinned_toolchains": [],
-        "purpose": "Cross-check the SPIR-V opcode and enum tables in `LeanNative/SPIRV/Syntax.lean` against the offline pinned Khronos `spirv.core.grammar.json` projection. The projection lives in the repository at `verification/spirv-grammar/spirv.core.grammar.pins.json` and was generated from SPIRV-Headers commit `ce4f29cd5a7b810166292fcf2bb0f7fb9918c60e` (`include/spirv/unified1/spirv.core.grammar.json`, 899 ...",
+        "purpose": "Offline synchronization of Khronos SPIR-V 1.5 binary word opcodes and operand grammars against KhronosGroup/SPIRV-Headers.",
         "script": "scripts/check_spirv_grammar_sync.py",
+        "upstream": "KhronosGroup/SPIRV-Headers",
         "upstream_urls": []
       }
     ],
@@ -2086,16 +2089,9 @@
       }
     ]
   },
-  "git_revision": "b8cdb408fbcb460f49c66ecdc123cb03581cdc28",
+  "git_revision": "4b5a838b05b37979c8cba8ef357d1db7dfdb251c",
   "hardware_targets": {
-    "auto_bumped_cells": [
-      "amdgpu.compiles",
-      "amdgpu.formal_semantic_evidence",
-      "amdgpu.implemented_lowering",
-      "spirv.compiles",
-      "spirv.formal_semantic_evidence",
-      "spirv.implemented_lowering"
-    ],
+    "auto_bumped_cells": [],
     "discovered_target_dirs": {
       "AMDGPU": true,
       "GPU": true,
@@ -2196,50 +2192,63 @@
       "amdgpu": {
         "cells": {
           "binary_or_artifact_validation": {
-            "evidence": [],
-            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/AMDGPU/HsacoElf.lean",
+              "scripts/check_amdgpu_isa_sync.py"
+            ],
+            "note": "Pure-kernel ELF64 .hsaco parser and machine-word decoder validate fixture binaries against GPUOpen ISA tables.",
+            "status": "partial"
           },
           "compiles": {
             "evidence": [
-              "LeanNative/AMDGPU/"
+              "LeanNative/AMDGPU/HsacoFixtures.lean",
+              "scripts/check_amdgpu_isa_sync.py"
             ],
-            "note": "LeanNative/AMDGPU/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
-            "status": "in_flight_wave"
+            "note": "Pinned .hsaco ELF64 fixtures compiled for gfx1036 and gfx942 are committed and checked offline; live ROCm clang/lld assembly does not run in CI.",
+            "status": "partial"
           },
           "differential_testing": {
-            "evidence": [],
-            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/AMDGPU/HsacoTV.lean"
+            ],
+            "note": "Vector-add and LDS-barrier .hsaco fixtures are checked against LLVM IR evaluation with bad-e_machine, mutated-opcode, and corrupted-offset negative mutants.",
+            "status": "partial"
           },
           "formal_semantic_evidence": {
             "evidence": [
-              "LeanNative/AMDGPU/"
+              "LeanNative/AMDGPU/HsacoTV.lean",
+              "LeanNative/Proofs/AxiomAudit.lean"
             ],
-            "note": "LeanNative/AMDGPU/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
-            "status": "in_flight_wave"
+            "note": "14 LeanNative.AMDGPU.HsacoTV theorems registered in pureKernelTheorems proving decoded gfx1036/gfx942 .hsaco agreement on concrete fixtures; general kernel lowering soundness remains open.",
+            "status": "partial"
           },
           "hardware_execution": {
             "evidence": [],
-            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
+            "note": "No AMDGPU kernel executes on physical AMD GPU hardware in CI.",
             "status": "unsupported"
           },
           "implemented_lowering": {
             "evidence": [
-              "LeanNative/AMDGPU/"
+              "LeanNative/AMDGPU/HsacoTV.lean",
+              "LeanNative/GPU/DSL.lean"
             ],
-            "note": "LeanNative/AMDGPU/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
-            "status": "in_flight_wave"
+            "note": "amdgpu_kernel LLVM IR fixtures and portable @[gpu_kernel] / Dataflow.GPUBridge vector lowering exist for RDNA2 (gfx1036) and CDNA3 (gfx942); general LNIR0 -> AMDGCN lowering is open.",
+            "status": "partial"
           },
           "remaining_external_assumptions": {
-            "evidence": [],
-            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "docs/VERIFICATION.md",
+              "TRUSTED.md"
+            ],
+            "note": "ROCm compiler/driver stack, host H2D/D2H transfers, hipModuleLaunchKernel dispatch, and physical GPU hardware remain external TCB.",
+            "status": "partial"
           },
           "simulator_or_interpreter": {
-            "evidence": [],
-            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/AMDGPU/AMDGCNMachine.lean"
+            ],
+            "note": "In-kernel AMDGCNMachine operational semantics (VALU/SALU, global loads/stores, LDS shared memory and s_barrier synchronization) for gfx1036 and gfx942.",
+            "status": "verified"
           }
         }
       },
@@ -2570,50 +2579,66 @@
       "spirv": {
         "cells": {
           "binary_or_artifact_validation": {
-            "evidence": [],
-            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/SPIRV/Binary.lean",
+              "LeanNative/SPIRV/Proofs.lean"
+            ],
+            "note": "Kernel-proved binary .spv word encode/decode roundtrip and header/bound validation gates.",
+            "status": "partial"
           },
           "compiles": {
             "evidence": [
-              "LeanNative/SPIRV/"
+              "LeanNative/SPIRV/Binary.lean",
+              "scripts/check_spirv_grammar_sync.py"
             ],
-            "note": "LeanNative/SPIRV/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
-            "status": "in_flight_wave"
+            "note": "Binary .spv word streams are encoded in-kernel and grammar-checked offline against pinned Khronos SPIR-V 1.5 tables; external spirv-val does not run in CI.",
+            "status": "partial"
           },
           "differential_testing": {
-            "evidence": [],
-            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/GPU/LaunchProofs.lean",
+              "LeanNative/SPIRV/Proofs.lean"
+            ],
+            "note": "Cross-backend @[gpu_kernel] execution witnesses and backend-mutant refutations compare lowered SPIR-V evaluation against the reference specification.",
+            "status": "partial"
           },
           "formal_semantic_evidence": {
             "evidence": [
-              "LeanNative/SPIRV/"
+              "LeanNative/SPIRV/Proofs.lean",
+              "LeanNative/GPU/LaunchProofs.lean",
+              "LeanNative/Proofs/AxiomAudit.lean"
             ],
-            "note": "LeanNative/SPIRV/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
-            "status": "in_flight_wave"
+            "note": "Binary .spv codec roundtrip, SIMT execution witnesses, and lowered @[gpu_kernel] theorems are registered in pureKernelTheorems; general RefinesOn remains open.",
+            "status": "partial"
           },
           "hardware_execution": {
             "evidence": [],
-            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
+            "note": "No compute SPIR-V kernel is dispatched on Vulkan hardware in lean-native CI.",
             "status": "unsupported"
           },
           "implemented_lowering": {
             "evidence": [
-              "LeanNative/SPIRV/"
+              "LeanNative/SPIRV/Syntax.lean",
+              "LeanNative/SPIRV/Binary.lean",
+              "LeanNative/GPU/DSL.lean"
             ],
-            "note": "LeanNative/SPIRV/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
-            "status": "in_flight_wave"
+            "note": "Khronos Binary SPIR-V 1.5 AST/word encoder and portable @[gpu_kernel] / Dataflow.GPUBridge vector-kernel lowering exist; general LNIR0 -> SPIR-V lowering remains open.",
+            "status": "partial"
           },
           "remaining_external_assumptions": {
-            "evidence": [],
-            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "docs/VERIFICATION.md",
+              "TRUSTED.md"
+            ],
+            "note": "Vulkan compute driver, host buffer/descriptor binding, vkCmdDispatch, and physical GPU execution remain external TCB.",
+            "status": "partial"
           },
           "simulator_or_interpreter": {
-            "evidence": [],
-            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/SPIRV/Eval.lean"
+            ],
+            "note": "Structured-CFG SIMT operational evaluator (LeanNative/SPIRV/Eval.lean) with workgroup barrier and storage-buffer semantics.",
+            "status": "verified"
           }
         }
       },
@@ -2984,7 +3009,7 @@
     },
     {
       "command": "python3 scripts/check_amdgpu_isa_sync.py --self-test && python3 scripts/check_amdgpu_isa_sync.py",
-      "purpose": "sync gate: discovered gate; run --self-test first"
+      "purpose": "sync gate: Offline synchronization of AMD GPUOpen RDNA2 (gfx1036) and CDNA3 (gfx942) ISA opcode encodings and .hsaco ELF64 translation-validation fixtures."
     },
     {
       "command": "python3 scripts/check_lachesis_bridge_sync.py --self-test && python3 scripts/check_lachesis_bridge_sync.py",
@@ -2992,7 +3017,7 @@
     },
     {
       "command": "python3 scripts/check_lean4lean_bridge_sync.py --self-test && python3 scripts/check_lean4lean_bridge_sync.py",
-      "purpose": "sync gate: discovered gate; run --self-test first"
+      "purpose": "sync gate: Pinned first-order kernel Lean.Expr denotation and erasure bridge synchronization against digama0/lean4lean."
     },
     {
       "command": "python3 scripts/check_lean_mlir_bridge_sync.py --self-test && python3 scripts/check_lean_mlir_bridge_sync.py",
@@ -3012,7 +3037,7 @@
     },
     {
       "command": "python3 scripts/check_spirv_grammar_sync.py --self-test && python3 scripts/check_spirv_grammar_sync.py",
-      "purpose": "sync gate: discovered gate; run --self-test first"
+      "purpose": "sync gate: Offline synchronization of Khronos SPIR-V 1.5 binary word opcodes and operand grammars against KhronosGroup/SPIRV-Headers."
     },
     {
       "command": "CI reference: .github/workflows/ci.yml (Tier-0 x86_64), cuda-ptxas.yml, metal-device-smoke.yml, roadmap-conformance.yml",

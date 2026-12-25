@@ -39,8 +39,8 @@ flowchart LR
     Passes --> TPU
     LLVM --> AMDGPU
     Passes --> SPIRV
-    Passes -.->|"G10 (proposed)"| DF["LeanNative.Dataflow: Semantic Dataflow IR + checked Schedule"]
-    DF -.-> Par["Multicore CPU / SIMD / @[gpu_kernel] (proposed)"]
+    Passes --> DF["LeanNative.Dataflow: Semantic Dataflow IR + checkScheduleLegal"]
+    DF --> Par["Generated Multicore Threads (--dataflow-workers=W) & GPU Bridge"]
 ```
 
 ---
@@ -58,9 +58,21 @@ flowchart LR
 | `LeanNativeMetal` | Opt-in | `LeanNative.Metal` | Apple Metal 3.0 AST, SIMT evaluator, and kernel lowering proofs. |
 | `LeanNativeTPU` | Opt-in | `LeanNative.TPU` | OpenXLA StableHLO tensor IR, reference evaluator, and algebraic rewrite proofs. |
 | `LeanNativeEmbedded` | Opt-in | `LeanNative.Embedded` | Freestanding 32-bit MCU profiles (`thumbv6m`, `thumbv8m.main`, `riscv32imac`). |
-| `LeanNativeAMDGPU` *(merged opt-in target, Wave Next-2)* | Opt-in | `LeanNative.AMDGPU` | AMD `GPUOpen` RDNA2/CDNA3 ISA semantics and `.hsaco` ELF64 translation validator. |
-| `LeanNativeSPIRV` / `LeanNativeGPU` *(merged opt-in target, Wave Next-5)* | Opt-in | `LeanNative.{SPIRV,GPU}` | Khronos binary `.spv` encoder/decoder/evaluator and unified `@[gpu_kernel]` multi-vendor lowering. |
-| `LeanNative.Dataflow` *(proposed, `G10`)* | Planned | `LeanNative.[Dataflow,Proofs.Dataflow]` | Pure Semantic Dataflow IR extracted from unannotated pure kernels, untrusted `Schedule`/`HardwareProfile`, and the kernel-proved `checkScheduleLegal` gate ([`ADR-0004`](DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md)). Sequential `LNIR0` remains the fail-closed fallback; `LNIR0.Code` stays fixed at 13 constructors. |
+| `LeanNativeAMDGPU` | Opt-in | `LeanNative.AMDGPU` | AMD `GPUOpen` RDNA2 (`gfx1036`) & CDNA3 (`gfx942`) ISA semantics and `.hsaco` ELF64 translation validator. |
+| `LeanNativeSPIRV` / `LeanNativeGPU` | Opt-in | `LeanNative.{SPIRV,GPU}` | Khronos binary `.spv` encoder/decoder/evaluator, exact-int tensor tiles, and unified `@[gpu_kernel]` multi-vendor lowering. |
+| `LeanNativeRoadmap` | Opt-in | `LeanNative.Roadmap` | Additive Wave 2-4 roadmap contracts (`IR-02..IR-15`, including RFC 1950 `IR-06` Adler-32). |
+| `LeanNativeEntryToReturn` | Opt-in | `LeanNative.EntryToReturn` | Compositional entry-to-return `Joined61` proofs (18 pure-kernel theorems, `144/144` tight `audit-spec`, `leanchecker` verified). |
+| `Wave3Dogfood` / `Wave3DogfoodTests` | Opt-in | `Wave3Dogfood` | Three `@[csimp]` systems kernels (`xxh64Slice`, `JsonTape`, `sdfRoundedRect16`), `#verify_lean_native_axioms for ...` audits, and receipt/rejection gates. |
+
+### 2.1 Backend Modes (`--backend=lnir|hybrid|lake-llvm`) & Build Telemetry
+
+| Mode | Behavior | Failure & Receipt Semantics |
+| :--- | :--- | :--- |
+| `--backend=lnir` | Verified `LCNF → LNIR0 → LLVMAst` native pipeline (default). | **Fail-closed** if any declaration in the closure falls outside native `LNIR0` (`fallback_decls = []`). |
+| `--backend=hybrid` | Compiles supported call-cones via verified `LNIR0 → LLVMAst` and delegates remaining declarations to stock Lake/LLVM via `objcopy --weaken-symbols` (verified by `nm`). | Emits a structured JSON receipt (`proved_decls`, `compiled_decls`, `fallback_decls`, `fully_proved_closure`). Supports opt-in `--enable-dataflow` and `--dataflow-workers=W` (`#365`). |
+| `--backend=lake-llvm` | Delegates cleanly to Lean 4's stock C/LLVM backend. | Compiles via stock `emitC` + `clang -O3`; records `proved_decls = []`, `compiled_decls = []`, `fully_proved_closure = false`. |
+
+**Build telemetry (`LEAN_NATIVE_TELEMETRY=off`):** By default, each successful `lean-native build-exe` asynchronously sends one anonymous `lean-native.telemetry.v1` event (random event ID, command, backend, elapsed ms, and compiled/proved/fallback declaration counts — never source code, paths, or declaration names) to `https://telemetry.thomas.md/v2/ns/community/ingest` with a 2 s `curl` timeout. Set `LEAN_NATIVE_TELEMETRY=off` or `SANDBOXED_TELEMETRY_MODE=off` (or `"mode": "off"` in `~/.config/sandboxed-telemetry/config.json` / `/etc/sandboxed-telemetry/config.json`) to disable uploads.
 
 ---
 

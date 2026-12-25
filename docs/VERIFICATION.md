@@ -61,7 +61,10 @@ call; busy or nested teams, insufficient online CPUs, partial creation (after
 joining the started subset), and missing publication return zero. The same
 thread replays the sequential LNIR0 loop on zero, including a true modular zero.
 `ParallelPoolTests` checks both the raw publication protocol and linked results.
-Automatic selection in the default driver and GPU dispatch are separate work.
+
+### Production `--dataflow-workers=W` generated threads (`#365`)
+
+`lean-native build-exe x.lean --backend=hybrid --enable-dataflow --lto=off --dataflow-workers=W` compiles an unchanged recognized `UInt64` sum-of-squares fold so that generated LLVM code starts and joins `W` threads directly (with zero C runtime changes, one loop per module on x86-64 Linux with glibc). Every parallel build must pass five fail-closed checks — fresh second-compile stock-attribute comparison, `parOk` on the final `LNIR0` module, `threadsOk` on printed LLVM IR, `nm` symbol verification, and `objdump` stack-frame bounds — falling back to sequential code with a named reason in the JSON receipt if any check fails. Seventeen pure-kernel theorems (`ThreadRules.markPar_sound`, `ThreadRules.installPar_observes`, `ThreadRules.LL.threads_ok_checked`, `ThreadRules.LL.threads_ok_orc`, registered in `AxiomAudit.lean`) prove loop evaluation agreement and memory preservation across all input sizes and refused-thread-start patterns; full boundaries are in [`SPEC_CARDS/P1_PARALLEL_LOOPS.md`](../SPEC_CARDS/P1_PARALLEL_LOOPS.md).
 
 ## 3. Target Hardware Assurance Matrix (`G3`)
 
@@ -123,4 +126,11 @@ python3 scripts/check_lachesis_bridge_sync.py --self-test && python3 scripts/che
 LEAN_NUM_THREADS=2 lake build LeanNative lean-native LeanNativeProofs LeanNativeTests
 ./.lake/build/bin/lean-native lint
 turbo-lean audit-spec --config turbo-lean.toml --no-daemon --no-telemetry LeanNative
+
+# 4. End-to-end evidence report & linked ELF differential/mutation demos
+python3 verification/evidence_report.py --self-test --repo . --rev HEAD --out-dir /tmp/ln-evidence
+python3 verification/demo_ir01_sum_squares.py --self-test
+python3 verification/demo_ir06_adler32.py
+python3 verification/demo_ir11_max_segment_sum.py
+python3 verification/demo_par_sum_squares.py
 ```
