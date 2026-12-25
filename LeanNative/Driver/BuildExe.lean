@@ -1003,7 +1003,10 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
           let ctx ← read
           let sysroot ← resolveLeanSysroot
           let rules (useFilters : Bool) := RuleEngine.run clean ctx.fileName ctx.fileMap sysroot takenNames useFilters
-          let mut env ← rules base.isSome
+          -- The filter kernel uses `llvm.experimental.vector.compress`. Clang translates it wrongly for SVE, so filters
+          -- are taken only where it is the AVX-512 instruction; elsewhere the user's own code stays.
+          let compress ← if arch == .x86_64 then targetHas ["AVX512F"] else pure false
+          let mut env ← rules (base.isSome && compress)
           let mut filters : List Algorithm.Plan := []
           -- The rules proved that the user's function calls a function they made for the filter; the kernel gets a theorem
           -- about that function.
