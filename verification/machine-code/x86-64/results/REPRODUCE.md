@@ -13,8 +13,9 @@ Proofs (`kernels/`, time and memory of each module in `kernels.time`):
 Build times of the model (`clean437_*` for the port, `base_*` for upstream on Lean 4.33.1): `/usr/bin/time -v lake build` in
 each package after removing its own `.lake/build`.
 
-Specimen bytes: `as kernels/listing/sum.s -o sum.o && objcopy -O binary -j .text sum.o sum.bin`, the same for crc32c;
-then `gcc -O1 -static kernels/listing/try.c -o try` beside the two .bin files, run natively and as `x86-run ./try`.
+Specimen bytes: `kernels/listing/check.sh` assembles the listings, compares them with the bytes in the theorems and runs the
+four programs natively. On the model: build the same way and run `x86-run ./try`, `x86-run ./try_addc 40 21` (160 runs) and
+`x86-run ./try_compact 9` (128 runs).
 
 Coverage (`coverage/`): `list.txt` is the instruction list; `dec.lean` decodes it (run with `lake env lean`
 in port/x86-model/x86/lean), output `dec.txt`. The comparison needs a machine with AVX-512, because `x86-run` shows the

@@ -938,9 +938,9 @@
       "current": {
         "bv_decide_theorems": 0,
         "open_gaps": 4,
-        "trusted_file_entries": 6,
+        "trusted_file_entries": 4,
         "trusted_sections": 3,
-        "trusted_subsections": 5
+        "trusted_subsections": 3
       },
       "limits": {
         "max_bv_decide_theorems": 0,
@@ -951,7 +951,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "18c42d0c1bf09d2b979af83ba2b1be2788e0230edcc546bae4ca674c29b462a2",
+  "continuity_tree_sha256": "99296811310f97c6aa3cc6bc41a2df4f23442291fd34ae1f7f91e5b1975d3cae",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1919,7 +1919,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "aa74abb174b98f446dae3ab113602767ba08f623eb676e13af6a5fd41c6287d4",
+  "evidence_tree_sha256": "46ce29767412551d76cc570f72e7e9be9a01aa4f8e312feeff66df1e1497e3e8",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2118,7 +2118,7 @@
       }
     ]
   },
-  "git_revision": "ef12f1b1e95fd25f8c31a051f71e9d591af0e38d",
+  "git_revision": "454ddc530ef650503153e6fa36185233a0e1d1ba",
   "hardware_targets": {
     "auto_bumped_cells": [],
     "discovered_target_dirs": {
@@ -2158,7 +2158,7 @@
         "cells": {
           "binary_or_artifact_validation": {
             "evidence": [],
-            "note": "No arm64 machine-code decoder or ELF validator at this revision.",
+            "note": "No arm64 ELF validator, and no decoder is applied to emitted binaries, at this revision.",
             "status": "unsupported"
           },
           "compiles": {
@@ -2212,9 +2212,11 @@
             "status": "partial"
           },
           "simulator_or_interpreter": {
-            "evidence": [],
-            "note": "No in-repo arm64 machine model; the LNSym bridge carries upstream Arm64 bisimulation semantics (see external_bridges).",
-            "status": "not_measured"
+            "evidence": [
+              "verification/machine-code/arm64/README.md"
+            ],
+            "note": "verification/machine-code/arm64 holds a pinned copy of an upstream arm64 instruction model for research; no build of the compiler uses it. The LNSym bridge carries upstream Arm64 bisimulation semantics (see external_bridges).",
+            "status": "partial"
           }
         }
       },
@@ -3093,9 +3095,9 @@
       "current": {
         "bv_decide_theorems": 0,
         "open_gaps": 4,
-        "trusted_file_entries": 6,
+        "trusted_file_entries": 4,
         "trusted_sections": 3,
-        "trusted_subsections": 5
+        "trusted_subsections": 3
       },
       "limits": {
         "max_bv_decide_theorems": 0,
@@ -3107,7 +3109,7 @@
     },
     "trusted_file_entries": [
       {
-        "lines": 568,
+        "lines": 556,
         "path": "runtime/lean_native_rt.c"
       },
       {
@@ -3115,20 +3117,12 @@
         "path": "LeanNative/Driver/Main.lean"
       },
       {
-        "lines": 880,
+        "lines": 823,
         "path": "LeanNative/IR/LCNFIngest.lean"
       },
       {
         "lines": 1128,
         "path": "LeanNative/Driver/BuildExe.lean"
-      },
-      {
-        "lines": 194,
-        "path": "LeanNative/Tests/Wave1CoverageTests.lean"
-      },
-      {
-        "lines": 265,
-        "path": "LeanNative/Tests/AxiomConeTests.lean"
       }
     ],
     "trusted_sections": [
@@ -3139,9 +3133,7 @@
     "trusted_subsections": [
       "`lean.h` ABI forwarding shim and Stage C1 scalar pool",
       "Initializer execution for frontend elaboration",
-      "Nullary constant reads and project FFI calls",
-      "Fail-closed extern ingestion regression",
-      "Cone-audit rejection fixture"
+      "Nullary constant reads and project FFI calls"
     ]
   }
 }

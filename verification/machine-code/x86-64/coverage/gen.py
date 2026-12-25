@@ -1,6 +1,7 @@
 """Write t.s and main.c: run every instruction of list.txt that is not a jump, call, stack or marker instruction on
-STATES random register, flag and memory states. Output, one line per instruction: its text, a hash of all states after it
-(vector, mask and integer registers, 8 KiB of memory), and its flags after each state, three hex digits each."""
+STATES random register, flag and memory states. Output, one line per instruction: its text, a hash of what is observed
+after each state (ZMM0 to 4, K1, RAX, RCX, RDX, RSI, RDI and 8 KiB of memory, no other register), and its flags after
+each state, three hex digits each."""
 STATES = 32
 FLAGS = 0x8d5  # OF SF ZF AF PF CF
 SKIP = ('jne', 'jb ', 'jmp', 'ret', 'push', 'popq ', 'endbr')
