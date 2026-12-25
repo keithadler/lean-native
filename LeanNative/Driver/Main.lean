@@ -70,8 +70,6 @@ def runWave1Rows (workDir : System.FilePath) : IO Bool := do
     let src := (workDir / s!"{row.name}.lean").toString
     let bin := (workDir / s!"{row.name}.bin").toString
     IO.FS.writeFile src row.source
-    -- Each `importModules` clears the flag, so enable it again before every elaboration.
-    unsafe Lean.enableInitializersExecution
     let (mod, recp, stockC) ← classifyAndEmitSource src .hybrid TargetArch.hostDefault "off"
     let (_, llPath, _) ← buildExecutableFromClassified mod recp stockC bin TargetArch.hostDefault "-O2" "off"
     let ll ← IO.FS.readFile llPath
@@ -95,7 +93,6 @@ private def runNatCountdown (workDir : System.FilePath) : IO Bool := do
      "  | n + 1, acc => count n (acc + n.toUInt64)\n" ++
      "def main (args : List String) : IO Unit := do\n" ++
      "  for arg in args do IO.println (count arg.toNat! 9)\n")
-  unsafe Lean.enableInitializersExecution
   let (mod, recp, stockC) ← classifyAndEmitSource src .hybrid TargetArch.hostDefault "off"
   let guarded := mod.decls.any fun d => d.name == "l_count" && match d.body with
     | .call _ _ "lean_native_rt_is_scalar" _ _ => true
@@ -157,7 +154,6 @@ def runSelfTest : IO UInt32 := do
       IO.eprintln "[self-test] FAIL: --backend=lnir must fail closed when fallback decls exist"
       pure false
     else
-      unsafe Lean.enableInitializersExecution
       let hybBin := (workDir / "hello_hyb").toString
       let (hybMod, hybRec, stockC) ← classifyAndEmitSource srcFile .hybrid TargetArch.hostDefault "off"
       let _ ← buildExecutableFromClassified hybMod hybRec stockC hybBin TargetArch.hostDefault "-O2" "off"
@@ -183,10 +179,8 @@ def runSelfTest : IO UInt32 := do
       if !passed then
         IO.eprintln s!"[self-test] FAIL: hyb={runOut.stdout.quote} sentinel={sentinelOut.stdout.quote} rec={hybRec.toJson}"
       -- Fail-closed ingest validation on the duplicate-binder mutant of `l_callerNat`.
-      unsafe Lean.enableInitializersExecution
       let (_, mutRec, _) ← classifyAndEmitSource srcFile .hybrid TargetArch.hostDefault "off"
         (mutate := dupBinderMutant "l_callerNat")
-      unsafe Lean.enableInitializersExecution
       let strictRejected ← try
         let _ ← classifyAndEmitSource srcFile .hybrid TargetArch.hostDefault "off"
           (strict := true) (mutate := dupBinderMutant "l_callerNat")
@@ -349,7 +343,6 @@ def printUsage : IO Unit := do
   IO.println "  self-test"
 
 def runMain (args : List String) : IO UInt32 := do
-  unsafe Lean.enableInitializersExecution
   try
     match args with
     | "lint" :: rest =>
@@ -364,7 +357,6 @@ def runMain (args : List String) : IO UInt32 := do
         IO.println s!"[fast-check] passed={pos.passed} samples={pos.samplesTested}"
       return if pos.passed then 0 else 1
     | "backend-plan" :: rest =>
-      unsafe Lean.enableInitializersExecution
       let mode ← IO.ofExcept (parseBackendModeArgs rest .lnir)
       let lto := findFlagVal rest "--lto" "off"
       let modStr := findFlagVal rest "--module" "Main"
@@ -389,7 +381,6 @@ def runMain (args : List String) : IO UInt32 := do
         IO.eprintln "[lean-native] ingest-check requires a <file.lean> input or --from-olean <Mod>"
         return 1
       let modName := fromOlean?.getD (Census.parseModuleName (findFlagVal rest "--module" "Main"))
-      unsafe Lean.enableInitializersExecution
       let (validated, rejected) ← ingestValidateInput srcPath fromOlean? modName (← ingestMutantFromEnv)
       let arr (xs : List String) := "[" ++ ",".intercalate (xs.map (·.quote)) ++ "]"
       IO.println s!"\{\"validated\":{arr validated},\"rejected\":{arr rejected}}"
