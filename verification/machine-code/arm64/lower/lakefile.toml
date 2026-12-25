@@ -1,0 +1,20 @@
+# The proved lowering from `K` to ARM64 bytes: the language of the root package and the CPU model of `..`.
+name = "arm64-lowering"
+defaultTargets = ["ArmLower"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+warningAsError = true
+
+[[require]]
+name = "lean-native"
+path = "../../../.."
+
+[[require]]
+name = "arm64-feasibility"
+path = ".."
+
+[[lean_lib]]
+name = "ArmLower"
+globs = ["ArmLower.+"]
