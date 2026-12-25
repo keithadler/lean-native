@@ -1,4 +1,3 @@
-import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.ObjDec
 import LeanNative.Proofs.Lowering.LowerValue
 
@@ -223,7 +222,7 @@ theorem projScalar_instr_sim {oracle : Oracle} (hS : ShimSGet oracle) (mod_ : LL
   refine ⟨lv', ?_, hrel⟩
   have hc : evalTypedOperand st (.int .i32) (.constInt .i32 (BitVec.ofNat 32 off)) =
       .bits .i32 (BitVec.ofNat 32 off) := rfl
-  rw [stepInstrBy_call rfl rfl]; simp only [List.map, hop, hc]
+  simp only [stepInstrBy, List.map, hop, hc]
   simp [runCallWith, hsym, hint, hnf, horc]
 
 end LeanNative.Proofs.Lowering.ObjRel

@@ -1,4 +1,3 @@
-import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.LowerJPBlocks
 import LeanNative.Proofs.Lowering.LowerCallMod
 
@@ -882,7 +881,7 @@ theorem jCode_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (fn : LLVMFn)
         have hx' : execInstrsBy R σ0
             (acc ++ [.call (some (varReg dst st.nextTmp)) (llvmTypeOfLNIR ty) f argPairs]) =
             .inr (bindReg { σ with mem := mem' } (varReg dst st.nextTmp) lv) := by
-          rw [execInstrsBy_append, hx]; simp only [execInstrsBy, stepInstrBy_call (llvmTypeOfLNIR_ne_pcl ty) (llvmTypeOfLNIR_ne_cmp ty)]; rw [hR]
+          rw [execInstrsBy_append, hx]; simp only [execInstrsBy, stepInstrBy]; rw [hR]
         have hP' : Pσ (bindReg { σ with mem := mem' } (varReg dst st.nextTmp) lv) :=
           hFr.2.2 _ (varReg dst st.nextTmp) lv (fun r0 hr0 => varReg_freshJ hr0 dst) (hFr.2.1 σ mem' hP)
         have htblB : JPTblOK cl tp stB :=

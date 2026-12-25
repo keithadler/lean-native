@@ -320,7 +320,6 @@ theorem laneCount_ok {k : Nat} (h : laneCount k = true) : k ≠ 0 ∧ k < 2 ^ 32
 theorem VExp.shape {w : IntWidth} (e : VExp nl w) (h : e.check = true) : nl ≠ 0 ∧ nl < 2 ^ 32 := by
   induction e with
   | splat | var => exact laneCount_ok h
-  | clmul | compress => decide
   | bin op a b iha ihb => exact iha (Bool.and_eq_true_iff.mp h).1
   | sel op a b t e iha ihb iht ihe =>
     simp only [VExp.check, Bool.and_eq_true] at h; exact iht h.1.2
@@ -332,58 +331,6 @@ theorem getD_append {α : Type} {m : Nat} (a b : Vector α m) (j : Nat) (d : α)
   obtain ⟨⟨a⟩, ha⟩ := a
   obtain ⟨⟨b⟩, hb⟩ := b
   simp [List.getD_eq_getElem?_getD, Array.getD_eq_getD_getElem?]
-
-theorem decode_vv (a : Vector (BitVec IntWidth.i64.bits) 8) : decodePcl (vv .i64 a.toList) = some a := by
-  have aux (l : List (BitVec IntWidth.i64.bits)) : (l.map (LLVMVal.bits .i64)).mapM pclWord = some l := by
-    induction l with
-    | nil => rfl
-    | cons x l ih => simp [List.mapM_cons,ih,pclWord]
-  simp [decodePcl,vv,toList_ofList,aux]
-  apply congrArg some; cases a; simp [Vector.toList];rfl
-
-theorem step_pcl (rc : RunCall) {a b : Operand} {x y : Vector (BitVec IntWidth.i64.bits) 8}
-    (oa : OpT n (.vec 8 .i64) a) (ob : OpT n (.vec 8 .i64) b)
-    (ha : evalOperand st a = vv .i64 x.toList) (hb : evalOperand st b = vv .i64 y.toList) (high : Bool) :
-    stepInstrBy rc st (.call (some (rn n)) pclTy pclName [(pclTy,a),(pclTy,b),(.int .i8,.constInt .i8 (if high then 17 else 0))]) =
-      .inr (bindReg st (rn n) (vv .i64 (products high x y).toList)) := by
-  have h1 : evalTypedOperand st pclTy a = vv .i64 x.toList := (oa.typed st).trans ha
-  have h2 : evalTypedOperand st pclTy b = vv .i64 y.toList := (ob.typed st).trans hb
-  simp only [stepInstrBy,List.map_cons,List.map_nil,h1,h2]
-  have eq (z : BitVec IntWidth.i8.bits) : evalTypedOperand st (.int .i8) (.constInt .i8 z) = .bits .i8 z := rfl
-  rw [eq]; cases high <;> simp only [evalPcl,decode_vv] <;> rfl
-
-theorem laneWord_bits (w : IntWidth) (x : BitVec w.bits) : laneWord w (.bits w x) = some x := by
-  simp [laneWord]
-
-theorem decode16_vv {w : IntWidth} (a : Vector (BitVec w.bits) 16) :
-    decode16 w (vv w a.toList) = some a := by
-  have aux (l : List (BitVec w.bits)) : (l.map (LLVMVal.bits w)).mapM (laneWord w) = some l := by
-    induction l with
-    | nil => rfl
-    | cons x l ih => simp [List.mapM_cons, ih, laneWord_bits]
-  simp only [decode16, vv, toList_ofList, aux, Option.bind_eq_bind, Option.bind_some,
-    Vector.length_toList, ↓reduceDIte]
-  rfl
-
-theorem step_cmp (rc : RunCall) {a b : Operand} {x : Vector (BitVec IntWidth.i1.bits) 16}
-    {y : Vector (BitVec IntWidth.i32.bits) 16}
-    (oa : OpT n (.vec 16 .i1) a) (ob : OpT n (.vec 16 .i32) b)
-    (ha : evalOperand st a = vv .i1 x.toList) (hb : evalOperand st b = vv .i32 y.toList) :
-    stepInstrBy rc st (.call (some (rn n)) cmpTy cmpName
-      [(cmpTy, b), (cmpMaskTy, a), (cmpTy, constLanes .i32 0 16)]) =
-      .inr (bindReg st (rn n) (vv .i32 (compress x y).toList)) := by
-  have h1 : evalTypedOperand st cmpMaskTy a = vv .i1 x.toList := (oa.typed st).trans ha
-  have h2 : evalTypedOperand st cmpTy b = vv .i32 y.toList := (ob.typed st).trans hb
-  have h3 : evalTypedOperand st cmpTy (constLanes .i32 0 16) =
-      vv .i32 (Vector.replicate 16 (0 : BitVec IntWidth.i32.bits)).toList :=
-    ((OpT.lanes (n := n) .i32 0 16).typed st).trans
-      ((eval_const_lanes st .i32 0 16).trans (by rw [Vector.toList_replicate]))
-  have e : evalCmp [vv .i32 y.toList, vv .i1 x.toList,
-      vv .i32 (Vector.replicate 16 (0 : BitVec IntWidth.i32.bits)).toList] =
-      some (vv .i32 (compress x y).toList) := by
-    simp only [evalCmp, decode16_vv]; rfl
-  simp only [stepInstrBy, List.map_cons, List.map_nil, h1, h2, h3, e]
-  rfl
 
 theorem lowerV_ok {w : IntWidth} (e : VExp nl w) (hc : e.check = true) {vm : VMap} {env : Env}
     {n : Nat} {st : ExecState} (hb : VBound n vm) (hv : VRel vm env st) :
@@ -413,32 +360,6 @@ theorem lowerV_ok {w : IntWidth} (e : VExp nl w) (hc : e.check = true) {vm : VMa
     simp only [execInstrsBy, c] at h0 h1 ⊢
     simp only [h0, h1]
   | var i => exact ⟨⟨st, fun _ => rfl, hv _, fun _ _ => rfl, rfl⟩, Nat.le_refl _, (hb _).op⟩
-  | clmul high a b iha ihb =>
-    obtain ⟨c1,c2⟩ := Bool.and_eq_true_iff.mp hc
-    have ha := iha c1 hb hv
-    have oa := (lowerV_static a hb).2
-    refine ha.append (d := ⟨_, _, _⟩) (fun s1 f1 e1 => ?_) rfl rfl rfl
-    have hb1 := hb.mono ha.le
-    have hb' := ihb c2 hb1 (hv.frame hb f1)
-    refine hb'.append (d := ⟨_,_,_⟩) (fun s2 f2 e2 => ?_) rfl rfl rfl
-    have hs := fun rc => step_pcl rc (x := a.eval env) (y := b.eval env) (oa.mono hb'.le)
-      (lowerV_static b hb1).2 ((oa.eval f2).trans e1) e2 high
-    refine ⟨⟨bindReg s2 (rn (lowerV vm b (lowerV vm a n).n).n) _, fun rc => ?_,eval_reg_bind _ _ _,
-      .bind _ _ (Nat.le_refl _),rfl⟩,Nat.le_succ _,.reg _ (Nat.lt_succ_self _)⟩
-    simp only [execInstrsBy,hs];rfl
-  | compress a b iha ihb =>
-    obtain ⟨c1, c2⟩ := Bool.and_eq_true_iff.mp hc
-    have ha := iha c1 hb hv
-    have oa := (lowerV_static a hb).2
-    refine ha.append (d := ⟨_, _, _⟩) (fun s1 f1 e1 => ?_) rfl rfl rfl
-    have hb1 := hb.mono ha.le
-    have hb' := ihb c2 hb1 (hv.frame hb f1)
-    refine hb'.append (d := ⟨_, _, _⟩) (fun s2 f2 e2 => ?_) rfl rfl rfl
-    have hs := fun rc => step_cmp rc (x := a.eval env) (y := b.eval env) (oa.mono hb'.le)
-      (lowerV_static b hb1).2 ((oa.eval f2).trans e1) e2
-    refine ⟨⟨bindReg s2 (rn (lowerV vm b (lowerV vm a n).n).n) _, fun rc => ?_, eval_reg_bind _ _ _,
-      .bind _ _ (Nat.le_refl _), rfl⟩, Nat.le_succ _, .reg _ (Nat.lt_succ_self _)⟩
-    simp only [execInstrsBy, hs]; rfl
   | @bin nl w op a b iha ihb =>
     have hn := (VExp.shape _ hc).2
     obtain ⟨c1, c2⟩ := Bool.and_eq_true_iff.mp hc
@@ -820,40 +741,6 @@ theorem correct_vstore (k : Nat) (w : IntWidth) (b : Nat) (off : Exp .i64) (e : 
         rw [ha]
         exact hs2.mi.writes hG hq' (byteSize_pos w) ws (by rw [hwl]; exact hb)
 
-theorem step_prefetch (rc : RunCall) (st : ExecState) {p : Operand} {a : BitVec 64} (wr : Bool) (loc : Fin 4)
-    (hp : evalOperand st p = .ptr a) (hc : accessCheck st.mem a 1 1 false = none) :
-    stepInstrBy rc st (.prefetch p wr loc) = .inr st := by
-  simp only [stepInstrBy, hp, hc]
-
-theorem correct_prefetch (src : Src) (off : Exp .i64) (loc : Fin 4) : Correct (.prefetch src off loc) := by
-  intro G pm vm n l cur st s fn T r hG hq hs _ hok _ _
-  obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok off hs.vb hs.vr
-  have hs1 := hs.regs f1 m1 le
-  obtain ⟨o, ho⟩ : ∃ o : BitVec 64, o = off.eval s.vars := ⟨_, rfl⟩
-  have hb : o.toNat < (src.get G.inp s).size := by
-    subst ho
-    exact of_decide_eq_true (Bool.and_eq_true_iff.mp hok).2
-  have e1' : evalOperand st1 (lowerExp vm off n).op = .bits .i64 o := by rw [ho]; exact e1
-  obtain ⟨q, hqm, p, op', ep, h1, h2, h3, h4⟩ := hs1.src hG src hq (by omega)
-  have wf := hs1.mi.wf hG
-  let c := lowerExp vm off n
-  let a := BitVec.ofNat 64 (p.toNat + o.toNat)
-  have ha : a.toNat = p.toNat + o.toNat := add_toNat (wf.sane q hqm) (by omega)
-  let st2 := bindReg st1 (rn c.n) (.ptr a)
-  have f2 : Frame c.n st1 st2 := Frame.bind _ _ (Nat.le_refl _)
-  have hc : accessCheck st2.mem a 1 1 false = none :=
-    access_ok (m := st1.mem) wf hqm (by decide) (by rw [ha]; omega) (by rw [ha]; omega) _ (by simp)
-  refine Goes.instrs (st' := st2) (fun rc => ?_) ?_ (f1.trans f2 le)
-  · have g1 := step_gep rc st1 c.n ep e1' (by omega)
-    have g2 := step_prefetch rc st2 false loc (eval_reg_bind _ _ _) hc
-    rw [execInstrs_append rc _ _ _ _ (r1 rc)]
-    simp only [execInstrsBy, c] at g1 g2 ⊢
-    rw [g1]
-    simp only []
-    rw [g2]
-  · subst ho
-    exact (hs1.regs (n' := c.n + 1) f2 rfl (Nat.le_succ _)).need _
-
 /-- The lowering of statements is correct. -/
 theorem lowerS_ok : ∀ s : Stmt, s.check = true → Correct s
   | .skip, _ => correct_skip
@@ -873,6 +760,5 @@ theorem lowerS_ok : ∀ s : Stmt, s.check = true → Correct s
     correct_vstore k w b off e h.1 h.2
   | .lane k w x e i, h => have h := Bool.and_eq_true_iff.mp h
     correct_lane k w x e i h.1 (of_decide_eq_true h.2)
-  | .prefetch src off loc, _ => correct_prefetch src off loc
 
 end LeanNative.Loop

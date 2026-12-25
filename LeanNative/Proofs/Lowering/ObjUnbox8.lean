@@ -1,4 +1,3 @@
-import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.ObjInvAlloc
 import LeanNative.Proofs.Lowering.ObjScalarOps
 
@@ -64,7 +63,7 @@ theorem unbox8_step {oracle : Oracle} (hS : ShimOwn oracle) {mod_ : LLVMModule} 
     have hc : stepInstrBy (RC oracle mod_ k) σ (.call (some (tmpReg (st.nextTmp + 1))) (.int .i64)
         "lean_native_rt_unbox" [(.ptr 0, oa)] .ccc) =
         .inr (bindReg σ (tmpReg (st.nextTmp + 1)) (.bits .i64 (BitVec.ofNat 64 n))) := by
-      simp only [stepInstrBy_callInt, List.map, evalTyped_old σ _ hoa]
+      simp only [stepInstrBy, List.map, evalTyped_old σ _ hoa]
       simp [runCallWith, intrinsicResult, hnf, horc]
     rw [execInstrsBy, hc]
     simp [execInstrsBy, stepInstrBy, evalOperand, lookupReg, bindReg, IntWidth.bits]

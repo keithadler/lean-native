@@ -93,10 +93,6 @@ theorem lowerV_static {nl : Nat} {w : IntWidth} (e : VExp nl w) {vm : VMap} {n :
       (lowerV vm e (lowerV vm t (lowerV vm b (lowerV vm a n).n).n).n).op nl (i := 0)
       (n := (lowerV vm e (lowerV vm t (lowerV vm b (lowerV vm a n).n).n).n).n) (.lanes _ 0 _)
     exact ⟨Nat.le_trans h1.1 (Nat.le_trans h2.1 (Nat.le_trans h3.1 (Nat.le_trans h4.1 hc.1))), hc.2⟩
-  | clmul _ a b iha ihb | compress a b iha ihb =>
-    have ha := iha hb
-    have hb' := ihb (hb.mono ha.1)
-    exact ⟨Nat.le_trans ha.1 (Nat.le_trans hb'.1 (Nat.le_succ _)), .reg _ _ (Nat.lt_succ_self _)⟩
   | shuffle mask a b iha ihb =>
     have ha := iha hb
     have hb' := ihb (hb.mono ha.1)
@@ -317,11 +313,6 @@ theorem lowerS_static (s : Stmt) {pm : Nat → Operand} {vm : VMap} {n : Nat} (l
     have hle := Nat.le_trans ho.1 (Nat.le_trans he.1 (Nat.le_succ _))
     refine ⟨hle, Nat.le_refl _, .inl rfl, hb.mono hle, fun _ _ => rfl, ?_⟩
     simp only [lowerS, labs_ins]; exact .nil _ _
-  | prefetch src off loc =>
-    have he := lowerE_static off hb
-    refine ⟨Nat.le_trans he.1 (Nat.le_succ _), Nat.le_refl _, .inl rfl, hb.mono (Nat.le_trans he.1 (Nat.le_succ _)),
-      fun _ _ => rfl, ?_⟩
-    simp only [lowerS, labs_ins]; exact .nil _ _
   | lane nl w x e i =>
     have he := lowerV_static e hb
     unfold lowerS
@@ -393,6 +384,5 @@ theorem exec_later (inp : Nat → ByteArray) (c : Stmt) (s : St) : Later s (c.ex
     · exact ⟨id, Nat.le_refl _⟩
     · exact need_later s _
   | lane n w x e i => exact ⟨id, Nat.le_refl _⟩
-  | prefetch src off loc => exact need_later s _
 
 end LeanNative.Loop

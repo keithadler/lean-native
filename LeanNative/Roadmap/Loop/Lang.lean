@@ -1,4 +1,4 @@
-import LeanNative.Backend.LLVMAst.Carryless
+import LeanNative.Backend.LLVMAst.Syntax
 
 /-!
 # `K`: a loop language with private byte buffers
@@ -51,11 +51,6 @@ inductive VExp : Nat → IntWidth → Type where
   | sel {n : Nat} {w' w : IntWidth} (op : CmpOp) (a b : VExp n w') (t e : VExp n w) : VExp n w
   /-- Lane `i` is lane `mask[i]` (modulo `2 * m`) of `a` followed by `b`; a missing entry is 0. -/
   | shuffle {n m : Nat} {w : IntWidth} (mask : List Nat) (a b : VExp m w) : VExp n w
-  /-- Four independent 64×64 carry-less products. Select the same half of
-      each 128-bit pair in both operands; return low then high words. -/
-  | clmul (high : Bool) (a b : VExp 8 .i64) : VExp 8 .i64
-  /-- The words of `v` whose mask bit is set, in order from lane 0 on; the other lanes are 0. -/
-  | compress (m : VExp 16 .i1) (v : VExp 16 .i32) : VExp 16 .i32
   deriving Repr
 
 /-- A buffer that can be read: a borrowed input (by parameter position) or a private buffer.
@@ -87,9 +82,6 @@ inductive Stmt where
   | vstore (n : Nat) (w : IntWidth) (b : Nat) (off : Exp .i64) (e : VExp n w)
   /-- Word variable `x :=` lane `i` of `e`; 0 for `n ≤ i`. -/
   | lane (n : Nat) (w : IntWidth) (x : Nat) (e : VExp n w) (i : Nat)
-  /-- Ask the cache for the line of byte `off`, to be read soon; `loc` is LLVM's locality. It changes nothing, but `off`
-  must be in range. -/
-  | prefetch (src : Src) (off : Exp .i64) (loc : Fin 4)
   deriving Repr
 
 /-- A parameter. A word at position `j` is variable `j` of its width. A borrowed byte array at
@@ -288,8 +280,6 @@ def Exp.eval (env : Env) : {w : IntWidth} → Exp w → BitVec w.bits
 def maskAt (mask : List Nat) (m i : Nat) : Nat := mask.getD i 0 % (2 * m)
 
 def VExp.eval (env : Env) : {n : Nat} → {w : IntWidth} → VExp n w → Vector (BitVec w.bits) n
-  | _, _, .clmul high a b => Backend.LLVMAst.products high (a.eval env) (b.eval env)
-  | _, _, .compress m v => Backend.LLVMAst.compress (m.eval env) (v.eval env)
   | n, _, .splat e => Vector.replicate n (e.eval env)
   | n, w, .var i => env.get (.vec n w, i)
   | _, _, .bin op a b => Vector.zipWith op.eval (a.eval env) (b.eval env)
@@ -390,7 +380,6 @@ def Stmt.exec (inp : Nat → ByteArray) : Stmt → St → St
       { s with bufs := s.bufs.modify b fun a => writeWords a o w.byteSize v }
     else s.need false
   | .lane _ w x e i, s => s.setVar (.int w, x) ((e.eval s.vars).toArray.getD i 0)
-  | .prefetch src off _, s => s.need (decide ((off.eval s.vars).toNat < (src.get inp s).size))
 
 /-! ## Programs -/
 
@@ -441,8 +430,6 @@ def laneCount (n : Nat) : Bool := n != 0 && decide (n < 2 ^ 32)
 
 /-- No vector without lanes, and shuffle masks in range. -/
 def VExp.check : {n : Nat} → {w : IntWidth} → VExp n w → Bool
-  | _, _, .clmul _ a b => a.check && b.check
-  | _, _, .compress a b => a.check && b.check
   | n, _, .splat _ | n, _, .var _ => laneCount n
   | _, _, .bin _ a b => a.check && b.check
   | _, _, .sel _ a b t e => a.check && b.check && t.check && e.check
@@ -474,6 +461,17 @@ def reserved : List String :=
   ["llvm.trap", "llvm.uadd.with.overflow.i64", "llvm.uadd.with.overflow.i256", "llvm.bswap.i64",
    "llvm.bswap.i256", "llvm.ctlz.i64", "llvm.ctlz.i256", "calloc", "free"]
 
+/-- LLVM takes `@name` as the name of a function that a module may define: letters, digits, `_` and `.`,
+no digit first, and not in the space `llvm.` of intrinsics. A name of the C library passes; that no
+other symbol of the program has the name is up to the caller that places the module. -/
+def plainName (s : String) : Bool :=
+  let cs := s.toList
+  cs.all (fun c => c.isAlphanum || c == '_' || c == '.') &&
+    (cs.head?.any fun c => !c.isDigit) && !"llvm.".toList.isPrefixOf cs
+
+example : ["sum", "l_Demo_sum", "_a.b1", "llvm"].all plainName = true := by decide
+example : ["", "1a", "a b", "a\"b", "a\nb", "é", "llvm.", "llvm.prefetch.p0"].any plainName = false := by decide
+
 def PTy.check : PTy → Bool
   | .word w => w != .i1
   | .bytes => true
@@ -481,12 +479,13 @@ def PTy.check : PTy → Bool
 /-- Every input that is read is a `bytes` parameter; else the code would use a register that nothing
 defines (`Demo.badSource`), also in a branch that never runs. -/
 def Stmt.sources (ps : List PTy) : Stmt → Bool
-  | .load _ _ (.inp j) _ | .vload _ _ _ (.inp j) _ | .prefetch (.inp j) _ _ => ps[j]? == some .bytes
+  | .load _ _ (.inp j) _ | .vload _ _ _ (.inp j) _ => ps[j]? == some .bytes
   | .seq a b | .ite _ a b => a.sources ps && b.sources ps
   | .for_ _ _ _ _ body | .alloc _ _ body | .while_ _ _ body => body.sources ps
   | _ => true
 
 def K.check (k : K) : Bool :=
-  k.body.check && k.params.all PTy.check && !reserved.contains k.name && k.body.sources k.params
+  k.body.check && k.params.all PTy.check && !reserved.contains k.name &&
+    (plainName k.name && k.body.sources k.params)
 
 end LeanNative.Loop

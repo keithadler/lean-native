@@ -326,7 +326,7 @@ theorem step_calloc {A : Allocator} {rc : RunCall} (ok : CallOk A.oracle rc) (st
   simp only [stepInstrBy, callocI, List.map_cons, List.map_nil, fun w => oo.typed st w, ho,
     fun w => (Op.const (n := 0) .i64 1#64).typed st w, h1]
   rw [ok _ _ _ _ _ _ (.inl rfl)]
-  simp only [extCall, h]; rfl
+  simp only [extCall, h]
 
 theorem step_free {A : Allocator} {rc : RunCall} (ok : CallOk A.oracle rc) (st : ExecState)
     {o : Operand} {m : Nat} (oo : Op m o) {p : BitVec 64} (ho : evalOperand st o = .ptr p)
@@ -334,7 +334,7 @@ theorem step_free {A : Allocator} {rc : RunCall} (ok : CallOk A.oracle rc) (st :
     stepInstrBy rc st (freeI o) = .inr { st with mem := m' } := by
   simp only [stepInstrBy, freeI, List.map_cons, List.map_nil, oo.typedPtr, ho]
   rw [ok _ _ _ _ _ _ (.inr rfl)]
-  simp only [extCall, h]; rfl
+  simp only [extCall, h]
 
 theorem Apart.ne {k k' : AllocBlock} (h : Apart k k') (hs : Sane k) (hs' : Sane k') :
     k'.base ≠ k.base := by

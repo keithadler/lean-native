@@ -165,21 +165,7 @@ def lowerVBin (op : VBin) (nl : Nat) (w : IntWidth) (a b : Operand) (n : Nat) : 
   | .smin => lowerSel .slt w w nl a b a b nl 0 (constLanes w 0 nl) n
   | .smax => lowerSel .slt w w nl a b b a nl 0 (constLanes w 0 nl) n
 
-def pclDecl : LLVMExtern := ⟨pclName,pclTy,[pclTy,pclTy,.int .i8],none,[]⟩
-def cmpDecl : LLVMExtern := ⟨cmpName, cmpTy, [cmpTy, cmpMaskTy, cmpTy], none, []⟩
-
 def lowerV (vm : VMap) : {nl : Nat} → {w : IntWidth} → VExp nl w → Nat → ECode
-  | _, _, .clmul high a b, n =>
-    let ca := lowerV vm a n
-    let cb := lowerV vm b ca.n
-    let imm := Operand.constInt .i8 (if high then 17 else 0)
-    ⟨ca.is ++ (cb.is ++ [.call (some (rn cb.n)) pclTy pclName [(pclTy,ca.op),(pclTy,cb.op),(.int .i8,imm)]]),
-      reg cb.n,cb.n+1⟩
-  | _, _, .compress m v, n =>
-    let ca := lowerV vm m n
-    let cb := lowerV vm v ca.n
-    ⟨ca.is ++ (cb.is ++ [.call (some (rn cb.n)) cmpTy cmpName
-      [(cmpTy, cb.op), (cmpMaskTy, ca.op), (cmpTy, constLanes .i32 0 16)]]), reg cb.n, cb.n + 1⟩
   | nl, w, .splat e, n =>
     let c := lowerExp vm e n
     ⟨c.is ++ [.insertelement (rn c.n) 1 (.int w) (constLanes w 0 1) c.op .i64 (.constInt .i64 0),
@@ -209,7 +195,7 @@ def lowerV (vm : VMap) : {nl : Nat} → {w : IntWidth} → VExp nl w → Nat →
 
 /-- Variables that a statement may change. -/
 def Stmt.assigned : Stmt → List Var
-  | .skip | .store .. | .vstore .. | .prefetch .. => []
+  | .skip | .store .. | .vstore .. => []
   | .seq a b | .ite _ a b => a.assigned ++ b.assigned
   | .set w x _ | .load w x _ _ | .lane _ w x _ _ => [(.int w, x)]
   | .vset n w x _ | .vload n w x _ _ => [(.vec n w, x)]
@@ -328,9 +314,6 @@ def lowerS : Stmt → (pm : Nat → Operand) → (vm : VMap) → (n l cur : Nat)
     if i < nl then
       ⟨(c.is ++ [lane w c.n nl c.op i]).map .ins, vm.set (.int w, x) (reg c.n), c.n + 1, l, cur⟩
     else ⟨[], vm.set (.int w, x) (.constInt w 0), n, l, cur⟩
-  | .prefetch src off loc, pm, vm, n, l, cur =>
-    let c := lowerExp vm off n
-    ⟨(c.is ++ [gep c.n (srcPtr pm src) c.op, .prefetch (reg c.n) false loc]).map .ins, vm, c.n + 1, l, cur⟩
 
 /-- Clear the `size` bytes at `p`, byte by byte (LLVM makes `memset` of it): blocks `b1` (test),
 `b2` (round) and `b3` (after), registers from `n` on. -/

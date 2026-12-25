@@ -4,7 +4,7 @@
   "name": "LLVMAst.PP.ppModule O(N) accumulator fusion via proved @[csimp] equation",
   "category": "transform_pass",
   "status": "landed",
-  "summary": "Fuses per-instruction and per-block string building in `LeanNative.Backend.LLVMAst.PP.ppModule` (`LLVMAst/PP.lean:448`) into a single-pass left-folding `String` accumulator (`ppModuleFast`, `LLVMAst/PP.lean:484`), registered via the pure-kernel `@[csimp]` equation `ppModule_eq_fast : PP.ppModule = ppModuleFast` (`LLVMAst/PP.lean:559`) without leaving unproved `Twins`, and preserving `ppModuleFast_roundtrip : parseModule (ppModuleFast m) = some m` (`ModuleRoundtripProofs.lean:3813`) plus the `LeanMLIRBridge` byte-identical mirror.",
+  "summary": "Fuses per-instruction and per-block string building in `LeanNative.Backend.LLVMAst.PP.ppModule` (`LLVMAst/PP.lean:448`) into a single-pass left-folding `String` accumulator (`ppModuleFast`, `LLVMAst/PP.lean:484`), registered via the pure-kernel `@[csimp]` equation `ppModule_eq_fast : PP.ppModule = ppModuleFast` (`LLVMAst/PP.lean:559`) without leaving unproved `Twins`, and preserving `ppModuleFast_roundtrip : parseModule (ppModuleFast m) = some m` (`ModuleRoundtripProofs.lean:3811`) plus the `LeanMLIRBridge` byte-identical mirror.",
   "source": {
     "files": [
       "LeanNative/Backend/LLVMAst/PP.lean"
@@ -29,13 +29,13 @@
     ],
     "main_theorem": "LeanNative.Backend.LLVMAst.ppModuleFast_roundtrip",
     "theorem_file": "LeanNative/Proofs/LLVMAst/ModuleRoundtripProofs.lean",
-    "theorem_line": 3813,
+    "theorem_line": 3811,
     "axiom_basis": [
       "propext",
       "Classical.choice",
       "Quot.sound"
     ],
-    "notes": "`ppModuleFast_eq : forall m, ppModuleFast m = PP.ppModule m` (`PP.lean:549`) proves exact output-string equality for all `LLVMModule` values (well-formed or not), `@[csimp] ppModule_eq_fast` (`PP.lean:559`) rewrites compiled calls without touching logical specifications, and `ppModuleFast_roundtrip` (`ModuleRoundtripProofs.lean:3813`) preserves lossless `parseModule` round-trip on every `WellFormed` module."
+    "notes": "`ppModuleFast_eq : forall m, ppModuleFast m = PP.ppModule m` (`PP.lean:549`) proves exact output-string equality for all `LLVMModule` values (well-formed or not), `@[csimp] ppModule_eq_fast` (`PP.lean:559`) rewrites compiled calls without touching logical specifications, and `ppModuleFast_roundtrip` (`ModuleRoundtripProofs.lean:3811`) preserves lossless `parseModule` round-trip on every `WellFormed` module."
   },
   "verification_level": {
     "pass_soundness": "pass_sound",

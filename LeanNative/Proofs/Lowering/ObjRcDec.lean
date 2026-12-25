@@ -1,4 +1,3 @@
-import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.ObjDec
 
 /-!
@@ -81,7 +80,7 @@ theorem rcDec_instrs_sim {oracle : Oracle} (hS : ShimOwn oracle) (mod_ : LLVMMod
       rw [List.replicate_succ, execInstrsBy]
       have hstep : stepInstrBy (fun s d c r g a => runCallWith mod_ (k + 1) s d c r g a oracle) st (decCall op cc) =
           .inr { st with mem := σ1 } := by
-        rw [decCall, stepInstrBy_call rfl rfl]; simp only [List.map, hev0]
+        simp only [decCall, stepInstrBy, List.map, hev0]
         simp [runCallWith, intrinsicResult, hnf, horc]
       rw [hstep]
       exact hx

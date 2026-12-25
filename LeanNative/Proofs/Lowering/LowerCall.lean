@@ -1,4 +1,3 @@
-import LeanNative.Backend.LLVMAst.EvalCall
 import LeanNative.Proofs.Lowering.LowerCases
 
 /-!
@@ -15,9 +14,6 @@ namespace LeanNative.Proofs.Lowering.LowerSim
 
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Backend.LLVMAst LeanNative.Backend.LLVMLower
 open LeanNative.Semantics LeanNative.Backend.TargetIR
-
-theorem llvmTypeOfLNIR_ne_pcl (ty : LNIRType) : (llvmTypeOfLNIR ty == pclTy) = false := by cases ty <;> rfl
-theorem llvmTypeOfLNIR_ne_cmp (ty : LNIRType) : (llvmTypeOfLNIR ty == cmpTy) = false := by cases ty <;> rfl
 
 /-- The lowered operand of one call argument. -/
 def argPairOf (st : LowerState) (v : VarId) : Option (LLVMType × Operand) := do
