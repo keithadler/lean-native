@@ -41,6 +41,11 @@ def withG (c : Code) : Bool := parOk (spoil (fun d => { d with body := c }) (aft
 #guard (madeNames "f").all fun s => !withG (.call 1 i64 s [0] (.ret 1)) && !withG (.letOp 1 .obj (.fnAddr s) [] (.ret 0))
 #guard (madeNames "f").all fun s =>
   !parOk { after 4 65536 with externSigs := [(s, [], i64)] } "f" sqE 4 65536
+-- every made name, declared by the program: `parOk` refuses it, not a later step
+#guard (madeNames "f").all fun s =>
+  let taken := { before with decls := before.decls ++ [{ name := s, params := [], retTy := i64, body := .ret 0 }] }
+  !(installPar taken "f" sqE 4 65536).isSome &&
+    !parOk { after 4 65536 with decls := (after 4 65536).decls ++ taken.decls.drop before.decls.length } "f" sqE 4 65536
 
 #guard
   let m := after 4 65536

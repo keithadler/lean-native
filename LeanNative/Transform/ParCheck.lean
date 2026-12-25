@@ -151,8 +151,10 @@ def outsideNames (m : Module) : List String :=
   m.externSigs.map (·.1) ++ m.constReads.flatMap fun r => r.1 :: (cWords r.2.1 ++ cWords r.2.2)
 
 /-- Only `f` may name the made functions and the thread operations, in a call or as an address, and nothing outside
-    the declarations names `f`, a made function or a thread operation. The code of `f` itself is compared exactly. -/
+    the declarations names `f`, a made function or a thread operation. The code of `f` itself is compared exactly.
+    No declaration has the name of a function that exists only as LLVM code. -/
 def sitesOk (m : Module) (f : String) : Bool :=
+  (m.decls.all fun d => ![startName f, spawnName f, joinName f].contains d.name) &&
   (m.decls.all fun d => d.name == f ||
     (d.body.callees ++ takenAddrs d.body).all fun c => !reserved c && !(madeNames f).contains c) &&
   (outsideNames m).all fun c => !reserved c && c != f && !(madeNames f).contains c

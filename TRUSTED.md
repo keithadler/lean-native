@@ -169,7 +169,7 @@ the runtime.
 ### Nullary constant reads and project FFI calls
 
 `LeanNative/IR/LCNFIngest.lean`, 823 lines\
-`LeanNative/Driver/BuildExe.lean`, 1095 lines
+`LeanNative/Driver/BuildExe.lean`, 1125 lines
 
 - **Does:** A call to a nullary non-extern constant becomes a call to `__lnir_const_<sym>`, and
   `BuildExe.constReadWrappers` appends `LEAN_EXPORT <cType> __lnir_const_<sym>(void) { return <expr>; }`
@@ -195,7 +195,8 @@ the runtime.
     default options, gives the code stock Lean gives for that definition when no module of the user's
     interferes. Its comparison with the code stock C is printed from leaves out what `EmitC` does not
     print: names of variables, names of the helpers (numbered by first use), level parameters and the
-    inline mark.
+    inline mark. It includes the attributes `EmitC` reads for each of these functions and for each
+    toolchain function they call, except the export name of the candidate itself.
 - **Not tested:** Executing project FFI calls (`lean-sys`, `lean-ui`): `build-exe` does not link
   project C libraries, so those calls are exercised only by the coverage census.
 

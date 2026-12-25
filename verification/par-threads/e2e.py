@@ -89,12 +89,12 @@ def is_parallel(b, workers, name):
     require(f"{FN}__par_worker" in b["symbols"] and "@pthread_create" in b["ll"], f"{name}: no thread code")
 
 
-def is_refused(b, plain, name):
+def is_refused(b, plain, name, reason="threadsOk"):
     rec = b["receipt"]
-    require(rec.get("dataflow_parallel_refused") == "threadsOk",
-            f"{name}: reason {rec.get('dataflow_parallel_refused')!r}, expected 'threadsOk'")
+    require(rec.get("dataflow_parallel_refused") == reason,
+            f"{name}: reason {rec.get('dataflow_parallel_refused')!r}, expected {reason!r}")
     require(not rec.get("dataflow_parallel"), f"{name}: parallel entry in a refused receipt")
-    require("built sequentially (threadsOk)" in b["stderr"], f"{name}: no message")
+    require(f"built sequentially ({reason})" in b["stderr"], f"{name}: no message")
     require("__par_" not in b["symbols"] and "pthread_create" not in b["ll"], f"{name}: thread code published")
     require(b["ll"] == plain["ll"], f"{name}: LLVM text differs from the build without the flag")
 

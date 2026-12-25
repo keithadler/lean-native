@@ -68,9 +68,12 @@ def cacheTag (W : Nat) : String :=
 /-- `--zero` keeps coreutils from marking a path that contains a backslash or a newline. -/
 def sha256Of (path : String) : IO String := do
   let out ← IO.Process.output { cmd := "sha256sum", args := #["--zero", "--", path] }
-  return ((out.stdout.splitOn " ").headD "")
+  let digest := (out.stdout.splitOn " ").headD ""
+  unless out.exitCode == 0 && digest.length == 64 do
+    throw <| IO.userError s!"[lean-native] sha256sum failed on {path}: {out.stderr}"
+  return digest
 
-/-- Adds the parallel fields to a receipt's JSON object. -/
+/-- Adds the parallel fields and the digest of `outBin` to a receipt's JSON object. -/
 def withFields (json outBin : String) (spec : Option (String × Nat × Nat)) (refused : Option String) :
     IO String := do
   let entry := fun (f, W, minN) =>
@@ -226,10 +229,10 @@ def buildParallel (srcPath : String) (mode : BackendMode) (arch : TargetArch) (l
       return .error "link"
     if !(← parLinkOk staged (← inputs.get) f) then return .error "link"
     if !(← stackOk staged (ThreadRules.startName f) (ThreadRules.workerName f)) then return .error "stack"
+    let json ← withFields recp.toJson staged (some (f, W, minN)) none
     IO.FS.rename (stage / (name ++ ".lnir.ll")) (outBin ++ ".lnir.ll")
     IO.FS.rename staged outBin
     for (p, t) in ← pending.get do ArtifactCache.writeCacheEntry p t
-    let json ← withFields recp.toJson outBin (some (f, W, minN)) none
     return .ok (recp, stats, json)
   finally
     try IO.FS.removeDirAll stage catch _ => pure ()

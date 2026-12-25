@@ -1,7 +1,8 @@
 import LeanNative.Driver.Main
 
 /-! `--enable-dataflow` rewrites from the definition, so it must leave alone a program for which stock Lean
-compiles something else: an added compiler pass or constant folder, or a `@[csimp]` replacement. -/
+compiles something else: an added compiler pass or constant folder, a `@[csimp]` replacement, or an attribute
+of the generated helper that changes how `EmitC` prints a call of it. -/
 namespace LeanNative.Tests.StockCodegen
 open LeanNative.Driver.BuildExe
 
@@ -50,6 +51,13 @@ theorem range_my : @List.range = @myRange := rfl
 private def csimp := traced ++ "attribute [csimp] range_my\n" ++ fn
 private def localCsimp := traced ++ "section\nattribute [local csimp] range_my" ++ fn ++ "end\n"
 
+/-- The code stays as it is; `entry` changes what `EmitC` prints for calls of the generated helper. -/
+private def helperAttr (entry : String) := "import Lean\nopen Lean\n" ++ fn ++
+  "def other (b : UInt64) (l : List Nat) : UInt64 := b + l.length.toUInt64\n" ++
+  "run_cmd modifyEnv fun env => " ++ entry ++ "\n"
+private def helperExtern (data : String) :=
+  helperAttr s!"externAttr.ext.addEntry env (`List.foldl._at_.sumSquares.spec_0, \{ entries := [{data}] })"
+
 private def refused (reason : String) := s!"\"dataflow_parallel_refused\":\"{reason}\""
 
 /-- `(name, source, rewritten, stdout and stderr of the executable run with 5,
@@ -61,7 +69,12 @@ private def programs : List (String × String × Nat × String × String) :=
   , ("HelperRestored", restored "List.foldl" ++ main', 0, "0\n", refused "recognition")
   , ("Folder", folder ++ fn ++ main', 0, "18446744073709551586\n", refused "recognition")
   , ("Csimp", csimp ++ main', 0, "replaced\n30\n", refused "recognition")
-  , ("LocalCsimp", localCsimp ++ main', 0, "replaced\n30\n", refused "recognition") ]
+  , ("LocalCsimp", localCsimp ++ main', 0, "replaced\n30\n", refused "recognition")
+  , ("HelperInline", helperExtern ".inline `all \"0\"" ++ main', 0, "0\n", refused "recognition")
+  , ("HelperExtern", helperExtern ".standard `all \"l_other\"" ++ main', 0, "5\n", refused "recognition")
+  , ("HelperExport", helperAttr "exportAttr.ext.addEntry env (`List.foldl._at_.sumSquares.spec_0, `renamed)" ++
+      main', 0, "30\n", refused "recognition")
+  , ("RootExport", fn ++ "attribute [export my_sum] sumSquares\n" ++ main', 1, "30\n", "\"dataflow_parallel\":[{") ]
 
 /-- Programs over an imported module of the user's: `(name, imported module, rest, rewritten)`.
     `build-exe` cannot link such a module, so only the rewrite counter is read. -/
@@ -80,11 +93,11 @@ private def exercise (dir : System.FilePath) : IO Unit := do
     ("LEAN_NATIVE_TELEMETRY", some "off"), ("LEAN_NATIVE_CACHE_DIR", some (path "cache"))]
   IO.FS.writeFile (path "Cli.lean") "import LeanNative.Driver.Main\n"
   let failed ← IO.mkRef ([] : List String)
-  let build (input : List String) (out : String) : IO IO.Process.Output :=
+  let build (input : List String) (out : String) (dataflow := true) : IO IO.Process.Output :=
     IO.Process.output {
       cmd := lean, env := env
       args := (["--run", path "Cli.lean", "build-exe"] ++ input ++
-        ["--backend=hybrid", "--enable-dataflow", "-o", path out]).toArray }
+        ["--backend=hybrid"] ++ (if dataflow then ["--enable-dataflow"] else []) ++ ["-o", path out]).toArray }
   let counted (name : String) (r : IO.Process.Output) (want : Nat) : IO Unit := do
     unless r.stderr.contains s!"dataflow_rewritten={want} " do
       failed.modify (s!"{name}: want dataflow_rewritten={want}, got {r.stderr.take 300}" :: ·)
@@ -106,6 +119,12 @@ private def exercise (dir : System.FilePath) : IO Unit := do
       failed.modify (s!"{name}: build failed: {r.stderr.take 600}" :: ·)
     else printsAs name name expected
     let w ← build [path s!"{name}.lean", "--dataflow-workers=4"] s!"{name}4"
+    -- Ingestion alone must not call the compiled helper where stock prints its attribute.
+    if name.startsWith "Helper" then
+      let p ← build [path s!"{name}.lean"] s!"{name}Plain" (dataflow := false)
+      if p.exitCode != 0 then
+        failed.modify (s!"{name} without dataflow: build failed: {p.stderr.take 600}" :: ·)
+      else printsAs s!"{name} without dataflow" s!"{name}Plain" expected
     unless w.stdout.contains receipt do
       failed.modify (s!"{name} with workers: receipt lacks {receipt}: {w.stdout.take 600}" :: ·)
     if w.exitCode != 0 then

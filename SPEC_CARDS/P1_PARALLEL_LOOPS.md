@@ -27,11 +27,12 @@ A chunk whose start is refused runs on the caller. A failed join calls `abort`.
 ## Refused (tested)
 
 `ParCheckTests`: damaged modules against `parOk` and `threadsOk`. `StockCodegenTests`: programs whose compiler
-pass, constant folder or `@[csimp]` changes the code. `verification/par-threads/`: exported helper names, a wrong
-runtime declaration, a worker with a big frame. The receipt names the first check that refused, one of
+pass, constant folder or `@[csimp]` changes the code, or whose attributes change what `EmitC` prints for it. `verification/par-threads/`: exported helper names, a wrong
+runtime declaration, a worker with a big frame, a module from the cache that differs from fresh assembly. The receipt names the first check that refused, one of
 `recognition`, `startup`, `install`, `parOk`, `lowerPar`, `threadsOk`, `link`, `stack`; the program is then built
-sequentially. A check that is switched off in a copy of the compiler is noticed by test 8 of
-`verification/demo_par_sum_squares.py`.
+sequentially. That `installPar`, `parOk`, `threadsOk` or `parLinkOk` is switched off in a copy of the compiler is
+noticed by test 8 of `verification/demo_par_sum_squares.py`; for the stack bound and the comparison of cached and
+fresh assembly, by `stack.py` and `cache.py` in `verification/par-threads/`.
 
 ## Unchecked
 
