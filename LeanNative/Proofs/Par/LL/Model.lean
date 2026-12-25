@@ -48,7 +48,7 @@ structure Runtime (O : Oracle) where
   Own : ByteMem → AllocBlock → Prop
   own_keep : ∀ {m m' k}, Own m k → k ∈ m.allocs → k ∈ m'.allocs →
     (∀ a, k.base ≤ a → a < k.base + 8 → m'.readByte a = m.readByte a) → Own m' k
-  alloc : ∀ {m : ByteMem} {r : Nat} {sz : BitVec 32}, Heap m → Room (r + 1) m → (sz = 16 ∨ sz = 24) →
+  alloc : ∀ {m : ByteMem} {r : Nat} {sz : BitVec 32}, Heap m → Room (r + 1) m → (sz = 16 ∨ sz = 24 ∨ sz = 32) →
     ∃ k m', O "lean_native_rt_alloc_ctor" [.bits .i32 0, .bits .i32 0, .bits .i32 sz] m =
         some ⟨some (.ptr (BitVec.ofNat 64 k.base)), m'⟩ ∧
       Sane k ∧ k.writable = true ∧ k.base % 8 = 0 ∧ 8 + sz.toNat ≤ k.size ∧

@@ -546,6 +546,7 @@ private partial def mapCallees {m : Type → Type} [Monad m] (f : Lean.Name → 
   | .return x => return .return x
   | .unreach ty => return .unreach ty
 
+deriving instance BEq for Lean.Compiler.LCNF.SimpleGroundArg, Lean.Compiler.LCNF.SimpleGroundExpr
 /-- What `EmitC` reads from the environment besides the code when it prints a definition or a call. -/
 private structure Printed where
   extern? : Option Lean.ExternAttrData
@@ -555,22 +556,21 @@ private structure Printed where
   signature? : Option (Lean.Expr × Array (Lean.Expr × Bool))
   inits : List (Option Lean.Name)
   marks : List Bool
+  /-- The value of a simple ground constant, which `EmitC` prints in place of its code. -/
+  ground? : Option Lean.Compiler.LCNF.SimpleGroundExpr
   deriving BEq
 
 private def printedOf (root name : Lean.Name) (isLocal : Bool) : Lean.CoreM Printed := do
   let env ← Lean.getEnv
-  -- The value of a simple ground constant is not compared.
-  if Lean.Compiler.LCNF.isSimpleGroundDecl env name then throwError "{name} is a ground value"
-  let sig? ← Lean.Compiler.LCNF.getImpureSignature? name
   return {
     extern? := Lean.getExternAttrData? env name
     -- The candidate may be exported: that names its symbol and leaves its code alone.
     exported? := if name == root then none else Lean.getExportNameFor? env name
     symbol? := if isLocal then none else some (Lean.getSymbolStem env name)
-    signature? := sig?.map fun s => (s.type, s.params.map fun p => (p.type, p.borrow))
+    signature? := (← Lean.Compiler.LCNF.getImpureSignature? name).map fun s => (s.type, s.params.map fun p => (p.type, p.borrow))
     inits := [Lean.getInitFnNameFor? env name, Lean.getBuiltinInitFnNameFor? env name]
     marks := [Lean.hasInitAttr env name, Lean.isIOUnitInitFn env name, Lean.isIOUnitBuiltinInitFn env name,
-      Lean.isClosedTermName env name, Lean.isMarkedMeta env name] }
+      Lean.isClosedTermName env name, Lean.isMarkedMeta env name], ground? := Lean.Compiler.LCNF.getSimpleGroundExpr env name }
 
 /-- What `EmitC` prints `root` and every declaration compiled with it that `root` reaches from: their
     code, and the attributes of each of them and of each toolchain function they call.
@@ -602,9 +602,9 @@ where
     that imports the toolchain modules only, the definition gives the code stock C holds. A compiler pass,
     a constant folder or a `@[csimp]` theorem of the user's that changed that code is seen here, also when
     it is no longer registered, and so is an attribute that changes how `EmitC` prints it. A definition the recognizer refuses is not compiled again: it is kept as
-    it is by `tryCheckedDataflow`, unless `also` holds for it. -/
-def stockCandidates (pkgPfx : String) (also : String → Lean.Expr → Bool := fun _ _ => false) :
-    Lean.CoreM (List (String × Lean.Expr)) := do
+    it is by `tryCheckedDataflow`, unless `also` holds for it. `add` puts it into the fresh environment. -/
+def stockCandidates (pkgPfx : String) (also : String → Lean.Expr → Bool := fun _ _ => false)
+    (add : Lean.DefinitionVal → Lean.CoreM Unit := (Lean.addDecl <| .defnDecl ·)) : Lean.CoreM (List (String × Lean.Expr)) := do
   let env ← Lean.getEnv
   let recognized (c : String × Lean.Expr) :=
     (LeanNative.Dataflow.extractNormalized c.2 0).isSome || also c.1 c.2
@@ -619,7 +619,7 @@ def stockCandidates (pkgPfx : String) (also : String → Lean.Expr → Bool := f
     let symbol := LCNFIngest.mangleDeclName pkgPfx name
     if recognized (symbol, ci.value) then
       let compiled : Lean.CoreM _ := do
-        Lean.addDecl (.defnDecl ci)
+        add ci
         Lean.Compiler.LCNF.main #[name] {}
         reachedCode name
       let same ← try

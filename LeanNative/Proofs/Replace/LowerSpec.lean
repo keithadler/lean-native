@@ -45,20 +45,23 @@ def wordCond (vars : List (VarId × ScalarTy)) : GuardCond → Bool
   | _ => false
 
 /-- Word-only code: every variable and join point is in scope, every type annotation is right, no
-object, call or symbol occurs. `OmniEval` checks none of the annotations. -/
-def wordCode (vars : List (VarId × ScalarTy)) (jps : List (JoinPointId × Nat)) : Code → Bool
-  | .letLit x ty (.word .i64 _) k => ty == .scalar .i64 && wordCode ((x, .i64) :: vars) jps k
+object, call or symbol occurs; with `r` it may contain the operation `readByte`, which is no function.
+`OmniEval` checks none of the annotations. -/
+def wordCode (r : Bool) (vars : List (VarId × ScalarTy)) (jps : List (JoinPointId × Nat)) : Code → Bool
+  | .letLit x ty (.word .i64 _) k => ty == .scalar .i64 && wordCode r ((x, .i64) :: vars) jps k
   | .letOp x ty op args k =>
       match wordOp op with
-      | some (as, r) => ty == .scalar r && args.map (vars.lookup ·) == as.map some &&
-          wordCode ((x, r) :: vars) jps k
+      | some (as, t) => ty == .scalar t && args.map (vars.lookup ·) == as.map some &&
+          wordCode r ((x, t) :: vars) jps k
       | none => false
+  | .call x ty fn args k => r && fn == readByte && ty == .scalar .i64 &&
+      args.map (vars.lookup ·) == [some .i64, some .i64] && wordCode r ((x, .i64) :: vars) jps k
   | .jp j ps body k =>
       ps.all (fun p => p.ty == .scalar .i64 && !p.borrow) &&
-        wordCode (ps.map (fun p => (p.id, .i64)) ++ vars) ((j, ps.length) :: jps) body &&
-        wordCode vars ((j, ps.length) :: jps) k
+        wordCode r (ps.map (fun p => (p.id, .i64)) ++ vars) ((j, ps.length) :: jps) body &&
+        wordCode r vars ((j, ps.length) :: jps) k
   | .jmp j args => jps.lookup j == some args.length && args.all (vars.lookup · == some .i64)
-  | .guard c a b => wordCond vars c && wordCode vars jps a && wordCode vars jps b
+  | .guard c a b => wordCond vars c && wordCode r vars jps a && wordCode r vars jps b
   | .ret x => vars.lookup x == some .i64
   | _ => false
 
@@ -67,7 +70,7 @@ structure Shape (name : String) (k : K) (d : Decl) : Prop where
   name_eq : d.name = name
   sig_eq : Replace.sig d = k.sig
   ret_eq : d.retTy = .scalar .i64
-  code_ok : wordCode (d.params.map fun p => (p.id, .i64)) [] d.body = true
+  code_ok : wordCode false (d.params.map fun p => (p.id, .i64)) [] d.body = true
   vars_nodup : (d.params.map (·.id) ++ (binders d.body).1).Nodup
   jps_nodup : (binders d.body).2.Nodup
   not_recursive : d.recursive = false

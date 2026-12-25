@@ -3,9 +3,10 @@ import LeanNative.Backend.ParLower
 
 `threadsOk` reads the module that is printed. It does not trust `lowerPar`: it looks at every function,
 declaration, global and instruction. It decides the generated-code part of clause (5) of the trust text
-that one module can show. Proved (`threads_ok_checked`, `Proofs/Par/LL/Check.lean`): in an accepted module
-a call of `f` returns the value of the sequential loop, given the premises `Runtime` and `Threads`. No theorem
-says that real threads satisfy `Threads`; that is what clause (5) trusts.
+that one module can show. Proved (`Proofs/Par/LL/Check.lean`: `threads_ok_checked` for a sum, `threads_ok_fold`
+for a fold): in an accepted module a call of `f` returns the value of the sequential loop (for a fold: of the
+source's step over the bytes, then its last expression), given the premises `Runtime` and `Threads`.
+No theorem says that real threads satisfy `Threads`; that is what clause (5) trusts.
 -/
 namespace ThreadRules
 open LeanNative.IR LeanNative.IR.LNIR0
@@ -42,11 +43,35 @@ def fnSyms (fn : LLVMFn) : List String := fn.blocks.flatMap fun b =>
   (b.phis.flatMap fun p => p.incomings.flatMap (opSyms ·.1)) ++
   (b.body.flatMap fun i => callee i ++ (operands i).flatMap opSyms) ++ (termOps b.term).flatMap opSyms
 
+/-- The registers that hold the word at byte 32 of the arguments `a`: the address of the first byte of the array. -/
+def viewRegs (a : String) (fn : LLVMFn) : List String :=
+  let is := fn.blocks.flatMap (·.body)
+  let ps := is.filterMap fun
+    | .getelementptr r false (.int .i8) (.reg x) [(.i64, .constInt .i64 n)] 0 => if x = a ∧ n.toNat = 32 then some r else none
+    | _ => none
+  is.filterMap fun
+    | .load r false (.int .i64) (.reg p) 8 0 => if p ∈ ps then some r else none
+    | _ => none
+
+/-- Removes the reads of single bytes behind the address `view`: the only form in which a worker touches memory
+    outside its arguments. A register of one read is used in the next instruction and, but for the byte itself,
+    nowhere else, or the instruction that uses it is refused later. -/
+def dropReads (view : List String) : List LLVMInstr → List LLVMInstr
+  | .inttoptr b .i64 (.reg v) 0 :: .getelementptr q false (.int .i8) (.reg b1) [(.i64, j)] 0 ::
+      .load c false (.int .i8) (.reg q1) 1 0 :: .zext r .i8 (.reg c1) .i64 :: k =>
+    if v ∈ view ∧ b1 = b ∧ q1 = q ∧ c1 = c then
+      -- the index stays, as an operand to check
+      .add r .none .i64 j (.constInt .i64 0) :: dropReads view k
+    else .inttoptr b .i64 (.reg v) 0 :: dropReads view
+      (.getelementptr q false (.int .i8) (.reg b1) [(.i64, j)] 0 :: .load c false (.int .i8) (.reg q1) 1 0 :: .zext r .i8 (.reg c1) .i64 :: k)
+  | i :: k => i :: dropReads view k
+  | [] => []
+
 /-- Word code only: arithmetic without flags, comparisons, choices, and aligned loads of the three
-    argument words. `ps` are the addresses made so far, each `args + 8`, `+ 16` or `+ 24`. -/
-def wordInstr (arg : String) (ps : List String) : LLVMInstr → Option (List String)
+    argument words. `ps` are the addresses made so far, each `args + 8`, `+ 16`, `+ 24` or, for a view, `+ 32`. -/
+def wordInstr (arg : String) (view : Bool) (ps : List String) : LLVMInstr → Option (List String)
   | .getelementptr r false (.int .i8) (.reg a) [(.i64, .constInt .i64 n)] 0 =>
-    if a = arg ∧ n.toNat ∈ [8, 16, 24] then some (r :: ps) else none
+    if a = arg ∧ (n.toNat ∈ [8, 16, 24] ∨ (view = true ∧ n.toNat = 32)) then some (r :: ps) else none
   | .load _ false (.int .i64) (.reg p) 8 0 => if p ∈ ps then some ps else none
   | .add _ fl .i64 _ _ | .sub _ fl .i64 _ _ | .mul _ fl .i64 _ _ => if fl == .none then some ps else none
   | .udiv _ false .i64 _ _ | .urem _ .i64 _ _ | .and_ _ .i64 _ _ | .or_ _ .i64 _ _ | .xor _ .i64 _ _
@@ -55,15 +80,17 @@ def wordInstr (arg : String) (ps : List String) : LLVMInstr → Option (List Str
 
 def wordOp : Operand → Bool | .reg _ | .constInt .. => true | _ => false
 
-/-- The worker: one pointer parameter, used for nothing but the three loads. -/
-def workerFnOk (fn : LLVMFn) : Bool :=
+/-- The worker: one pointer parameter, used for nothing but the loads of its words, and with `view` reads of
+    single bytes behind the address in the last word. -/
+def workerFnOk (view : Bool) (fn : LLVMFn) : Bool :=
   match fn.params with
   | [⟨a, .ptr 0, []⟩] =>
     let isArg (o : Operand) := o == .reg a
+    let plain := if view then dropReads (viewRegs a fn) else id
     fn.retTy == w64 && fn.retExtAttr.isNone && fn.cc == .ccc &&
     fn.blocks.all fun b =>
-      (b.body.foldlM (wordInstr a) []).isSome &&
-      (b.body.all fun i => match i with
+      ((plain b.body).foldlM (wordInstr a view) []).isSome &&
+      ((plain b.body).all fun i => match i with
         | .getelementptr .. | .load .. => true
         | i => (operands i).all fun o => wordOp o && !isArg o) &&
       (b.phis.all fun p => p.ty == w64 && p.incomings.all fun (o, _) => wordOp o && !isArg o) &&
@@ -95,9 +122,11 @@ def plainCall : LLVMInstr → Bool
   | .call _ _ _ _ cc r as => cc == .ccc && r.isNone && as.all Option.isNone
   | _ => true
 
-/-- A call of `f` as `f` is defined: one word in, one word out, C convention, no attribute. -/
-def callOfOk (f : String) : LLVMInstr → Bool
-  | i@(.call _ ty g args _ _ _) => g != f || (plainCall i && ty == w64 && args.map (·.1) == [w64])
+/-- A call of `f` as `f` is defined: one word or object in, one word out, C convention, no attribute. -/
+def callOfOk (f : String) (p : Plan) : LLVMInstr → Bool
+  | i@(.call _ ty g args _ _ _) => g != f || (plainCall i && match p with
+      | .sum _ => ty == w64 && args.map (·.1) == [w64]
+      | .fold _ => ty == llvmTypeOfLNIR p.ret && args.map (·.1) == [ptrTy])
   | _ => true
 
 /-- The runtime functions that the parent calls, with the types of the C code. -/
@@ -115,20 +144,20 @@ def rtOk (ll : LLVMModule) (f : String) : Bool :=
   rtExterns.all (fun x => ll.externs.contains x) && !"llvm.".toList.isPrefixOf f.toList
 
 /-- `m` is the last LNIR0 module, `ll` the module that is printed. -/
-def threadsOk (m : Module) (ll : LLVMModule) (f : String) (e : LeanNative.Replace.Exp) (W minN : Nat) : Bool :=
+def threadsOk (m : Module) (ll : LLVMModule) (f : String) (p : Plan) (W minN : Nat) : Bool :=
   let sigs := m.decls.map fun d => (d.name, d.params.map (·.ty), d.retTy)
   let libc := ["pthread_create", "pthread_join", "abort"]
   let own := madeNames f
   let get (n : String) := ll.fns.find? (·.name == n)
   let names := ll.fns.map (·.name) ++ ll.externs.map (·.name) ++ ll.globals.map (·.name)
-  parOk m f e W minN && decide names.Nodup &&
+  parOk m f p W minN && decide names.Nodup &&
   -- the fixed functions and the exact types of the three libc functions
   [startFn f, spawnFn f, joinFn f].all (fun g => get g.name == some g) &&
   threadExterns.all (fun x => ll.externs.contains x) &&
   names.all (fun n => !reserved n) &&
   -- the target of the trust text, and every call of `f` in the module
   ll.triple == TargetArch.x86_64.triple && ll.dataLayout == TargetArch.x86_64.dataLayout &&
-  ll.fns.all (fun g => g.blocks.all (·.body.all (callOfOk f))) &&
+  ll.fns.all (fun g => g.blocks.all (·.body.all (callOfOk f p))) &&
   -- who may name what
   ll.fns.all (fun g =>
     let s := fnSyms g
@@ -143,15 +172,16 @@ def threadsOk (m : Module) (ll : LLVMModule) (f : String) (e : LeanNative.Replac
     (libc ++ own).all fun n => !s.contains n || may.contains n) &&
   ll.globals.all (fun g => (g.init.toList.flatMap opSyms).all fun n => !(libc ++ own).contains n) &&
   -- `f`, `f__seq` and the worker are the code of the checked declarations
-  (match get (workerName f), lowerDeclToFn sigs (loopWorker (workerName f) (chunkK e)) with
-    | some g, some (g0, _) => workerFnOk g && pureWorker g0 == some g
+  (match get (workerName f), lowerDeclToFn sigs (loopWorker (workerName f) (chunkK p)) (externSigs := opSigs f p) with
+    | some g, some (g0, _) => workerFnOk (!p.extra.isEmpty) g && pureWorker (onBlocks readOp g0) == some g
     | _, _ => false) &&
-  (match get (seqName f), lowerDeclToFn sigs (LeanNative.Replace.lower (seqName f) (seqK e)) with
-    | some g, some (g0, _) => g0 == g && g.blocks.all (·.body.all (!isCall ·))
+  (match get (seqName f), lowerDeclToFn sigs (LeanNative.Replace.lower (seqName f) (seqK p)) (externSigs := opSigs f p) with
+    | some g, some (g0, _) => onBlocks readOp g0 == g && g.blocks.all (·.body.all (!isCall ·))
     | _, _ => false) &&
-  (match get f, lowerDeclToFn sigs (parDecl f e W minN)
-      (externSigs := [("thread_start:" ++ workerName f, [.obj, .obj], .scalar .i32), ("thread_join", [.obj], .scalar .i32)]) with
+  (match get f, lowerDeclToFn sigs (parDecl f p W minN)
+      (externSigs := opSigs f p) with
     | some g, some (g0, _) =>
+      let g0 := onBlocks readOp g0
       { g0 with blocks := g0.blocks.map fun b => { b with body := b.body.map (redirect f) } } == g &&
       g.blocks.all fun b => b.body.all fun i => plainCall i && (callee i).all fun c =>
         [seqName f, workerName f, spawnName f, joinName f, "lean_native_rt_alloc_ctor", "lean_native_rt_ctor_set_uint64",
