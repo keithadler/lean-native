@@ -938,7 +938,7 @@
       "current": {
         "bv_decide_theorems": 0,
         "open_gaps": 4,
-        "trusted_file_entries": 4,
+        "trusted_file_entries": 3,
         "trusted_sections": 3,
         "trusted_subsections": 3
       },
@@ -951,7 +951,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "99296811310f97c6aa3cc6bc41a2df4f23442291fd34ae1f7f91e5b1975d3cae",
+  "continuity_tree_sha256": "8feae635a04ef59ddfd51f0256535883a64bbd95ac268793881843446df48d85",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1919,7 +1919,7 @@
       }
     }
   },
-  "evidence_tree_sha256": "46ce29767412551d76cc570f72e7e9be9a01aa4f8e312feeff66df1e1497e3e8",
+  "evidence_tree_sha256": "97bf051b2efd4c1c79905c75f9712ee7276b5a389e97ce8484ab30832cef7fdf",
   "external_bridges": {
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
@@ -2118,7 +2118,7 @@
       }
     ]
   },
-  "git_revision": "454ddc530ef650503153e6fa36185233a0e1d1ba",
+  "git_revision": "241a82b3dc5eebd26523f4b6538f09fecd1d6b35",
   "hardware_targets": {
     "auto_bumped_cells": [],
     "discovered_target_dirs": {
@@ -3095,7 +3095,7 @@
       "current": {
         "bv_decide_theorems": 0,
         "open_gaps": 4,
-        "trusted_file_entries": 4,
+        "trusted_file_entries": 3,
         "trusted_sections": 3,
         "trusted_subsections": 3
       },
@@ -3111,10 +3111,6 @@
       {
         "lines": 556,
         "path": "runtime/lean_native_rt.c"
-      },
-      {
-        "lines": 500,
-        "path": "LeanNative/Driver/Main.lean"
       },
       {
         "lines": 823,

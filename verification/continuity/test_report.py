@@ -240,7 +240,7 @@ class ContinuityTests(unittest.TestCase):
         sources = report.lean_sources()
         report.check_trusted_files(text, sources)
         self.assertLessEqual(len(report.TRUSTED_FILES), report.TRUST_RATCHET['max_trusted_file_entries'])
-        entry = '`LeanNative/Driver/Main.lean`,'
+        entry = '`LeanNative/Driver/BuildExe.lean`,'
         fixture = 'LeanNative/Tests/AxiomConeTests.lean'
         self.assertEqual(text.count(entry), 1)
         self.assertIn(f'`{fixture}`,', text.split('\n## Not trusted\n', 1)[1])
@@ -248,7 +248,7 @@ class ContinuityTests(unittest.TestCase):
         changed = {
             'added': text.replace('\n## Not trusted\n', f'\n{extra}\n## Not trusted\n'),
             'swapped': text.replace(entry, '`LeanNative/Driver/Extra.lean`,'),
-            'removed': text.replace(entry, 'Main.lean,'),
+            'removed': text.replace(entry, 'BuildExe.lean,'),
             'called not trusted': text + '\n' + extra,
         }
         with_extra = {**sources, 'LeanNative/Driver/Extra.lean': ''}
@@ -285,11 +285,12 @@ class ContinuityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'TRUST_RATCHET'):
             report.check_trusted_files(moved, sources)
         # The digest leaves the line count of an entry out; it must be the count of the file, written plainly.
-        self.assertIn(f'{entry} 500 lines\n', text)
-        for count in ('501', '0500', '0'):
-            bad = text.replace(f'{entry} 500 lines\n', f'{entry} {count} lines\n')
+        size = (report.ROOT / entry.strip('`,')).read_bytes().count(b'\n')
+        self.assertIn(f'{entry} {size} lines\n', text)
+        for count in (f'{size + 1}', f'0{size}', '0'):
+            bad = text.replace(f'{entry} {size} lines\n', f'{entry} {count} lines\n')
             self.assertEqual(report.trusted_text_digest(bad), report.TRUSTED_TEXT)
-            with self.subTest(count=count), self.assertRaisesRegex(ValueError, 'Main.lean has 500 lines'):
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, f'BuildExe.lean has {size} lines'):
                 report.check_trusted_files(bad, sources)
         with self.assertRaisesRegex(ValueError, 'text of TRUSTED.md changed'):
             report.check_trusted_files(text.replace('Exports 165 ', 'Exports 166 '), sources)

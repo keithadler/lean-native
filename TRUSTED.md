@@ -151,13 +151,12 @@ the runtime.
 
 ### Initializer execution for frontend elaboration
 
-`LeanNative/Driver/Main.lean`, 500 lines
-
-- **Does:** Parses CLI commands (`lint`, `self-test`, `backend-plan`, `fast-check`, `emit-llvm`,
-  `build-exe`, `optimize`, `census`) and invokes `unsafe Lean.enableInitializersExecution`
-  immediately before running `Lean.Elab.runFrontend` on user `.lean` modules (again before each
-  Wave 1 row program and the native `Nat` countdown regression in `self-test`, because every
-  `importModules` clears the flag).
+- **Does:** `LeanNative/Driver/BuildExe.lean` (listed below with its line count) calls
+  `unsafe Lean.enableInitializersExecution` at three places, each directly before the step that needs
+  it: `withElaboratedFile` before `Lean.Elab.runFrontend` on a user's `.lean` file, and
+  `withImportedOlean` and `stockCandidates` before `Lean.importModules`. Each import that
+  Lean starts clears the flag when it ends. All commands of the CLI reach the frontend and the import
+  only through these three.
 - **Trusted:** `Lean.enableInitializersExecution` is Lean 4's standard driver hook enabling builtin
   parser/elaborator initializers when hosting `Lean.Elab.runFrontend` inside a standalone CLI binary.
   Pure compilation passes (`LCNFIngest`, `InlineCases`, `CopyForward`, `UnboxScalarTuple`,
