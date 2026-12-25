@@ -658,12 +658,19 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
       .ok (.letLit tagV (.scalar .i8) (.word .i8 (BitVec.ofNat 64 cidx))
         (.call unitV .unit "lean_native_rt_ctor_set_tag" [xId, tagV] k'), ctx3)
 
+/-- `EmitC` gives a `_boxed` wrapper with more than `maxApplyArity` parameters the C signature
+    `(lean_object** _args)`, because `lean_apply_*` calls such a closure with one packed array. -/
+def takesPackedArgs (decl : Lean.Compiler.LCNF.Decl .impure) : Bool :=
+  isBoxedName decl.name && decide (maxApplyArity < (decl.params.toList.filter (!·.type.isVoid)).length)
+
 /-- Pure 1-to-1 lowering of one `Lean.Compiler.LCNF.Decl .impure` into `LNIR0.Decl`. -/
 def lowerImpureDecl (decl : Lean.Compiler.LCNF.Decl .impure)
     (pkgPfx : String := "") (fuel : Nat := 16384)
     (callees : List (Lean.Name × CalleeInfo) := []) : Except String LNIR0.Decl := do
   if !decl.safe then
     .error "unsafe declaration excluded by policy"
+  if takesPackedArgs decl then
+    .error "boxed wrapper beyond 16 parameters takes packed arguments"
   match decl.value with
   | .extern _ =>
     .error "extern declaration has no Lean body"

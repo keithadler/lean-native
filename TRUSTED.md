@@ -26,7 +26,7 @@ host CPU hardware.
 
 ### `lean.h` ABI forwarding shim and Stage C1 scalar pool
 
-`runtime/lean_native_rt.c`, 556 lines
+`runtime/lean_native_rt.c`, 563 lines
 
 - **Does:** Exports 165 non-inline C symbols (`lean_native_rt_*`) in 1-to-1 bijection with
   `LeanNative/Backend/RuntimeAbi.lean` forwarding `static inline` helpers from Lean 4's `<lean/lean.h>`
@@ -168,7 +168,7 @@ the runtime.
 
 ### Nullary constant reads and project FFI calls
 
-`LeanNative/IR/LCNFIngest.lean`, 823 lines\
+`LeanNative/IR/LCNFIngest.lean`, 830 lines\
 `LeanNative/Driver/BuildExe.lean`, 1128 lines
 
 - **Does:** A call to a nullary non-extern constant becomes a call to `__lnir_const_<sym>`, and

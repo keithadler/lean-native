@@ -418,7 +418,9 @@ theorem lowerImpureDecl_inv {d : Lean.Compiler.LCNF.Decl .impure} {pkgPfx : Stri
   unfold lowerImpureDecl at h
   cases hs : d.safe
   · simp [hs, bind, Except.bind] at h
-  · simp only [hs, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+  · cases hp : takesPackedArgs d
+    case true => simp [hs, hp, bind, Except.bind] at h
+    simp only [hs, hp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
     split at h
     · simp at h
     · rename_i code hv

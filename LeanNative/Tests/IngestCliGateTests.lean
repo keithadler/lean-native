@@ -739,6 +739,18 @@ run_cmd do
   if valid overMax forgedOver || valid overMax forged || valid atMax forged || valid overMax dAtMax then
     throwError s!"over-arity closure application accepted: forgedOver={valid overMax forgedOver} forged={valid overMax forged} atMaxForged={valid atMax forged} atMaxIngest={valid overMax dAtMax}"
 
+  -- (d) callee side of the same limit: `lean_apply_*` passes one packed array to a `_boxed` wrapper with
+  -- more than 16 parameters, so ingest and validator refuse it. Its 16-parameter twin and an unboxed
+  -- 17-parameter function are lowered.
+  let wide (nm : Name) (n : Nat) : Compiler.LCNF.Decl .impure :=
+    { mkDecl "wide" ((List.range n).map (s!"p{·}")) (.return (fv "p0")) with name := nm }
+  for ok in [wide `wide._boxed maxApplyArity, wide `wide (maxApplyArity + 1)] do
+    let some d := ingest ok | throwError s!"ingest refused {ok.name} with {ok.params.size} parameters"
+    unless valid ok d do throwError s!"validator rejects {ok.name} with {ok.params.size} parameters"
+  let packed := wide `wide._boxed (maxApplyArity + 1)
+  if (ingest packed).isSome || (IngestValidate.normDecl packed "" 16384 []).isSome then
+    throwError "a _boxed wrapper with 17 parameters must be left to stock C"
+
 -- 10. Foreign declarations under `--from-olean`: a target module `Tgt` imports a non-`Init`
 --     dependency `Dep`, and no declaration of either shares a prefix with either module name; `Dep`
 --     even puts `Omega.depShared` in the target's own `Omega` namespace. Lean 4.36's `impureExt` is a
