@@ -43,7 +43,7 @@ theorem put_word (m : ByteMem) (p : Nat) (v : BitVec 64) : word (put m p v) p = 
   unfold word loadVal put storeTypedVal
   rw [show (LLVMType.int IntWidth.i64).byteSize = 8 from rfl, hr]
   rw [hs] at hlen ⊢
-  rw [deserializeVal, deserializeValAux, hb, List.take_of_length_le (by omega), ByteMem.bytesToBv?_initBytes, hv]
+  rw [deserializeVal, deserializeValAux, hb, List.take_of_length_le (by omega), ByteMem.bytesToInt?_of_ne (by decide), ByteMem.bytesToBv?_initBytes, hv]
 
 theorem put_other (m : ByteMem) {p : Nat} (hp : p < 2 ^ 64) (v : BitVec 64) {a : Nat} (h : ¬ Word8 p a) :
     (put m p v).readByte a = m.readByte a := by

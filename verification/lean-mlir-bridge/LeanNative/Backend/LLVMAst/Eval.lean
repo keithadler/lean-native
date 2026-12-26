@@ -25,6 +25,8 @@ def evalOperand (st : ExecState) : Operand → LLVMVal
   | .aggCons h t => .aggCons (evalOperand st h) (evalOperand st t)
   | .poison => .poison
 
+/-- The value of an operand of type `ty`. Lanes, elements or fields missing at the end of an `aggCons` list are
+    undefined: the printer writes them as `poison`. -/
 def evalTypedOperand (st : ExecState) (ty : LLVMType) (op : Operand) : LLVMVal :=
   match op with
   | .constZero => LLVMVal.zeroOf ty
@@ -36,9 +38,15 @@ def evalTypedOperand (st : ExecState) (ty : LLVMType) (op : Operand) : LLVMVal :
   | .aggCons h t =>
     match ty with
     | .structFields packed (.cons hty tty) =>
-      .aggCons (evalTypedOperand st hty h) (evalTypedOperand st (.structFields packed tty) t)
-    | .array (k + 1) et => .aggCons (evalTypedOperand st et h) (evalTypedOperand st (.array k et) t)
-    | .vec (k + 1) et => .aggCons (evalTypedOperand st et h) (evalTypedOperand st (.vec k et) t)
+      .aggCons (evalTypedOperand st hty h) <|
+        if t matches .aggCons .. then evalTypedOperand st (.structFields packed tty) t
+        else LLVMVal.undefOf (.structFields packed tty)
+    | .array (k + 1) et =>
+      .aggCons (evalTypedOperand st et h) <|
+        if t matches .aggCons .. then evalTypedOperand st (.array k et) t else LLVMVal.undefOf (.array k et)
+    | .vec (k + 1) et =>
+      .aggCons (evalTypedOperand st et h) <|
+        if t matches .aggCons .. then evalTypedOperand st (.vec k et) t else LLVMVal.undefOf (.vec k et)
     | _ => .aggCons (evalOperand st h) (evalOperand st t)
   | _ => evalOperand st op
 
@@ -241,23 +249,34 @@ def packI1Chunk : Nat → List LLVMVal → Option (BitVec 8)
     | none => none
   | _, _ => none
 
-def packI1Lanes : Nat → List LLVMVal → List MemByte
-  | 0, _ => []
-  | bytes + 1, vs =>
+/-- The bytes from number `i` on of a stored `<n x i1>` whose remaining lanes are `vs`, eight in a byte. If the
+lanes do not fill the last byte, every byte is marked with `n` and its number (see `MemByte.part`). -/
+def packI1Lanes (n : Nat) : Nat → Nat → List LLVMVal → List MemByte
+  | _, 0, _ => []
+  | i, bytes + 1, vs =>
     let b0 :=
       match packI1Chunk 8 (vs.take 8) with
-      | some bv => MemByte.init bv
+      | some bv => if n % 8 = 0 then MemByte.init bv else MemByte.part n i bv
       | none => MemByte.poisonByte
-    b0 :: packI1Lanes bytes (vs.drop 8)
+    b0 :: packI1Lanes n (i + 1) bytes (vs.drop 8)
 
 def unpackI1Chunk (b : MemByte) : Nat → Nat → List LLVMVal
   | 0, _ => []
   | k + 1, shift =>
     let elem :=
       match b with
-      | .init bv => LLVMVal.bits .i1 (if bv.getLsbD shift then 1#1 else 0#1)
+      | .init bv | .part _ _ bv => LLVMVal.bits .i1 (if bv.getLsbD shift then 1#1 else 0#1)
       | .poisonByte => .poison
     elem :: unpackI1Chunk b k (shift + 1)
+
+/-- May a load of `<n x i1>` read `bs`? If the lanes fill their bytes, no byte may belong to a type that does
+not. Otherwise all bytes must come from one store of the same type at the same address (see `MemByte.part`). -/
+def i1BytesOk (n : Nat) (bs : List MemByte) : Bool :=
+  (List.range ((n + 7) / 8)).all fun i =>
+    match bs[i]? with
+    | some (.part m j _) => n % 8 != 0 && m == n && j == i
+    | some _ => n % 8 == 0
+    | none => false
 
 def unpackI1Lanes : Nat → List MemByte → List LLVMVal
   | 0, _ => []
@@ -272,16 +291,17 @@ def structFieldOffsetList (packed : Bool) : LLVMTypeFields → Nat → List (Nat
     let off := if packed then cur else ByteMem.alignUp cur h.abiAlign
     (off, h) :: structFieldOffsetList packed t (off + h.byteSize)
 
+/-- The bytes of a struct up to its last field. Padding between fields is undefined. -/
 def padChunkList : Nat → List (Nat × List MemByte) → List MemByte
   | _, [] => []
   | cur, (off, chunk) :: rest =>
-    ByteMem.zeroBytes (off - cur) ++ chunk ++ padChunkList (off + chunk.length) rest
+    ByteMem.poisonBytes (off - cur) ++ chunk ++ padChunkList (off + chunk.length) rest
 
 def serializeTypedValAux : Nat → LLVMType → LLVMVal → List MemByte
   | 0, ty, _ => ByteMem.poisonBytes ty.byteSize
   | _ + 1, .void, _ => []
   | _ + 1, .int w, .bits w' bv =>
-    if h : w' = w then ByteMem.initBytes (ByteMem.bvToLEBytes w.byteSize (h ▸ bv))
+    if h : w' = w then ByteMem.intToBytes w (h ▸ bv)
     else ByteMem.poisonBytes w.byteSize
   | _ + 1, .int w, _ => ByteMem.poisonBytes w.byteSize
   | _ + 1, .ptr _, .ptr p => ByteMem.initBytes (ByteMem.bvToLEBytes 8 p)
@@ -302,7 +322,7 @@ def serializeTypedValAux : Nat → LLVMType → LLVMVal → List MemByte
           match specs.getD i (0, .void) with
           | (off, fty) => (off, serializeTypedValAux fuel fty (vs.getD i .poison))
         let raw := padChunkList 0 chunks
-        raw ++ ByteMem.zeroBytes (total - Nat.min raw.length total)
+        raw ++ ByteMem.poisonBytes (total - Nat.min raw.length total)
   | fuel + 1, .array n et, v =>
     if isPoison v then ByteMem.poisonBytes (LLVMType.array n et).byteSize
     else
@@ -319,12 +339,12 @@ def serializeTypedValAux : Nat → LLVMType → LLVMVal → List MemByte
       | some vs =>
         if et == .int .i1 then
           let rawBytes := (n + 7) / 8
-          let packed := packI1Lanes rawBytes (vs.take n)
-          packed ++ ByteMem.zeroBytes (storeBytes - Nat.min packed.length storeBytes)
+          let packed := packI1Lanes n 0 rawBytes (repeatMapIdx n fun i => vs.getD i .poison)
+          packed ++ ByteMem.poisonBytes (storeBytes - Nat.min packed.length storeBytes)
         else
           let rawBytes := (n * et.bitSize + 7) / 8
           let body := ((repeatMapIdx n fun i => serializeTypedValAux fuel et (vs.getD i .poison)).flatten).take rawBytes
-          body ++ ByteMem.zeroBytes (storeBytes - Nat.min body.length storeBytes)
+          body ++ ByteMem.poisonBytes (storeBytes - Nat.min body.length storeBytes)
 
 def serializeTypedVal (ty : LLVMType) (v : LLVMVal) : List MemByte :=
   serializeTypedValAux (ty.sizeOfType + 1) ty v
@@ -333,7 +353,7 @@ def deserializeValAux : Nat → LLVMType → List MemByte → LLVMVal
   | 0, _, _ => .poison
   | _ + 1, .void, _ => .aggNil
   | _ + 1, .int w, bs =>
-    match ByteMem.bytesToBv? w.bits (bs.take w.byteSize) with
+    match ByteMem.bytesToInt? w (bs.take w.byteSize) with
     | some v => .bits w v
     | none => .poison
   | _ + 1, .ptr _, bs =>
@@ -355,7 +375,8 @@ def deserializeValAux : Nat → LLVMType → List MemByte → LLVMVal
       deserializeValAux fuel et ((bs.drop (i * sz)).take sz))
   | fuel + 1, .vec n et, bs =>
     if et == .int .i1 then
-      LLVMVal.ofList (unpackI1Lanes n bs)
+      if i1BytesOk n bs then LLVMVal.ofList (unpackI1Lanes n bs)
+      else LLVMVal.ofList (List.replicate n .poison)
     else
       let sz := et.byteSize
       LLVMVal.ofList (repeatMapIdx n fun i =>
@@ -366,7 +387,7 @@ def deserializeVal (ty : LLVMType) (bs : List MemByte) : LLVMVal :=
 
 def serializeVal (v : LLVMVal) : List MemByte :=
   match v with
-  | .bits w bv => ByteMem.initBytes (ByteMem.bvToLEBytes w.byteSize bv)
+  | .bits w bv => ByteMem.intToBytes w bv
   | .ptr p => ByteMem.initBytes (ByteMem.bvToLEBytes 8 p)
   | .floatBits fw fb => ByteMem.initBytes (ByteMem.bvToLEBytes fw.byteSize fb)
   | .poison => ByteMem.poisonBytes 1
@@ -674,6 +695,28 @@ def vbinValue (n : Nat) (op : VBinOp) (w : IntWidth) (st : ExecState)
       | none => some .poison
     | _, _ => none
 
+/-- The words of `n` defined lanes of width `w`; `none` if a lane is poison or has another type. -/
+def laneWords (n : Nat) (w : IntWidth) (v : LLVMVal) : Option (List (BitVec w.bits)) := do
+  let l ← v.toList?
+  let xs ← l.mapM fun
+    | .bits w' a => if h : w' = w then some (h ▸ a) else none
+    | _ => none
+  if xs.length = n then some xs else none
+
+/-- `llvm.experimental.vector.compress` on `n` lanes of width `w`: the lanes whose mask bit is set, in
+order from lane 0 on. LLVM fills the other lanes from the third operand. Only an operand of zeros and
+lanes without poison are modelled; every other call has no result here and is an unmodelled call. -/
+def compressResult (n : Nat) (w : IntWidth) : List LLVMVal → Option LLVMVal
+  | [value, mask, passthru] => do
+    let xs ← laneWords n w value
+    let ms ← laneWords n .i1 mask
+    let ps ← laneWords n w passthru
+    if ps.all (· == 0) then
+      let kept := ((ms.zip xs).filter (·.1 == 1#1)).map (·.2)
+      some (.ofList ((kept ++ List.replicate (n - kept.length) 0).map (.bits w)))
+    else none
+  | _ => none
+
 def intrinsicResult (callee : GlobalSym) (args : List LLVMVal) : Option LLVMVal :=
   match callee, args with
   | "llvm.uadd.with.overflow.i64", [.bits .i64 a, .bits .i64 b] =>
@@ -686,6 +729,9 @@ def intrinsicResult (callee : GlobalSym) (args : List LLVMVal) : Option LLVMVal 
     if a == 0#64 && z == 1#1 then some .poison else some (.bits .i64 (ctlzBits .i64 a))
   | "llvm.ctlz.i256", [.bits .i256 a, .bits .i1 z] =>
     if a == 0#256 && z == 1#1 then some .poison else some (.bits .i256 (ctlzBits .i256 a))
+  | "llvm.experimental.vector.compress.v16i32", args => compressResult 16 .i32 args
+  | "llvm.experimental.vector.compress.v4i32", args => compressResult 4 .i32 args
+  | "llvm.experimental.vector.compress.v2i64", args => compressResult 2 .i64 args
   | _, _ => none
 
 def stepInstrBy
@@ -698,7 +744,9 @@ def stepInstrBy
     else
       match st.mem.allocAligned ty.byteSize effAlign with
       | none => .inl (.ub "alloca out of address space")
-      | some (ptr, mem') => .inr (bindReg { st with mem := mem' } dst (.ptr ptr))
+      | some (ptr, mem') =>
+        -- A new stack slot has no value until something is stored in it.
+        .inr (bindReg { st with mem := mem'.storePoison ptr (Nat.max ty.byteSize 1) } dst (.ptr ptr))
   | .load dst _volatile ty ptrOp align _as =>
     let effAlign := effectiveAlign ty align
     match evalOperand st ptrOp with
@@ -1354,14 +1402,14 @@ def wgPhase (cfg : WgConfig) (fn : LLVMFn) (fuel : Nat) (lanes : List WgLane) (m
   wgPhaseRec cfg fn fuel lanes mem ldsBase
 
 /-- One workgroup lane: argument binding, shared initial global memory, and the lane's own
-    private copy of the workgroup LDS (initially allocated with `ldsSize` bytes, aligned to
+    private copy of the workgroup LDS (initially allocated with `ldsSize` undefined bytes, aligned to
     `ldsAlign`; written through `addrspace(3)` operands). -/
 def wgInitLane (entry : BlockLabel) (mem0 : ByteMem) (globals : List (GlobalSym × BitVec 64))
     (fn : LLVMFn) (ldsSize ldsAlign : Nat) (args : List LLVMVal) :
     Option WgLane := do
   let st ← bindArgs { mem := mem0, globals := globals } fn.params args
   let ldsMem ← ({} : ByteMem).allocAligned ldsSize ldsAlign true
-  some { st := st, lds := ldsMem.2, pc := some (entry, 0), prev := none, done := false }
+  some { st := st, lds := ldsMem.2.storePoison ldsMem.1 (Nat.max ldsSize 1), pc := some (entry, 0), prev := none, done := false }
 
 /-- Run one workgroup of an `amdgpu_kernel` function. Lane `i` starts at the entry block with the
     shared initial global memory, `ldsSize` bytes of LDS aligned to `ldsAlign`, and arguments

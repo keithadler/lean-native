@@ -14,7 +14,7 @@ open LeanNative.Backend.TargetIR LeanNative.Backend.LLVMAst
 theorem intrinsic_none {g : GlobalSym} (h : g ∉ intrinsics) (args : List LLVMVal) :
     (g == "llvm.trap") = false ∧ intrinsicResult g args = none := by
   simp only [intrinsics, List.mem_cons, List.not_mem_nil, or_false, not_or] at h
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := h
   refine ⟨beq_eq_false_iff_ne.mpr h1, ?_⟩
   unfold intrinsicResult
   split <;> first | rfl | exact absurd rfl ‹_›

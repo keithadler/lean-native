@@ -50,6 +50,10 @@ def encQuad (load : Bool) (t : BitVec 5) : AddrMode → Option (BitVec 32)
   | .RegOffset b i .UXTX 0 => some (fields (if load then 0x3ce06800 else 0x3ca06800) (.gpr t) b i)
   | _ => none
 
+/-- The field of the lane size. -/
+def encElem : SveElemSize → BitVec 32
+  | .B8 => 0 | .H16 => 0x400000 | .S32 => 0x800000 | .D64 => 0xc00000
+
 def encode : Arm64.Instr → Option (BitVec 32)
   | .addSubImm .W64 op d n c false =>
     some (fields (0x91000000 ||| encAddSub op ||| c.setWidth 32 <<< 10) d n (.gpr 0))
@@ -98,6 +102,11 @@ def encode : Arm64.Instr → Option (BitVec 32)
   | .simdExt q m i n d => some (encVec (0x2e000000 ||| m.setWidth 32 <<< 16 ||| i.setWidth 32 <<< 11) q false n d)
   | .ldrSimd .Q128 t a => encQuad true t a
   | .strSimd .Q128 t a => encQuad false t a
+  | .sve (.ptrue sz false p d) => some (0x2518e000 ||| encElem sz ||| p.setWidth 32 <<< 5 ||| d.setWidth 32)
+  | .sve (.intCmpImm sz .ne g n i d) => some (0x25008010 ||| encElem sz ||| (i.setWidth 32 &&& 31) <<< 16 |||
+      g.setWidth 32 <<< 10 ||| n.setWidth 32 <<< 5 ||| d.setWidth 32)
+  | .sve (.compact wide g n d) => some ((if wide then 0x05e18000 else 0x05a18000) ||| g.setWidth 32 <<< 10 |||
+      n.setWidth 32 <<< 5 ||| d.setWidth 32)
   | _ => none
 
 def bytesOf (w : BitVec 32) : List (BitVec 8) :=

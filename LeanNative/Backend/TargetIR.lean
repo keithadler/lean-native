@@ -203,8 +203,13 @@ theorem rangesDisjoint_ne_in_bounds (b1 s1 b2 s2 i j : Nat)
   have hor : b1 + s1 ≤ b2 ∨ b2 + s2 ≤ b1 := of_decide_eq_true h_disj
   omega
 
+/-- One byte of memory. `part n i b` is byte `i` of a stored `<n x i1>` where `n` is not a multiple of 8, or
+of a stored `i1` (`n = 0`). LLVM before version 23 lets only a load of the same type at the same address read
+such a store. If all bytes of a load have the same `n` and count up from 0, one store wrote them all: a later
+store that overlaps leaves another `n` or another `i` in some byte. -/
 inductive MemByte where
   | init : BitVec 8 → MemByte
+  | part : Nat → Nat → BitVec 8 → MemByte
   | poisonByte : MemByte
   deriving Repr, DecidableEq, Inhabited
 
@@ -417,7 +422,7 @@ def bytesToNat? : List MemByte → Option Nat
   | .init b :: bs => do
     let rest ← bytesToNat? bs
     pure (b.toNat + 256 * rest)
-  | .poisonByte :: _ => none
+  | .part _ _ _ :: _ | .poisonByte :: _ => none
 
 def bytesToBv? (k : Nat) (bs : List MemByte) : Option (BitVec k) :=
   (bytesToNat? bs).map (BitVec.ofNat k)
@@ -444,11 +449,54 @@ theorem bytesToBv?_initBytes (k : Nat) (bs : List (BitVec 8)) :
     bytesToBv? k (initBytes bs) = some (bvFromLEBytes k bs) := by
   simp [bytesToBv?, bvFromLEBytes, bytesToNat?_initBytes]
 
+/-- The bytes that a store of an integer writes. `i1` is the only width that does not fill its bytes. -/
+def intToBytes (w : IntWidth) (v : BitVec w.bits) : List MemByte :=
+  if w = .i1 then [.part 0 0 (BitVec.ofNat 8 v.toNat)] else initBytes (bvToLEBytes w.byteSize v)
+
+/-- The integer that a load reads. An `i1` is read only from a byte that a store of `i1` wrote: LLVM 23
+gives `poison` if a dropped bit is set, and older versions define nothing for a byte from another type. -/
+def bytesToInt? (w : IntWidth) (bs : List MemByte) : Option (BitVec w.bits) :=
+  if w = .i1 then
+    match bs with
+    | [.part 0 0 b] => some (BitVec.ofNat w.bits b.toNat)
+    | _ => none
+  else bytesToBv? w.bits bs
+
+theorem intToBytes_of_ne {w : IntWidth} (h : w ≠ .i1) (v : BitVec w.bits) :
+    intToBytes w v = initBytes (bvToLEBytes w.byteSize v) := by
+  simp [intToBytes, h]
+
+theorem bytesToInt?_of_ne {w : IntWidth} (h : w ≠ .i1) (bs : List MemByte) :
+    bytesToInt? w bs = bytesToBv? w.bits bs := by
+  simp [bytesToInt?, h]
+
+theorem intToBytes_length (w : IntWidth) (v : BitVec w.bits) : (intToBytes w v).length = w.byteSize := by
+  unfold intToBytes
+  split
+  · next h => subst h; rfl
+  · rw [initBytes_length, bvToLEBytes, natToLEBytes_length]
+
+theorem bytesToInt?_intToBytes (w : IntWidth) (v : BitVec w.bits) :
+    bytesToInt? w (intToBytes w v) = some v := by
+  by_cases h : w = .i1
+  · subst h
+    have hv : v.toNat < 2 := v.isLt
+    simp only [bytesToInt?, intToBytes, ↓reduceIte]
+    congr 1
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_ofNat, IntWidth.bits]
+    omega
+  · rw [bytesToInt?_of_ne h, intToBytes_of_ne h, bytesToBv?_initBytes,
+      bvFromLEBytes_bvToLEBytes w.byteSize v (bits_le_eight_mul_byteSize w)]
+
+theorem bytesToInt?_poisonBytes (w : IntWidth) : bytesToInt? w (poisonBytes w.byteSize) = none := by
+  cases w <;> rfl
+
 def storeInt (m : ByteMem) (addr : BitVec 64) (w : IntWidth) (v : BitVec w.bits) : ByteMem :=
-  m.writeBytesAt addr.toNat (initBytes (bvToLEBytes w.byteSize v))
+  m.writeBytesAt addr.toNat (intToBytes w v)
 
 def loadInt? (m : ByteMem) (addr : BitVec 64) (w : IntWidth) : Option (BitVec w.bits) :=
-  bytesToBv? w.bits (m.readBytesAt addr.toNat w.byteSize)
+  bytesToInt? w (m.readBytesAt addr.toNat w.byteSize)
 
 def storePtr (m : ByteMem) (addr ptrVal : BitVec 64) : ByteMem :=
   m.storeInt addr .i64 ptrVal
@@ -470,22 +518,17 @@ def isPoisonSlice (m : ByteMem) (addr : BitVec 64) (n : Nat) : Bool :=
 
 theorem loadInt?_storeInt_same (m : ByteMem) (addr : BitVec 64) (w : IntWidth) (v : BitVec w.bits) :
     (m.storeInt addr w v).loadInt? addr w = some v := by
-  simp only [storeInt, loadInt?]
-  have hlen : (initBytes (bvToLEBytes w.byteSize v)).length = w.byteSize := by
-    rw [initBytes_length, bvToLEBytes, natToLEBytes_length]
-  have hrw := readBytesAt_writeBytesAt_same m addr.toNat (initBytes (bvToLEBytes w.byteSize v))
-  rw [hlen] at hrw
-  rw [hrw, bytesToBv?_initBytes, bvFromLEBytes_bvToLEBytes w.byteSize v (bits_le_eight_mul_byteSize w)]
+  have hrw := readBytesAt_writeBytesAt_same m addr.toNat (intToBytes w v)
+  rw [intToBytes_length] at hrw
+  rw [storeInt, loadInt?, hrw, bytesToInt?_intToBytes]
 
 theorem loadInt?_storeInt_disjoint (m : ByteMem) (a1 : BitVec 64) (w1 : IntWidth) (v : BitVec w1.bits)
     (a2 : BitVec 64) (w2 : IntWidth)
     (h_disj : rangesDisjoint a1.toNat w1.byteSize a2.toNat w2.byteSize = true) :
     (m.storeInt a1 w1 v).loadInt? a2 w2 = m.loadInt? a2 w2 := by
   simp only [storeInt, loadInt?]
-  have hlen : (initBytes (bvToLEBytes w1.byteSize v)).length = w1.byteSize := by
-    rw [initBytes_length, bvToLEBytes, natToLEBytes_length]
-  rw [readBytesAt_writeBytesAt_disjoint m a1.toNat (initBytes (bvToLEBytes w1.byteSize v)) a2.toNat w2.byteSize]
-  rw [hlen]
+  rw [readBytesAt_writeBytesAt_disjoint m a1.toNat (intToBytes w1 v) a2.toNat w2.byteSize]
+  rw [intToBytes_length]
   exact h_disj
 
 theorem readBytesAt_writeBytesAt_subslice (m : ByteMem) (base : Nat) (bs : List MemByte)
@@ -539,12 +582,14 @@ theorem initBytes_take (bs : List (BitVec 8)) (n : Nat) :
 
 theorem loadInt?_storeInt_subslice (m : ByteMem) (addr : BitVec 64)
     (wWide wNarrow : IntWidth) (v : BitVec wWide.bits) (off : Nat)
-    (h_byte : wNarrow.bits = 8 * wNarrow.byteSize)
+    (h_wide : wWide.bits = 8 * wWide.byteSize) (h_byte : wNarrow.bits = 8 * wNarrow.byteSize)
     (h_slice : off + wNarrow.byteSize ≤ wWide.byteSize)
     (h_fit : addr.toNat + off < 2 ^ 64) :
     (m.storeInt addr wWide v).loadInt? (BitVec.ofNat 64 (addr.toNat + off)) wNarrow =
       some (BitVec.ofNat wNarrow.bits (v.toNat / 256 ^ off)) := by
-  simp only [storeInt, loadInt?]
+  have hw : wWide ≠ .i1 := fun h => by subst h; exact absurd h_wide (by decide)
+  have hn : wNarrow ≠ .i1 := fun h => by subst h; exact absurd h_byte (by decide)
+  simp only [storeInt, loadInt?, intToBytes_of_ne hw, bytesToInt?_of_ne hn]
   have haddr : (BitVec.ofNat 64 (addr.toNat + off)).toNat = addr.toNat + off := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h_fit]
   rw [haddr]

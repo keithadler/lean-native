@@ -126,7 +126,7 @@ theorem clear_loop {po so : Operand} {n : Nat} {r : List Item} {st0 : ExecState}
       (.ins (st' := st5) (fun rc _ => ?_) (.br hH (h3 res hr))))
     · have h5 := step_gep rc st2 (n + 2) ep2 ei2 (by rw [hi63]; omega)
       rw [← ea] at h5; exact h5
-    · have h5 := step_store rc st3 .i8 (p := reg (n + 2)) (eval_reg_bind _ _ _)
+    · have h5 := step_store rc st3 (w := .i8) (by decide) (p := reg (n + 2)) (eval_reg_bind _ _ _)
         (.const (n := 0) .i8 0) (eval_const _ _ _)
         (acc st3.mem hc.allocs a (by omega) (by omega))
       rw [ha] at h5; exact h5

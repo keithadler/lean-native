@@ -317,11 +317,11 @@ def LLVMVal.zeroOfFields : LLVMTypeFields → LLVMVal
 end
 
 mutual
+/-- `undef` of a type: every scalar in it is poison. LLVM lets each use of `undef` choose its own value, so
+no fixed value describes it; poison allows more than `undef` does, so a result that holds here holds there. -/
 def LLVMVal.undefOf : LLVMType → LLVMVal
   | .void => .aggNil
-  | .int w => .bits w (BitVec.ofNat w.bits 0)
-  | .float fw => .floatBits fw (BitVec.ofNat fw.bits 0)
-  | .ptr _ => .ptr 0#64
+  | .int _ | .float _ | .ptr _ => .poison
   | .structFields _ fs => undefOfFields fs
   | .array n et => LLVMVal.ofList (List.replicate n (undefOf et))
   | .vec n et => LLVMVal.ofList (List.replicate n (undefOf et))

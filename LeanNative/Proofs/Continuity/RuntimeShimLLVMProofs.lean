@@ -1292,7 +1292,7 @@ private theorem loadVal_storeTypedVal_i64 (m : ByteMem) (addr : BitVec 64) (val 
   have hbs2 : IntWidth.i64.byteSize = 8 := rfl
   have hconv : ByteMem.bvFromLEBytes IntWidth.i64.bits (ByteMem.bvToLEBytes 8 val) = val :=
     ByteMem.bvFromLEBytes_bvToLEBytes 8 val (by decide)
-  rw [deserializeVal, deserializeValAux, hbs2, htake, ByteMem.bytesToBv?_initBytes, hconv]
+  rw [deserializeVal, deserializeValAux, hbs2, htake, ByteMem.bytesToInt?_of_ne (by decide), ByteMem.bytesToBv?_initBytes, hconv]
 
 private theorem alloc_base_ge (m : ByteMem) (sz align : Nat) (w : Bool)
     (ptr : BitVec 64) (m' : ByteMem)

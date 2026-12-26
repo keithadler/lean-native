@@ -58,8 +58,11 @@ theorem typed_lanes (st : ExecState) (w : IntWidth) (v : BitVec w.bits) (k : Nat
   induction k with
   | zero => rfl
   | succ k ih =>
-    simp only [constLanes, evalOperand, evalTypedOperand] at ih ⊢
-    rw [ih]
+    cases k with
+    | zero => rfl
+    | succ k =>
+      simp only [constLanes, evalOperand, evalTypedOperand, ite_true] at ih ⊢
+      rw [ih]
 
 theorem Op.eval {n : Nat} {o : Operand} (h : Op n o) {st st' : ExecState} (hf : Frame n st st') :
     evalOperand st' o = evalOperand st o := by
@@ -131,9 +134,19 @@ theorem Frame.bind (st : ExecState) {n j : Nat} (v : LLVMVal) (h : n ≤ j) :
 @[simp] theorem eval_const (st : ExecState) (w : IntWidth) (v : BitVec w.bits) :
     evalOperand st (.constInt w v) = .bits w v := rfl
 
-/-- The interpreter's handler for calls. -/
-abbrev RunCall := ExecState → Option RegName → CallingConv → LLVMType → GlobalSym → List LLVMVal →
-  ExecOutcome ⊕ ExecState
+/-- A handler for calls that gives the intrinsics their meaning, as the interpreter's own does
+(`runCallWith_intrinsic`). -/
+abbrev RunCall := { rc : ExecState → Option RegName → CallingConv → LLVMType → GlobalSym →
+    List LLVMVal → ExecOutcome ⊕ ExecState //
+  ∀ st d cc ty g args v, g ≠ "llvm.trap" → intrinsicResult g args = some v →
+    rc st (some d) cc ty g args = .inr (bindReg st d v) }
+
+theorem runCallWith_intrinsic (M : LLVMModule) (f : Nat)
+    (O : GlobalSym → List LLVMVal → ByteMem → Option ExtResult) (st : ExecState) (d : RegName)
+    (cc : CallingConv) (ty : LLVMType) (g : GlobalSym) (args : List LLVMVal) (v : LLVMVal)
+    (hg : g ≠ "llvm.trap") (h : intrinsicResult g args = some v) :
+    runCallWith M f st (some d) cc ty g args O = .inr (bindReg st d v) := by
+  cases f <;> simp only [runCallWith, beq_eq_false_iff_ne.mpr hg, h, Bool.false_eq_true, ite_false]
 
 theorem execInstrs_append (rc : RunCall) (a b : List LLVMInstr) (st st' : ExecState)
     (h : execInstrsBy rc st a = .inr st') :
@@ -222,7 +235,7 @@ theorem amt_lt (w : IntWidth) (y : BitVec w.bits) :
 
 /-- What the code of an expression does: it only adds registers from `n` on. -/
 structure ERuns (n : Nat) (st : ExecState) (c : ECode) (v : LLVMVal) : Prop where
-  run : ∃ st', (∀ rc, execInstrsBy rc st c.is = .inr st') ∧ evalOperand st' c.op = v ∧
+  run : ∃ st', (∀ rc : RunCall, execInstrsBy rc st c.is = .inr st') ∧ evalOperand st' c.op = v ∧
     Frame n st st' ∧ st'.mem = st.mem
   le : n ≤ c.n
   op : Op c.n c.op
@@ -243,9 +256,9 @@ theorem lowerDiv_ok (r : Bool) (w : IntWidth) {a b : Operand} {n : Nat} {st : Ex
       simp [h']
   let s1 := bindReg st (rn n) (.bits .i1 z)
   let s2 := bindReg s1 (rn (n + 1)) (.bits w d)
-  have h1 : ∀ rc, stepInstrBy rc st (.icmp (rn n) .eq (.int w) b (.constInt w 0)) = .inr s1 :=
+  have h1 : ∀ rc : RunCall, stepInstrBy rc st (.icmp (rn n) .eq (.int w) b (.constInt w 0)) = .inr s1 :=
     fun rc => step_icmp rc st _ .eq w hb (eval_const st w 0)
-  have h2 : ∀ rc, stepInstrBy rc s1
+  have h2 : ∀ rc : RunCall, stepInstrBy rc s1
       (.select (rn (n + 1)) (reg n) (.int w) (.constInt w 1) b) = .inr s2 := fun rc => by
     rw [step_select rc s1 _ w (eval_reg_bind _ _ _) (.const (n := n) w 1) ob, ob.eval (f1 _), hb]
     simp only [s2, d, eval_const]

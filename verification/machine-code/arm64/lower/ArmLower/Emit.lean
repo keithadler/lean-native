@@ -4,10 +4,12 @@ import Feas.Words
 /-!
 # From assigned code to ARM64 instructions
 
-Word register `n < 16` is `xn` and vector register `n < 16` is `v(16+n)`; x16, x17, v0 and v1 are
-scratch inside one operation. `emit` is total. It is correct for code that `fit` accepts.
+Word register `n < 16` is `xn` and vector register `n < 16` is `v(16+n)`; x16, x17, v0, v1, p0 and p1
+are scratch inside one operation. `emit` is total. It is correct for code that `fit` accepts.
 
-Vectors use NEON.
+Vectors use NEON, except `compress`: NEON has no such instruction and needs a table of shuffles, SVE
+has `COMPACT`. The predicate there covers the first 128 bits only, so the vector length of the CPU
+does not matter.
 -/
 
 namespace ArmLower
@@ -132,6 +134,8 @@ def same (u : Bool) (size : BitVec 2) (op d n m : BitVec 5) : Arm64.Instr := .si
 /-- The size field for lanes of `k` bits. -/
 def size (k : Nat) : BitVec 2 := if k = 64 then 3 else 2
 
+def elem (k : Nat) : SveElemSize := if k = 64 then .D64 else .S32
+
 /-- The number of one bits: the sum over the bytes of v0. -/
 def pop (d : Nat) (r : Reg) : Arm :=
   [.fmovGprVec true 1 0 7 (field r) 0, .simdTwoRegMisc false false 0 5 0 0, .simdAcrossLanes false false 0 0x1b 0 0,
@@ -161,6 +165,9 @@ def vset (d : Nat) : VRhs Nat → Arm
   | .cmp k op a b => vcmp k d a b op
   | .blend c a b => [same false 0 3 0 (v a) (v c), same false 1 3 1 (v b) (v c), same false 2 3 (v d) 0 1]
   | .ext n a b => [.simdExt true (v b) (BitVec.ofNat 4 n) (v a) (v d)]
+  | .compress k c a =>
+    [.sve (.ptrue (elem k) false (if k = 64 then 2 else 4) 0), .sve (.intCmpImm (elem k) .ne 0 (v c) 0 1),
+      .sve (.compact (k = 64) 1 (v a) (v d))]
   | .load b o => (address 16 b o).1 ++ [.ldrSimd .Q128 (v d) (address 16 b o).2]
 
 def ins : Mach.Instr Nat → Arm
@@ -232,7 +239,7 @@ def okVR : VRhs Nat → Bool
   | .mov a => okV a
   | .splat k a => okK k && okO a
   | .bin k op a b => (op == .and_ || op == .or_ || op == .xor || op == .add || op == .sub) && okK k && okV a && okV b
-  | .cmp k _ a b => okK k && okV a && okV b
+  | .cmp k _ a b | .compress k a b => okK k && okV a && okV b
   | .blend c a b => okV c && okV a && okV b
   | .ext n a b => decide (n < 16) && okV a && okV b
   | .load b o => decide (b < 16) && okO o

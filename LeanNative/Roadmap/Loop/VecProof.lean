@@ -159,19 +159,19 @@ theorem lowerSel_ok (op : CmpOp) (w' w : IntWidth) (hn : nl < 2 ^ 32) {a b t e :
     have f4 : Frame n st s4 := f3.trans (.bind _ _ (by omega)) (Nat.le_refl _)
     have f5 : Frame n st s5 := f4.trans (.bind _ _ (by omega)) (Nat.le_refl _)
     have f6 : Frame n st s6 := f5.trans (.bind _ _ (by omega)) (Nat.le_refl _)
-    have h0 : ∀ rc, stepInstrBy rc st (lane w' n nl a i) = .inr s0 := fun rc =>
+    have h0 : ∀ rc : RunCall, stepInstrBy rc st (lane w' n nl a i) = .inr s0 := fun rc =>
       step_lane rc n (by simp) hn oa ha hin
-    have h1 : ∀ rc, stepInstrBy rc s0 (lane w' (n + 1) nl b i) = .inr s1 := fun rc =>
+    have h1 : ∀ rc : RunCall, stepInstrBy rc s0 (lane w' (n + 1) nl b i) = .inr s1 := fun rc =>
       step_lane rc (n + 1) (by simp) hn ob ((ob.eval (f0.mono hle)).trans hb) hin
-    have h2 : ∀ rc, stepInstrBy rc s1 (.icmp (rn (n + 2)) (cmpPred op) (.int w') (reg n)
+    have h2 : ∀ rc : RunCall, stepInstrBy rc s1 (.icmp (rn (n + 2)) (cmpPred op) (.int w') (reg n)
         (reg (n + 1))) = .inr s2 := fun rc =>
       step_icmp rc s1 _ op w' ((eval_reg_bind_ne _ _ (by omega)).trans (eval_reg_bind _ _ _))
         (eval_reg_bind _ _ _)
-    have h3 : ∀ rc, stepInstrBy rc s2 (lane w (n + 3) nl t i) = .inr s3 := fun rc =>
+    have h3 : ∀ rc : RunCall, stepInstrBy rc s2 (lane w (n + 3) nl t i) = .inr s3 := fun rc =>
       step_lane rc (n + 3) (by simp) hn ot ((ot.eval (f2.mono hle)).trans ht) hin
-    have h4 : ∀ rc, stepInstrBy rc s3 (lane w (n + 4) nl e i) = .inr s4 := fun rc =>
+    have h4 : ∀ rc : RunCall, stepInstrBy rc s3 (lane w (n + 4) nl e i) = .inr s4 := fun rc =>
       step_lane rc (n + 4) (by simp) hn oe ((oe.eval (f3.mono hle)).trans he) hin
-    have h5 : ∀ rc, stepInstrBy rc s4 (.select (rn (n + 5)) (reg (n + 2)) (.int w) (reg (n + 3))
+    have h5 : ∀ rc : RunCall, stepInstrBy rc s4 (.select (rn (n + 5)) (reg (n + 2)) (.int w) (reg (n + 3))
         (reg (n + 4))) = .inr s5 := fun rc => by
       rw [step_select rc s4 _ w (n := n + 5) (t := BitVec.ofBool (op.eval va[i] vb[i])) ?_
         (.reg _ (by omega)) (.reg _ (by omega)), truth_ofBool]
@@ -183,7 +183,7 @@ theorem lowerSel_ok (op : CmpOp) (w' w : IntWidth) (hn : nl < 2 ^ 32) {a b t e :
         split <;> rfl
       · exact (eval_reg_bind_ne _ _ (by omega)).trans
           ((eval_reg_bind_ne _ _ (by omega)).trans (eval_reg_bind _ _ _))
-    have h6 : ∀ rc, stepInstrBy rc s5 (.insertelement (rn (n + 6)) nl (.int w) r (reg (n + 5)) .i64
+    have h6 : ∀ rc : RunCall, stepInstrBy rc s5 (.insertelement (rn (n + 6)) nl (.int w) r (reg (n + 5)) .i64
         (.constInt .i64 (BitVec.ofNat 64 i))) = .inr s6 := fun rc =>
       step_insert rc (n + 6) hn (or.mono (Nat.le_add_right n 6)) ((or.eval f5).trans hr)
         (.reg (n + 5) (by omega)) (eval_reg_bind _ _ _) hin
@@ -257,10 +257,10 @@ theorem shift_ok {w : IntWidth} (o : VBinOp) (op : VBin) {a b : Operand}
     · intro i h1 h2; simp [lm]
   let s0 := bindReg st (rn n) (vv w lm)
   have f0 : Frame n st s0 := .bind _ _ (Nat.le_refl _)
-  have h0 : ∀ rc, stepInstrBy rc st (.vbin (rn n) .and_ nl w b (constLanes w c nl)) = .inr s0 :=
+  have h0 : ∀ rc : RunCall, stepInstrBy rc st (.vbin (rn n) .and_ nl w b (constLanes w c nl)) = .inr s0 :=
     fun rc => step_vbin rc n .and_ ob (.lanes w c nl) hb (eval_const_lanes _ _ _ _) _
       fun x y _ => by simp only [vbinLane?, ↓reduceDIte]
-  have h1 : ∀ rc, stepInstrBy rc s0 (.vbin (rn (n + 1)) o nl w a (reg n)) = .inr (bindReg s0
+  have h1 : ∀ rc : RunCall, stepInstrBy rc s0 (.vbin (rn (n + 1)) o nl w a (reg n)) = .inr (bindReg s0
       (rn (n + 1)) (vv w (List.zipWith (fun x y => g x y.toNat) va.toList lm))) := fun rc =>
     step_vbin rc (n + 1) o (oa.mono (Nat.le_succ n)) (.reg _ n (Nat.lt_succ_self n))
       ((oa.eval f0).trans ha) (eval_reg_bind _ _ _) _ fun x y hy => by
@@ -322,6 +322,7 @@ theorem VExp.shape {w : IntWidth} (e : VExp nl w) (h : e.check = true) : nl ≠ 
   induction e with
   | splat | var => exact laneCount_ok h
   | bin op a b iha ihb => exact iha (Bool.and_eq_true_iff.mp h).1
+  | compress m v ihm ihv => simp only [VExp.check, Bool.and_eq_true] at h; exact ihv h.2
   | sel op a b t e iha ihb iht ihe =>
     simp only [VExp.check, Bool.and_eq_true] at h; exact iht h.1.2
   | shuffle mask a b iha ihb =>
@@ -333,6 +334,74 @@ theorem getD_append {α : Type} {m : Nat} (a b : Vector α m) (j : Nat) (d : α)
   obtain ⟨⟨b⟩, hb⟩ := b
   simp [List.getD_eq_getElem?_getD, Array.getD_eq_getD_getElem?]
 
+theorem laneWords_vv {w : IntWidth} {k : Nat} (l : List (BitVec w.bits)) (h : l.length = k) :
+    laneWords k w (vv w l) = some l := by
+  subst h
+  simp only [laneWords, vv, toList_ofList, Option.bind_eq_bind, Option.bind_some]
+  rw [show (l.map (LLVMVal.bits w)).mapM (m := Option) _ = some l from ?_]
+  · simp
+  · induction l with
+    | nil => rfl
+    | cons x l ih => simp [List.mapM_cons, ih]
+
+/-- The interpreter's compression, on lists, is that of the language. -/
+theorem pack_lists {n k : Nat} (m : Vector (BitVec 1) n) (v : Vector (BitVec k) n) :
+    (let kept := ((m.toList.zip v.toList).filter (·.1 == 1#1)).map (·.2)
+     kept ++ List.replicate (n - kept.length) 0) = (pack m v).toList := by
+  have h1 : ((m.toList.zip v.toList).filter (·.1 == 1#1)).map (·.2) = keptLanes m v := by
+    have : m.toList.zip v.toList = (List.finRange n).map fun i => (m[i], v[i]) := by
+      apply List.ext_getElem <;> simp
+    rw [this, List.filter_map, List.map_map, keptLanes, ← List.filterMap_eq_map,
+      List.filterMap_filter]
+    rfl
+  have h2 : (keptLanes m v).length ≤ n := by
+    have := List.length_filterMap_le (fun i => if m[i] == 1#1 then some v[i] else none) (List.finRange n)
+    rwa [List.length_finRange] at this
+  simp only [h1]
+  apply List.ext_getElem
+  · simp; omega
+  · intro i h3 h4
+    simp only [pack, Vector.getElem_toList, Vector.getElem_ofFn, List.getElem_append,
+      List.getElem_replicate, List.getD_eq_getElem?_getD]
+    split <;> rename_i h
+    · simp [h]
+    · simp [List.getElem?_eq_none (Nat.le_of_not_lt h)]
+
+theorem compress_known {k : Nat} {w : IntWidth} (h : (k, w) ∈ compressShapes) (args : List LLVMVal) :
+    compressName k w ≠ "llvm.trap" ∧
+      intrinsicResult (compressName k w) args = compressResult k w args := by
+  simp only [compressShapes, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at h
+  rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · exact ⟨by decide, by
+      rw [show compressName 16 .i32 = "llvm.experimental.vector.compress.v16i32" by decide]
+      unfold intrinsicResult; rfl⟩
+  · exact ⟨by decide, by
+      rw [show compressName 4 .i32 = "llvm.experimental.vector.compress.v4i32" by decide]
+      unfold intrinsicResult; rfl⟩
+  · exact ⟨by decide, by
+      rw [show compressName 2 .i64 = "llvm.experimental.vector.compress.v2i64" by decide]
+      unfold intrinsicResult; rfl⟩
+
+theorem step_compress (rc : RunCall) {a b : Operand} {w : IntWidth} {k : Nat}
+    (hk : (k, w) ∈ compressShapes) {x : Vector (BitVec IntWidth.i1.bits) k} {y : Vector (BitVec w.bits) k}
+    (oa : OpT n (.vec k .i1) a) (ob : OpT n (.vec k w) b)
+    (ha : evalOperand st a = vv .i1 x.toList) (hb : evalOperand st b = vv w y.toList) :
+    stepInstrBy rc st (.call (some (rn n)) (.vec k (.int w)) (compressName k w)
+      [(.vec k (.int w), b), (.vec k (.int .i1), a), (.vec k (.int w), constLanes w 0 k)]) =
+      .inr (bindReg st (rn n) (vv w (pack x y).toList)) := by
+  have h1 : evalTypedOperand st (.vec k (.int .i1)) a = vv .i1 x.toList := (oa.typed st).trans ha
+  have h2 : evalTypedOperand st (.vec k (.int w)) b = vv w y.toList := (ob.typed st).trans hb
+  have h3 : evalTypedOperand st (.vec k (.int w)) (constLanes w 0 k) = vv w (List.replicate k 0) :=
+    ((OpT.lanes (n := n) w 0 k).typed st).trans (eval_const_lanes st w 0 k)
+  simp only [stepInstrBy, List.map_cons, List.map_nil, h1, h2, h3]
+  obtain ⟨c1, c2⟩ := compress_known hk
+    [vv w y.toList, vv .i1 x.toList, vv w (List.replicate k 0)]
+  refine rc.2 _ _ _ _ _ _ _ c1 (c2.trans ?_)
+  simp only [compressResult, laneWords_vv _ (Vector.length_toList), laneWords_vv _ (List.length_replicate),
+    Option.bind_eq_bind, Option.bind_some]
+  rw [ite_eq_left (by simp)]
+  exact congrArg (fun l => some (vv w l)) (pack_lists x y)
+
 theorem lowerV_ok {w : IntWidth} (e : VExp nl w) (hc : e.check = true) {vm : VMap} {env : Env}
     {n : Nat} {st : ExecState} (hb : VBound n vm) (hv : VRel vm env st) :
     ERuns n st (lowerV vm e n) (vv w (e.eval env).toList) := by
@@ -342,7 +411,7 @@ theorem lowerV_ok {w : IntWidth} (e : VExp nl w) (hc : e.check = true) {vm : VMa
     refine he.append (d := ⟨_, _, _⟩) (fun s1 f1 e1 => ?_) rfl rfl rfl
     let c := lowerExp vm e n
     let x : BitVec w.bits := e.eval env
-    have h0 : ∀ rc, stepInstrBy rc s1 (.insertelement (rn c.n) 1 (.int w) (constLanes w 0 1) c.op
+    have h0 : ∀ rc : RunCall, stepInstrBy rc s1 (.insertelement (rn c.n) 1 (.int w) (constLanes w 0 1) c.op
         .i64 (.constInt .i64 0)) = .inr (bindReg s1 (rn c.n) (vv w [x])) := fun rc =>
       step_insert rc c.n (l := [0]) (n := c.n) (by decide) (.lanes w 0 1)
         (eval_const_lanes _ _ _ _) he.op e1 (i := 0) (by decide)
@@ -371,6 +440,20 @@ theorem lowerV_ok {w : IntWidth} (e : VExp nl w) (hc : e.check = true) {vm : VMa
     have hb' := ihb c2 hb1 (hv.frame hb f1)
     refine hb'.append (fun s2 f2 e2 => ?_) rfl rfl rfl
     exact lowerVBin_ok op hn (oa.mono hb'.le) (lowerV_static b hb1).2 ((oa.eval f2).trans e1) e2
+  | compress a b iha ihb =>
+    simp only [VExp.check, Bool.and_eq_true, decide_eq_true_eq] at hc
+    obtain ⟨⟨c0, c1⟩, c2⟩ := hc
+    have ha := iha c1 hb hv
+    have oa := (lowerV_static a hb).2
+    refine ha.append (d := ⟨_, _, _⟩) (fun s1 f1 e1 => ?_) rfl rfl rfl
+    have hb1 := hb.mono ha.le
+    have hb' := ihb c2 hb1 (hv.frame hb f1)
+    refine hb'.append (d := ⟨_, _, _⟩) (fun s2 f2 e2 => ?_) rfl rfl rfl
+    have hs := fun rc => step_compress rc c0 (x := a.eval env) (y := b.eval env) (oa.mono hb'.le)
+      (lowerV_static b hb1).2 ((oa.eval f2).trans e1) e2
+    refine ⟨⟨bindReg s2 (rn (lowerV vm b (lowerV vm a n).n).n) _, fun rc => ?_, eval_reg_bind _ _ _,
+      .bind _ _ (Nat.le_refl _), rfl⟩, Nat.le_succ _, .reg _ (Nat.lt_succ_self _)⟩
+    simp only [execInstrsBy, hs]; rfl
   | @sel nl w' w op a b t e iha ihb iht ihe =>
     have hn := (VExp.shape _ hc).2
     simp only [VExp.check, Bool.and_eq_true] at hc
@@ -512,7 +595,7 @@ theorem step_vload (rc : RunCall) (d : Nat) {w : IntWidth} (hk : laneOk nl w = t
           st.mem.readBytesAt (a.toNat + i * w.byteSize) w.byteSize :=
         List.take_of_length_le (by rw [ByteMem.readBytesAt_length]; exact Nat.le_refl _)
       simp only [List.getElem_map, List.getElem_range, LLVMType.byteSize,
-        readBytes_slice _ _ _ _ _ (lane_in hi), ht, ByteMem.bytesToBv?, hx i hi, Option.map_some,
+        readBytes_slice _ _ _ _ _ (lane_in hi), ht, ByteMem.bytesToInt?_of_ne h1, ByteMem.bytesToBv?, hx i hi, Option.map_some,
         Vector.getElem_toList, Vector.getElem_ofFn]
   have he : effectiveAlign (.vec nl (.int w)) 1 = 1 := rfl
   simp only [stepInstrBy, hp, he, h3, hc, hl]
@@ -548,7 +631,7 @@ theorem step_vstore (rc : RunCall) {w : IntWidth} (hk : laneOk nl w = true) {p e
       have hi : i < l.length := by simpa using g2
       simp only [List.getElem_map, List.getElem_range, List.getD_eq_getElem?_getD,
         List.getElem?_map, List.getElem?_eq_getElem hi, Option.map_some, Option.getD_some,
-        serializeTypedValAux, ↓reduceDIte, ByteMem.bvToLEBytes]
+        serializeTypedValAux, ↓reduceDIte, ByteMem.intToBytes_of_ne h1, ByteMem.bvToLEBytes]
   have hlen := wordBytes_length w.byteSize (l.map BitVec.toNat)
   rw [List.length_map, hl] at hlen
   have hs : serializeTypedVal (.vec nl (.int w)) (vv w l) =
@@ -557,7 +640,7 @@ theorem step_vstore (rc : RunCall) {w : IntWidth} (hk : laneOk nl w = true) {p e
       Bool.false_eq_true, ite_false, (not_i1 h1).1, h3, LLVMType.bitSize, h4, repeatMapIdx_eq]
     simp only [vv, toList_ofList]
     rw [show 1 + 1 = 2 from rfl, hw]
-    show (wordBytes _ _).take _ ++ ByteMem.zeroBytes (_ - Nat.min ((wordBytes _ _).take _).length _) = _
+    show (wordBytes _ _).take _ ++ ByteMem.poisonBytes (_ - Nat.min ((wordBytes _ _).take _).length _) = _
     rw [List.take_of_length_le (by omega), hlen, show Nat.min (nl * w.byteSize) (nl * w.byteSize) =
       nl * w.byteSize from Nat.min_self _, Nat.sub_self]
     exact List.append_nil _
@@ -625,7 +708,7 @@ theorem correct_lane (k : Nat) (w : IntWidth) (x : Nat) (e : VExp k w) (i : Nat)
       ⟨(c.is ++ [lane w c.n k c.op i]).map .ins, vm.set (.int w, x) (reg c.n), c.n + 1, l, cur⟩ :=
     ite_eq_left hi
   rw [hl]
-  have h1 : ∀ rc, stepInstrBy rc st1 (lane w c.n k c.op i) =
+  have h1 : ∀ rc : RunCall, stepInstrBy rc st1 (lane w c.n k c.op i) =
       .inr (bindReg st1 (rn c.n) (.bits w (e.eval s.vars)[i])) := fun rc =>
     step_lane rc c.n (by simp) (e.shape hc).2 (lowerV_static e hs.vb).2 e1 hi
   have f2 : Frame c.n st1 (bindReg st1 (rn c.n) (.bits w (e.eval s.vars)[i])) :=
@@ -748,8 +831,8 @@ theorem lowerS_ok : ∀ s : Stmt, s.check = true → Correct s
   | .seq a b, h => have h := Bool.and_eq_true_iff.mp h
     correct_seq (lowerS_ok a h.1) (lowerS_ok b h.2)
   | .set w x e, _ => correct_set w x e
-  | .load w x src off, _ => correct_load w x src off
-  | .store w b off e, _ => correct_store w b off e
+  | .load _ x src off, h => correct_load (bne_iff_ne.mp h) x src off
+  | .store _ b off e, h => correct_store (bne_iff_ne.mp h) b off e
   | .ite c a b, h => have h := Bool.and_eq_true_iff.mp h
     correct_ite c (lowerS_ok a h.1) (lowerS_ok b h.2)
   | .for_ x lo hi step body, h => correct_for x lo hi step (lowerS_ok body h)

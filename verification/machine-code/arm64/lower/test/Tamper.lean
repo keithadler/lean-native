@@ -1,4 +1,4 @@
-import ArmLower.Instances
+import ArmLower.Compress
 
 /-! Every byte of every example code, with each of the 255 other values: how many does `check` accept?
 `lake env lean --run test/Tamper.lean` -/
@@ -21,6 +21,6 @@ def main : IO UInt32 := do
   let mut n := 0
   for (k, c) in [(sumK, sumCode), (trialK, trialCode), (divisorK, divisorCode), (gcdK, gcdCode),
       (scaleK, scaleCode), (filterK, filterCode), (popK, popCode), (compact32K, compact32Code),
-      (compact64K, compact64Code)] do
+      (compact64K, compact64Code), (compress32K, compress32Code), (compress64K, compress64Code)] do
     n := n + (← sweep k c)
   return if n = 0 then 0 else 1

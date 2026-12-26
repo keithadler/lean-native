@@ -34,7 +34,7 @@ def encodeLE : Nat → Nat → List MemByte
 def decodeLE : List MemByte → Option Nat
   | [] => some 0
   | .init b :: rest => (decodeLE rest).map fun r => b.toNat + 256 * r
-  | .poisonByte :: _ => none
+  | .part _ _ _ :: _ | .poisonByte :: _ => none
 
 theorem decodeLE_encodeLE : ∀ k x, decodeLE (encodeLE k x) = some (x % 256 ^ k)
   | 0, x => by simp [encodeLE, decodeLE, Nat.mod_one]

@@ -53,6 +53,8 @@ inductive VRhs (R : Type) where
   | blend (c a b : R)
   /-- 16 bytes of `a` followed by `b`, from byte `n` on. -/
   | ext (n : Nat) (a b : R)
+  /-- The lanes of `a` where the lane of `c` is not 0, in order, then zeros. -/
+  | compress (k : Nat) (c a : R)
   /-- The 16 bytes at `b + o`. -/
   | load (b : R) (o : Opd R)
   deriving Repr, DecidableEq
@@ -172,6 +174,10 @@ theorem lanes_ext {k n : Nat} {u v : BitVec 128} (hn : n * k = 128)
 /-- All ones or 0. -/
 def mask (k : Nat) (b : Bool) : BitVec k := if b then BitVec.allOnes k else 0
 
+/-- The lanes of `a` where the lane of `c` is not 0, in order. -/
+def kept (k : Nat) (c a : BitVec 128) : List (BitVec k) :=
+  (List.range (128 / k)).filterMap fun i => if laneAt k c i = 0 then none else some (laneAt k a i)
+
 def Opd.eval (s : MSt R) : Opd R → BitVec 64
   | .reg r => s.x r
   | .imm v => v
@@ -198,6 +204,7 @@ def VRhs.eval (s : MSt R) : VRhs R → BitVec 128
   | .cmp k op a b => vec k fun i => mask k (op.eval (laneAt k (s.v a) i) (laneAt k (s.v b) i))
   | .blend c a b => (s.v a &&& s.v c) ||| (s.v b &&& ~~~s.v c)
   | .ext n a b => ((s.v b ++ s.v a) >>> (8 * n)).setWidth 128
+  | .compress k c a => vec k fun i => (kept k (s.v c) (s.v a)).getD i 0
   | .load b o => BitVec.ofNat 128 (rdN s.m (s.x b + o.eval s) 16)
 
 /-- Memory is only touched where it is allowed: `rd` for loads, `wr` for both. -/

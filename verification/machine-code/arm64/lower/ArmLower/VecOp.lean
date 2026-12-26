@@ -1,5 +1,5 @@
 import ArmLower.OpProof
-import ArmLower.Lanes
+import ArmLower.Sve
 
 /-!
 # One vector operation
@@ -10,7 +10,7 @@ bytes.
 
 namespace ArmLower
 
-open Arm64 AsmCore Feas LeanNative.Loop.Mach LeanNative.Backend.TargetIR
+open Arm64 Arm64.Sve Arm64.Sve.Arith AsmCore Feas LeanNative.Loop.Mach LeanNative.Backend.TargetIR
 open LeanNative.Loop hiding St
 
 variable {wr : BitVec 64 → Prop} {K : List Nat} {s : St} {P : St → Prop} {k : Nat}
@@ -278,6 +278,33 @@ theorem x_strQ {d : BitVec 5} {md : AddrMode} {a : BitVec 64} (he : evalAddrMode
   simp only [execInstPure, hs, he, hr', Bool.not_true, Bool.false_eq_true, ite_false]
   rfl
 
+/-! ## Compaction -/
+
+theorem compress_goes {d c a : Nat} (hd : d < 16) (h : k = 32 ∨ k = 64) (hc : c < 16) (ha : a < 16) :
+    Goes wr [48 + d] (vset d (.compress k c a)) s fun u =>
+      vg u (16 + d) = vec k fun i => (kept k (vg s (16 + c)) (vg s (16 + a))).getD i 0 := by
+  obtain ⟨p, e1, h1⟩ := x_ptrue h s
+  refine Goes.after (is := [_]) (K := []) (P := fun u => ∀ e, e < count k u →
+      activePredElem (u.readPReg 0) e (k / 8) = decide (e < 128 / k))
+    (.step e1 nofun rfl ⟨rfl, rfl, rfl, fun _ _ _ => rfl, fun _ _ _ => rfl⟩ fun e he => ?_) (by simp) ?_
+  · refine Eq.trans ?_ (h1 e he)
+    refine (congrArg (activePredElem · e (k / 8)) (readP_writeP_same s 0 p)).trans (act_mask h s p e he)
+  intro u hu h2
+  obtain ⟨q, ps, e2, h3⟩ := x_cmpne h u (v c) h2
+  refine Goes.after (is := [_]) (K := []) (P := fun t => ∀ e, e < count k t →
+      activePredElem (t.readPReg 1) e (k / 8) = decide (e < 128 / k ∧ laneAt k (vg s (16 + c)) e ≠ 0))
+    (.step e2 nofun rfl ⟨rfl, rfl, rfl, fun _ _ _ => rfl, fun _ _ _ => rfl⟩ fun e he => ?_) (by simp) ?_
+  · rw [← hu.vreg (16 + c) (by omega) (by simp)]
+    refine Eq.trans ?_ (h3 e he)
+    refine (congrArg (activePredElem · e (k / 8)) (readP_writeP_same u 1 q)).trans (act_mask h u q e he)
+  intro t ht h4
+  obtain ⟨z, e3, h5⟩ := x_compact h t (vg s (16 + c)) (v a) (v d) h4
+  refine .step e3 nofun rfl ⟨rfl, rfl, rfl, fun n hn hk => ?_, fun _ _ _ => rfl⟩ ?_
+  · refine (writeZ_lo t (v d) _ z).trans (ite_eq_right fun e => hk ?_)
+    rw [ofNat5_inj hn (by omega) e]; simp; omega
+  · rw [← hu.vreg (16 + a) (by omega) (by simp), ← ht.vreg (16 + a) (by omega) (by simp)]
+    exact writeZ_vec h t (v d) z _ h5
+
 /-! ## All operations -/
 
 theorem vset_goes {rd : BitVec 64 → Prop} {t : MSt Nat} {d : Nat} {r : VRhs Nat} (hd : d < 16)
@@ -323,6 +350,10 @@ theorem vset_goes {rd : BitVec 64 → Prop} {t : MSt Nat} {d : Nat} {r : VRhs Na
     refine Goes.imp (.vone (v := ((vg s (16 + b) ++ vg s (16 + a) : BitVec 256) >>>
       ((BitVec.ofNat 4 n).toNat * 8)).setWidth 128) (by omega) hK rfl nofun) fun u hu => ?_
     rw [hu, hs.v a hr.1.2, hs.v b hr.2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hr.1.1, Nat.mul_comm]; rfl
+  | compress k c a =>
+    simp only [okVR, Bool.and_eq_true, okV, decide_eq_true_eq] at hr
+    refine (wide (compress_goes hd (okK_iff.1 hr.1.1) hr.1.2 hr.2)).imp fun u hu => ?_
+    rw [hu, hs.v a hr.2, hs.v c hr.1.2]; rfl
   | load b o =>
     simp only [okVR, Bool.and_eq_true, decide_eq_true_eq] at hr
     refine (address_goes hr.1 hr.2).after (by simp) ?_

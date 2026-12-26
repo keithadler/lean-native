@@ -31,7 +31,7 @@ theorem correct_set (w : IntWidth) (x : Nat) (e : Exp w) : Correct (.set w x e) 
 
 theorem byteSize_pos (w : IntWidth) : 0 < w.byteSize := by cases w <;> decide
 
-theorem correct_load (w : IntWidth) (x : Nat) (src : Src) (off : Exp .i64) :
+theorem correct_load {w : IntWidth} (hi : w ≠ .i1) (x : Nat) (src : Src) (off : Exp .i64) :
     Correct (.load w x src off) := by
   intro G pm vm n l cur st s fn T r hG hq hs _ hok _ _
   obtain ⟨⟨st1, r1, e1, f1, m1⟩, le, op⟩ := lowerE_ok off hs.vb hs.vr
@@ -58,7 +58,7 @@ theorem correct_load (w : IntWidth) (x : Nat) (src : Src) (off : Exp .i64) :
     rw [ha]; exact h4.read hb
   refine Goes.instrs (st' := st3) (fun rc => ?_) ?_ (f1.trans f3 le)
   · have g1 := step_gep rc st1 c.n ep e1' (by omega)
-    have g2 := step_load rc st2 (c.n + 1) w (eval_reg_bind _ _ _) hc hx
+    have g2 := step_load rc st2 (c.n + 1) hi (eval_reg_bind _ _ _) hc hx
     rw [execInstrs_append rc _ _ _ _ (r1 rc)]
     simp only [execInstrsBy, c] at g1 g2 ⊢
     rw [g1]
@@ -68,7 +68,7 @@ theorem correct_load (w : IntWidth) (x : Nat) (src : Src) (off : Exp .i64) :
     exact ((hs1.regs (n' := c.n + 2) f3 rfl (Nat.le_add_right _ _)).need _).setVar (.int w, x)
       (.reg _ _ (Nat.lt_succ_self _)) (eval_reg_bind _ _ _)
 
-theorem correct_store (w : IntWidth) (b : Nat) (off : Exp .i64) (e : Exp w) :
+theorem correct_store {w : IntWidth} (hi : w ≠ .i1) (b : Nat) (off : Exp .i64) (e : Exp w) :
     Correct (.store w b off e) := by
   intro G pm vm n l cur st s fn T r hG hq hs _ hok _ _
   obtain ⟨o, ho⟩ : ∃ o : BitVec 64, o = off.eval s.vars := ⟨_, rfl⟩
@@ -110,7 +110,7 @@ theorem correct_store (w : IntWidth) (b : Nat) (off : Exp .i64) (e : Exp w) :
     refine Goes.instrs (st' := st4) (fun rc => ?_) ?_ ((f1.trans f2 le1).trans f4
       (Nat.le_trans le1 le2))
     · have g1 := step_gep rc st2 d.n (hs2.pb hk).2 ((op1.eval f2).trans e1') (by omega)
-      have g2 := step_store rc st3 w (eval_reg_bind _ _ _) op2
+      have g2 := step_store rc st3 hi (eval_reg_bind _ _ _) op2
         ((op2.eval (Frame.bind st2 (.ptr a) (Nat.le_refl d.n))).trans e2) hc
       rw [execInstrs_append rc _ _ _ _ (r1 rc), execInstrs_append rc _ _ _ _ (r2 rc)]
       simp only [execInstrsBy, c, d] at g1 g2 ⊢

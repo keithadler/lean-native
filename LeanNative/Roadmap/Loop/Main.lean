@@ -447,7 +447,8 @@ structure Hosts (M : LLVMModule) (k : K) : Prop where
   free : M.fns.find? (fun f => f.name == "free") = none
 
 theorem callOk_run (A : Allocator) {M : LLVMModule} {k : K} (h : Hosts M k) (f : Nat) :
-    CallOk A.oracle (fun s d c r g a => runCallWith M (f + 1) s d c r g a A.oracle) := by
+    CallOk A.oracle ⟨fun s d c r g a => runCallWith M (f + 1) s d c r g a A.oracle,
+      runCallWith_intrinsic M (f + 1) A.oracle⟩ := by
   intro st d cc ty g args hg
   rcases hg with rfl | rfl
   · have h1 : ("calloc" == "llvm.trap") = false := by decide
@@ -463,7 +464,7 @@ theorem intrinsic_none {g : GlobalSym} (h : reserved.contains g = false) (args :
     (g == "llvm.trap") = false ∧ intrinsicResult g args = none := by
   simp only [reserved, List.contains_cons, List.contains_nil, Bool.or_false, Bool.or_eq_false_iff,
     beq_eq_false_iff_ne] at h
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, _⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _⟩ := h
   refine ⟨beq_eq_false_iff_ne.mpr h1, ?_⟩
   unfold intrinsicResult
   split <;> first | rfl | exact absurd rfl ‹_›
@@ -527,7 +528,7 @@ theorem lowerModule_hosts {k : K} (hc : k.check = true) : Hosts (lowerModule k) 
     simp only [K.check, Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.1.2
   simp only [reserved, List.contains_cons, List.contains_nil, Bool.or_false, Bool.or_eq_false_iff]
     at hn
-  obtain ⟨_, _, _, _, _, _, _, h1, h2⟩ := hn
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, h1, h2⟩ := hn
   refine ⟨?_, ?_, ?_⟩
   · simp [lowerModule, lower]
   · simpa [lowerModule, lower] using h1

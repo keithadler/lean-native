@@ -115,6 +115,10 @@ theorem mask_lane {n : Nat} (hn : n = 4 ∨ n = 2) (p : Bool) :
     mask (128 / n) p = (if p then 1#1 else 0#1).signExtend (128 / n) := by
   rcases hn with rfl | rfl <;> cases p <;> decide
 
+theorem mask_zero {n : Nat} (hn : n = 4 ∨ n = 2) (c : BitVec 1) :
+    c.signExtend (128 / n) = 0 ↔ ¬ (c == 1#1) = true := by
+  rcases hn with rfl | rfl <;> revert c <;> decide
+
 theorem splat_lane {n : Nat} {w : IntWidth} (h : shape n w = true) (x : BitVec w.bits) :
     (if w = .i1 then 0 - x.setWidth 64 else x.setWidth 64).setWidth (128 / n) = x.signExtend (128 / n) := by
   rcases shape_cases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
@@ -122,6 +126,23 @@ theorem splat_lane {n : Nat} {w : IntWidth} (h : shape n w = true) (x : BitVec w
   · exact (BitVec.setWidth_eq _).trans ((BitVec.setWidth_eq x).trans (BitVec.signExtend_eq x).symm)
   · revert x; decide
   · revert x; decide
+
+theorem kept_rep {n : Nat} {w : IntWidth} (hn : n = 4 ∨ n = 2) (c : Vector (BitVec 1) n)
+    (a : Vector (BitVec w.bits) n) : kept (128 / n) (rep (w := .i1) c) (rep a) =
+      (keptLanes c a).map (·.signExtend (128 / n)) := by
+  have h1 : 128 / (128 / n) = n := by rcases hn with rfl | rfl <;> rfl
+  have h2 : List.range n = (List.finRange n).map (·.val) := List.ext_getElem (by simp) (by simp)
+  unfold keptLanes
+  rw [kept, h1, h2, List.filterMap_map,
+    List.map_filterMap]
+  refine congrArg (List.filterMap · _) (funext fun i => ?_)
+  have hc : laneAt (128 / n) (rep (w := .i1) c) i = (c[i]).signExtend (128 / n) := rep_lane hn (w := .i1) c i.isLt
+  simp only [Function.comp, rep_lane hn a i.isLt, hc]
+  by_cases h : (c[i] == 1#1) = true
+  · refine (ite_eq_right ((not_congr (mask_zero hn _)).2 fun h' => h' h)).trans ?_
+    rw [ite_eq_left h]; rfl
+  · refine (ite_eq_left ((mask_zero hn _).2 h)).trans ?_
+    rw [ite_eq_right h]; rfl
 
 /-! ## The effect of the code -/
 
@@ -212,6 +233,7 @@ theorem vexpSup_shape : {n : Nat} → {w : IntWidth} → (e : VExp n w) → vexp
     simp only [vexpSup, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨rfl, h⟩, _⟩, _⟩ := h
     exact vexpSup_shape a h
+  | _, _, .compress _ v, h => by simp only [vexpSup, Bool.and_eq_true] at h; exact vexpSup_shape v h.2
 
 theorem lane_fits {n i : Nat} (hn : n = 4 ∨ n = 2) (hi : i < n) : (i + 1) * (128 / n) ≤ 128 :=
   Nat.le_trans (Nat.mul_le_mul_right _ hi) (by rw [lanes_full hn]; exact Nat.le_refl _)
@@ -392,5 +414,24 @@ theorem compVExp_spec (lv : Lv) (env : Env) : {n : Nat} → {w : IntWidth} → (
       split
       · next hh => rw [rep_lane hn _ hh]
       · next hh => rw [rep_lane hn _ (by omega)]
+  | n, w, .compress c v, h, k, s, hr => by
+    have hs := vexpSup_shape _ h
+    simp only [vexpSup, Bool.and_eq_true] at h
+    have hn := shape_lanes hs
+    have ga := compVExp_spec lv env c h.1 k s hr
+    have gb := compVExp_spec lv env v h.2 (k + 1) _ (hr.vtmp ga.tmp)
+    obtain ⟨hp, ea, eb⟩ := ga.pair (Nat.lt_succ_self k) gb
+    simp only [compVExp]
+    rw [← List.append_assoc]
+    refine VGood.last hp (fun _ _ _ => trivial) ?_
+    simp only [VRhs.eval, ea, eb]
+    have hk : kept (128 / n) (rep (c.eval env)) (rep (v.eval env)) = _ := kept_rep hn (c.eval env) (v.eval env)
+    rw [hk]
+    refine vec_rep hn fun i hi => ?_
+    simp only [VExp.eval, pack, Vector.getElem_ofFn]
+    rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_map]
+    cases (keptLanes (c.eval env) (v.eval env))[i]?
+    · simp [BitVec.signExtend]
+    · rfl
 
 end LeanNative.Loop.Mach
