@@ -237,7 +237,7 @@ theorem step_gep (rc : RunCall) (st : ExecState) (d : Nat) {p o : Operand} {a v 
     stepInstrBy rc st (gep d p o) =
       .inr (bindReg st (rn d) (.ptr (BitVec.ofNat 64 (a.toNat + v.toNat)))) := step_gepi rc st (rn d) hp ho hv
 
-theorem step_load (rc : RunCall) (st : ExecState) (d : Nat) (w : IntWidth) {p : Operand}
+theorem step_load (rc : RunCall) (st : ExecState) (d : Nat) {w : IntWidth} (hw : w ≠ .i1) {p : Operand}
     {a : BitVec 64} (hp : evalOperand st p = .ptr a)
     (hc : accessCheck st.mem a w.byteSize 1 false = none) {x : Nat}
     (hx : ByteMem.bytesToNat? (st.mem.readBytesAt a.toNat w.byteSize) = some x) :
@@ -248,11 +248,11 @@ theorem step_load (rc : RunCall) (st : ExecState) (d : Nat) (w : IntWidth) {p : 
         st.mem.readBytesAt a.toNat w.byteSize :=
       List.take_of_length_le (by rw [ByteMem.readBytesAt_length]; exact Nat.le_refl _)
     simp only [loadVal, deserializeVal, deserializeValAux, LLVMType.byteSize, ht,
-      ByteMem.bytesToBv?, hx, Option.map_some]
+      ByteMem.bytesToInt?_of_ne hw, ByteMem.bytesToBv?, hx, Option.map_some]
   have he : effectiveAlign (.int w) 1 = 1 := rfl
   simp only [stepInstrBy, hp, he, LLVMType.byteSize, hc, hl]
 
-theorem step_store (rc : RunCall) (st : ExecState) (w : IntWidth) {p e : Operand} {n : Nat}
+theorem step_store (rc : RunCall) (st : ExecState) {w : IntWidth} (hw : w ≠ .i1) {p e : Operand} {n : Nat}
     {a : BitVec 64} (hp : evalOperand st p = .ptr a) (oe : Op n e) {v : BitVec w.bits}
     (hv : evalOperand st e = .bits w v) (hc : accessCheck st.mem a w.byteSize 1 true = none) :
     stepInstrBy rc st (.store false (.int w) e p 1) =
@@ -260,6 +260,6 @@ theorem step_store (rc : RunCall) (st : ExecState) (w : IntWidth) {p e : Operand
         (ByteMem.initBytes (ByteMem.natToLEBytes w.byteSize v.toNat))) } := by
   have he : effectiveAlign (.int w) 1 = 1 := rfl
   simp only [stepInstrBy, hp, he, LLVMType.byteSize, hc, oe.typed, hv, storeTypedVal,
-    serializeTypedVal, serializeTypedValAux, ↓reduceDIte, ByteMem.bvToLEBytes]
+    serializeTypedVal, serializeTypedValAux, ↓reduceDIte, ByteMem.intToBytes_of_ne hw, ByteMem.bvToLEBytes]
 
 end LeanNative.Loop

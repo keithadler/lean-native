@@ -165,7 +165,21 @@ def lowerVBin (op : VBin) (nl : Nat) (w : IntWidth) (a b : Operand) (n : Nat) : 
   | .smin => lowerSel .slt w w nl a b a b nl 0 (constLanes w 0 nl) n
   | .smax => lowerSel .slt w w nl a b b a nl 0 (constLanes w 0 nl) n
 
+def compressName (n : Nat) (w : IntWidth) : GlobalSym :=
+  s!"llvm.experimental.vector.compress.v{n}i{w.bits}"
+
+/-- The declaration of the intrinsic, as LLVM has it: value, mask, and what fills the other lanes. -/
+def compressDecl (n : Nat) (w : IntWidth) : LLVMExtern :=
+  let ty : LLVMType := .vec n (.int w)
+  ⟨compressName n w, ty, [ty, .vec n (.int .i1), ty], none, []⟩
+
 def lowerV (vm : VMap) : {nl : Nat} → {w : IntWidth} → VExp nl w → Nat → ECode
+  | nl, w, .compress m v, n =>
+    let ca := lowerV vm m n
+    let cb := lowerV vm v ca.n
+    let ty : LLVMType := .vec nl (.int w)
+    ⟨ca.is ++ (cb.is ++ [.call (some (rn cb.n)) ty (compressName nl w)
+      [(ty, cb.op), (.vec nl (.int .i1), ca.op), (ty, constLanes w 0 nl)]]), reg cb.n, cb.n + 1⟩
   | nl, w, .splat e, n =>
     let c := lowerExp vm e n
     ⟨c.is ++ [.insertelement (rn c.n) 1 (.int w) (constLanes w 0 1) c.op .i64 (.constInt .i64 0),
@@ -386,9 +400,17 @@ def lower (k : K) : LLVMFn :=
   { name := k.name, retTy := k.out.ty, params := lowerParams 0 k.params ++ k.out.params k.params.length
     blocks := ⟨bn 0, [], s.1, s.2.1⟩ :: s.2.2 }
 
-/-- A module with one lowered program and the declarations of the allocator. -/
+/-- Is `g` called in `fn`? -/
+def calls (fn : LLVMFn) (g : GlobalSym) : Bool :=
+  fn.blocks.any fun b => b.body.any fun
+    | .call _ _ callee _ _ _ _ => callee == g
+    | _ => false
+
+/-- A module with one lowered program and the declarations of the allocator and of the intrinsics that
+the program calls. -/
 def lowerModule (k : K) : LLVMModule :=
-  { externs := [⟨"calloc", ptrTy, [.int .i64, .int .i64], none, []⟩, ⟨"free", .void, [ptrTy], none, []⟩]
+  { externs := [⟨"calloc", ptrTy, [.int .i64, .int .i64], none, []⟩, ⟨"free", .void, [ptrTy], none, []⟩] ++
+      (compressShapes.filter fun s => calls (lower k) (compressName s.1 s.2)).map fun s => compressDecl s.1 s.2
     fns := [lower k] }
 
 end LeanNative.Loop

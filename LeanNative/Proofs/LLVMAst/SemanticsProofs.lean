@@ -81,7 +81,7 @@ theorem load_after_alloca_store (st : ExecState) (w : IntWidth) (v : BitVec w.bi
     apply List.take_of_length_le
     rw [ByteMem.readBytesAt_length]
     exact Nat.le_refl _
-  have h_load : ByteMem.bytesToBv? w.bits
+  have h_load : ByteMem.bytesToInt? w
       (((mem1.storeInt ptr w v).readBytesAt ptr.toNat w.byteSize).take w.byteSize) = some v := by
     rw [h_take]
     exact ByteMem.loadInt?_storeInt_same mem1 ptr w v

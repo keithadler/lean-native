@@ -1,4 +1,4 @@
-import ArmLower.Instances
+import ArmLower.Compress
 
 /-! Test cases for `harness.c`: compiled bytes, arguments and the value of `K.denote`.
 `lake env lean --run test/Cases.lean FILE SEED PROGRAMS`; with `wrong` for PROGRAMS, three cases of wrong
@@ -99,7 +99,7 @@ partial def randVExp (depth n : Nat) (w : IntWidth) : G (VExp n w) := do
     if w = .i1 then return .splat (.lit (BitVec.ofNat _ (← below 2))) else return .splat (← randExp 1 w)
   let wide : IntWidth := if n = 4 then .i32 else .i64
   let again (w : IntWidth) := randVExp (depth - 1) n w
-  match ← below 5 with
+  match ← below 6 with
   | 0 => return .bin ([VBin.and_, .or_, .xor].getD (← below 3) .xor) (← again w) (← again w)
   | 1 =>
     if w = .i1 then return .bin .xor (← again w) (← again w)
@@ -109,10 +109,11 @@ partial def randVExp (depth n : Nat) (w : IntWidth) : G (VExp n w) := do
     if w = .i1 then return .sel op (← again wide) (← again wide) (.splat (.lit (BitVec.ofNat _ 1))) (.splat (.lit (BitVec.ofNat _ 0)))
     else return .sel op (← again wide) (← again wide) (← again w) (← again w)
   | 3 => return .sel .ne (← again .i1) (.splat (.lit 0#1)) (← again w) (← again w)
-  | _ =>
+  | 4 =>
     let d ← below n
     if (← below 2) = 0 then return .shuffle ((List.range n).map fun i => (i + d) % n) (← again w) (.var 0)
     else return .shuffle ((List.range n).map (· + d)) (← again w) (← again w)
+  | _ => return .compress (← again .i1) (← again w)
 
 def randVec (into : Bool) : G Stmt := do
   let (n, w) := if (← below 2) = 0 then (4, IntWidth.i32) else (2, .i64)
@@ -172,14 +173,15 @@ def main (args : List String) : IO Unit := do
     for n in sizes do o ← o.add filterK c [.bytes (← randBytes (8 * n)), .word .i64 (BitVec.ofNat _ (← rand64))]
     let c ← need popK
     for n in sizes do o ← o.add popK c [.bytes (← randBytes (8 * n))]
-    let c ← need compact32K; let d ← need compact64K
-    for n in sizes do
-      for limit in [0, 2 ^ 31, 2 ^ 32 - 1, 2 ^ 63, 2 ^ 64 - 1, ← rand64] do
-        o ← o.add compact32K c [.bytes (← randBytes (4 * n)), .word .i32 (BitVec.ofNat _ limit)]
-        o ← o.add compact64K d [.bytes (← randBytes (8 * n)), .word .i64 (BitVec.ofNat _ limit)]
-        -- `n` bytes, with an incomplete word at the end
-        o ← o.add compact32K c [.bytes (← randBytes n), .word .i32 (BitVec.ofNat _ limit)]
-        o ← o.add compact64K d [.bytes (← randBytes n), .word .i64 (BitVec.ofNat _ limit)]
+    for (k32, k64) in [(compact32K, compact64K), (compress32K, compress64K)] do
+      let c ← need k32; let d ← need k64
+      for n in sizes do
+        for limit in [0, 2 ^ 31, 2 ^ 32 - 1, 2 ^ 63, 2 ^ 64 - 1, ← rand64] do
+          o ← o.add k32 c [.bytes (← randBytes (4 * n)), .word .i32 (BitVec.ofNat _ limit)]
+          o ← o.add k64 d [.bytes (← randBytes (8 * n)), .word .i64 (BitVec.ofNat _ limit)]
+          -- `n` bytes, with an incomplete word at the end
+          o ← o.add k32 c [.bytes (← randBytes n), .word .i32 (BitVec.ofNat _ limit)]
+          o ← o.add k64 d [.bytes (← randBytes n), .word .i64 (BitVec.ofNat _ limit)]
     let c ← need trialK; let d ← need divisorK
     for n in sizes ++ [360, 65536] do
       o ← o.add trialK c [.word .i64 (BitVec.ofNat _ n)]

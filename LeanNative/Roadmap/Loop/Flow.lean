@@ -25,7 +25,7 @@ def extCall (O : Oracle) (st : ExecState) (dst? : Option RegName) (retTy : LLVMT
 
 /-- The call handler sends `calloc` and `free` to the oracle. -/
 def CallOk (O : Oracle) (rc : RunCall) : Prop :=
-  ∀ st d cc ty g args, g = "calloc" ∨ g = "free" → rc st d cc ty g args = extCall O st d ty g args
+  ∀ st d cc ty g args, g = "calloc" ∨ g = "free" → rc.1 st d cc ty g args = extCall O st d ty g args
 
 /-- The end of a block, as in `execBlockBy`. -/
 def stepTerm (rc : RunCall) (fn : LLVMFn) (k : Nat) (cur : BlockLabel) (t : Terminator)
@@ -110,7 +110,7 @@ theorem Runs.ins {i : LLVMInstr} {r : List Item} {st st' : ExecState} {cur : Nat
   exact ⟨s, by simp only [split, execInstrsBy, hs rc ok, e], t⟩
 
 theorem Runs.instrs {is : List LLVMInstr} {r : List Item} {st st' : ExecState} {cur : Nat}
-    {res : CalleeRes} (hs : ∀ rc, execInstrsBy rc st is = .inr st')
+    {res : CalleeRes} (hs : ∀ rc : RunCall, execInstrsBy rc st is = .inr st')
     (h : Runs O fn T r st' cur res) : Runs O fn T (is.map .ins ++ r) st cur res := by
   have key : ∀ is : List LLVMInstr, split (is.map .ins ++ r) T =
       (is ++ (split r T).1, (split r T).2.1, (split r T).2.2) := by

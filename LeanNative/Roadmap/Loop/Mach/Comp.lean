@@ -189,6 +189,10 @@ def compVExp (lv : Lv) : {n : Nat} → {w : IntWidth} → VExp n w → Nat → L
     | none =>
       let (js, y) := compVExp lv b (k + 1)
       (is ++ (js ++ [.vset (.vtmp k) (.ext ((window n idx).getD 0 * (128 / n) / 8) x y)]), .vtmp k)
+  | n, _, .compress c v, k =>
+    let (is, x) := compVExp lv c k
+    let (js, y) := compVExp lv v (k + 1)
+    (is ++ (js ++ [.vset (.vtmp k) (.compress (128 / n) x y)]), .vtmp k)
 
 /-! ## Statements -/
 
@@ -269,6 +273,7 @@ def vexpSup : {n : Nat} → {w : IntWidth} → VExp n w → Bool
   | _, _, .sel _ a b t e => vexpSup a && vexpSup b && vexpSup t && vexpSup e
   | n, _, .shuffle (m := m) idx a b => m == n && vexpSup a && vexpSup b &&
     ((rotation n idx).isSome || (window n idx).isSome)
+  | _, _, .compress c v => vexpSup c && vexpSup v
 
 /-- Inputs and the caller's buffer. -/
 def srcSup : Src → Bool

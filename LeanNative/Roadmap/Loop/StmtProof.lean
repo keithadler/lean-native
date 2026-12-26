@@ -267,7 +267,7 @@ def Goes (fn : LLVMFn) (T : Terminator) (G : Geo) (pm : Nat → Operand) (n : Na
 
 /-- Straight-line code. -/
 theorem Goes.instrs {cur l : Nat} {is : List LLVMInstr} {vm' : VMap} {n' : Nat} {s' : St}
-    {r : List Item} {st' : ExecState} (hr : ∀ rc, execInstrsBy rc st is = .inr st')
+    {r : List Item} {st' : ExecState} (hr : ∀ rc : RunCall, execInstrsBy rc st is = .inr st')
     (hs : SRel G pm vm' n' st' s') (hf : Frame n st st') :
     Goes fn T G pm n st cur ⟨is.map .ins, vm', n', l, cur⟩ s' r :=
   ⟨st', hs, hf, fun _ h => h.instrs hr⟩

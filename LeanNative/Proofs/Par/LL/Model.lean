@@ -72,7 +72,8 @@ structure Runtime (O : Oracle) where
 /-- Names that `Eval` handles itself, before it looks into the module. -/
 def intrinsics : List String :=
   ["llvm.trap", "llvm.uadd.with.overflow.i64", "llvm.uadd.with.overflow.i256", "llvm.bswap.i64",
-   "llvm.bswap.i256", "llvm.ctlz.i64", "llvm.ctlz.i256"]
+   "llvm.bswap.i256", "llvm.ctlz.i64", "llvm.ctlz.i256", "llvm.experimental.vector.compress.v16i32",
+   "llvm.experimental.vector.compress.v4i32", "llvm.experimental.vector.compress.v2i64"]
 
 /-- The functions of the runtime that the parent calls. -/
 def rtNames : List String :=
